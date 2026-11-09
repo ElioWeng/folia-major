@@ -1791,8 +1791,6 @@ export default {
     "loginTitleQq": "扫码登录QQ音乐",
     "loginTitleQishui": "用抖音扫码登录汽水音乐",
     "loginNoteQishui": "请使用抖音 App 扫码并确认授权",
-    "loginTitleSodaWeb": "用抖音扫码登录汽水音乐",
-    "loginNoteSodaWeb": "网页版暂未接通，请使用桌面版汽水音乐",
     "loginTitleSpotifyWeb": "登录 Spotify",
     "loginNoteSpotifyWeb": "在浏览器里用你的 Spotify 账号登录。播全曲需要 Premium 订阅，没有则只能播 30 秒试听。",
     "loginTitleBodian": "使用波点音乐 App 扫码",
@@ -2094,7 +2092,6 @@ export default {
   },
   "lyricProvider": {
     "qishui": "汽水音乐",
-    "soda-web": "汽水音乐",
     "netease": "网易云音乐",
     "qq": "QQ 音乐",
     "kugou": "酷狗音乐",
@@ -2112,7 +2109,6 @@ export default {
     "ytm": "YT Music",
     "spotify": "Spotify",
     "qishui": "汽水",
-    "soda-web": "汽水",
     "fnmusic": "飞牛",
   },
   "globalLyricOffset": {

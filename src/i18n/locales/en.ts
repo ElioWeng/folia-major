@@ -1791,8 +1791,6 @@ export default {
     "loginTitleQq": "Scan to sign in to QQ Music",
     "loginTitleQishui": "Sign in to Qishui Music with Douyin",
     "loginNoteQishui": "Scan with the Douyin app and confirm authorization",
-    "loginTitleSodaWeb": "Sign in to Qishui Music with Douyin",
-    "loginNoteSodaWeb": "Not connected on the Web yet. Use Qishui Music on the desktop app.",
     "loginTitleSpotifyWeb": "Sign in to Spotify",
     "loginNoteSpotifyWeb": "Sign in with your Spotify account in the browser. Full tracks need a Premium subscription; without one only 30-second previews play.",
     "loginTitleBodian": "Scan with Bodian Music",
@@ -2094,7 +2092,6 @@ export default {
   },
   "lyricProvider": {
     "qishui": "Qishui Music",
-    "soda-web": "Qishui Music",
     "netease": "NetEase Cloud Music",
     "qq": "QQ Music",
     "kugou": "Kugou Music",
@@ -2112,7 +2109,6 @@ export default {
     "ytm": "YT Music",
     "spotify": "Spotify",
     "qishui": "Qishui",
-    "soda-web": "Qishui",
     "fnmusic": "fnOS",
   },
   "globalLyricOffset": {
