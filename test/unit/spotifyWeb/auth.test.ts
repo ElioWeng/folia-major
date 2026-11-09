@@ -64,7 +64,7 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(key).toMatch(/^[A-Za-z0-9]{32}$/);
         // SHA-256, base64url, no padding: 43 characters.
         expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
-        const pkce = JSON.parse(sessionStorage.getItem('online_provider:spotifyWeb:pkce') ?? '{}') as { verifier: string; state: string };
+        const pkce = JSON.parse(localStorage.getItem('online_provider:spotifyWeb:pkce') ?? '{}') as { verifier: string; state: string };
         expect(pkce.verifier).toMatch(/^[A-Za-z0-9]{64}$/);
         expect(pkce.state).toBe(key);
         expect(checkSpotifyWebLogin(key)).toEqual({ state: 'waiting' });
@@ -106,7 +106,7 @@ describe('Spotify Web browser-direct PKCE', () => {
         window.history.replaceState(null, '', `/?error=access_denied&state=${key}`);
         expect(await drainSpotifyWebRedirect()).toBe('denied');
         expect(window.location.search).toBe('');
-        expect(sessionStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
         expect(readSpotifyWebSession()).toBeNull();
     });
 
@@ -115,13 +115,14 @@ describe('Spotify Web browser-direct PKCE', () => {
         window.history.replaceState(null, '', `/?error=access_denied&state=${key}`);
         expect(await drainSpotifyWebRedirect()).toBe('denied');
         expect(localStorage.getItem('online_provider:spotifyWeb:login-denied')).toBe(key);
-        // The redirect ran in the callback tab, whose sessionStorage the tab that
-        // started the login cannot read: that tab still holds its PKCE record.
-        sessionStorage.setItem('online_provider:spotifyWeb:pkce', JSON.stringify({ verifier: 'v'.repeat(64), state: key }));
+        // The PKCE record lives in the shared localStorage, so the redirect tab
+        // clearing it also ends the login in the tab that started it: no record
+        // survives to read as waiting again.
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
         expect(checkSpotifyWebLogin(key)).toEqual({ state: 'expired' });
         expect(localStorage.getItem('online_provider:spotifyWeb:login-denied')).toBeNull();
-        // The marker is consumed: the same login reads as waiting again on its own record.
-        expect(checkSpotifyWebLogin(key)).toEqual({ state: 'waiting' });
+        // The marker is consumed and the PKCE record is gone: the same login stays expired.
+        expect(checkSpotifyWebLogin(key)).toEqual({ state: 'expired' });
     });
 
     it('declares a five-minute login TTL so a stuck login stops polling', () => {
@@ -148,7 +149,7 @@ describe('Spotify Web browser-direct PKCE', () => {
         window.history.replaceState(null, '', `/?code=fake-code&state=${key}`);
         expect(await drainSpotifyWebRedirect()).toBe('exchanged');
         expect(window.location.search).toBe('');
-        expect(sessionStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
         const session = readSpotifyWebSession();
         expect(session).toMatchObject({ accessToken: 'fake-access-token', refreshToken: 'fake-refresh-token', product: null });
         expect(session!.expiresAtMs).toBeGreaterThan(Date.now());
@@ -161,6 +162,19 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(body.get('client_id')).toBe('fake-client-id');
         expect(body.get('code_verifier')).toMatch(/^[A-Za-z0-9]{64}$/);
         expect(checkSpotifyWebLogin(key)).toEqual({ state: 'confirmed' });
+    });
+
+    it('exchanges the callback code when the PKCE record came from another tab', async () => {
+        // 回跳发生在新标签页：PKCE 记录只存在共享的 localStorage 里，发起登录那页的
+        // sessionStorage 是空的——drain 只读共享存储也能换到 token。
+        const { key } = await createSpotifyWebLogin();
+        expect(sessionStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).not.toBeNull();
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, tokenResponse()) as unknown as Response);
+        window.history.replaceState(null, '', `/?code=fake-code&state=${key}`);
+        expect(await drainSpotifyWebRedirect()).toBe('exchanged');
+        expect(readSpotifyWebSession()).not.toBeNull();
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
     });
 
     it('returns none and keeps no session when the code exchange fails', async () => {
@@ -222,6 +236,6 @@ describe('Spotify Web browser-direct PKCE', () => {
         clearSpotifyWebSession();
         clearSpotifyWebPkce();
         expect(readSpotifyWebSession()).toBeNull();
-        expect(sessionStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
     });
 });

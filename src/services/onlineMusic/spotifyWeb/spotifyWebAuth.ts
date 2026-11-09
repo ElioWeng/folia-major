@@ -2,15 +2,20 @@
 // Spotify Web 的浏览器直连 PKCE 授权（路线 B）：没有后端，token 直接放在浏览器里。
 //
 // 流程：`createSpotifyWebLogin` 用 WebCrypto 生成 PKCE verifier / challenge 与一个
-// state，verifier 只放 sessionStorage；`openSpotifyWebLoginPage` 打开 Spotify 的授权页；
+// state，verifier 存在 localStorage；`openSpotifyWebLoginPage` 打开 Spotify 的授权页；
 // Spotify 回跳到部署域名根路径并带 `?code=…&state=…`，应用启动时
 // `drainSpotifyWebRedirect` 读到它并向 `accounts.spotify.com/api/token` 换 token。
+// 授权页在新标签页打开、回跳也在新标签页处理，sessionStorage 按标签页隔离、
+// 回跳页读不到发起页的记录，所以 PKCE 记录不能放 sessionStorage，改放 localStorage
+//（与会话同一套存储，键不变）。
 // access token（1 小时）与 refresh token 经 storagePrimitives 存 localStorage，
 // token 的值绝不写进日志；换不到新 token 时回到未登录。
 //
 // 信任边界：Client ID 是公开标识（不是密钥），可以出现在构建产物里；但 access /
 // refresh token 在浏览器里，任何能读 localStorage 的页面脚本都能拿到——这是浏览器
 // 直连路线的代价，换后端加密存放才能消除，见 `src/services/onlineMusic/README.md`。
+// PKCE 的 verifier 也在 localStorage 里，但它单独换不到 token：换 token 还要一次
+// 性授权码与匹配的 state，废弃的记录留在存储里也无害。
 
 import type { LoginState } from '../../../types/onlineMusic';
 import { OnlineProviderError } from '../../../types/onlineMusic';
@@ -70,33 +75,6 @@ const base64UrlEncode = (buffer: ArrayBuffer): string => {
         binary += String.fromCharCode(byte);
     });
     return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-};
-
-const readSessionStorage = (key: string): string | null => {
-    if (typeof sessionStorage === 'undefined') return null;
-    try {
-        return sessionStorage.getItem(key);
-    } catch {
-        return null;
-    }
-};
-
-const writeSessionStorage = (key: string, value: string): void => {
-    if (typeof sessionStorage === 'undefined') return;
-    try {
-        sessionStorage.setItem(key, value);
-    } catch {
-        // sessionStorage 不可用（隐私模式等）：登录流程随后会因为读不到记录而过期。
-    }
-};
-
-const clearSessionStorage = (key: string): void => {
-    if (typeof sessionStorage === 'undefined') return;
-    try {
-        sessionStorage.removeItem(key);
-    } catch {
-        // 同上：清不掉也无妨，记录过期后会被忽略。
-    }
 };
 
 const readTokenPayload = async (response: Response): Promise<unknown> => {
@@ -194,7 +172,7 @@ export const noteSpotifyWebAccountProduct = (product: 'premium' | 'free' | null)
 };
 
 const readSpotifyWebPkce = (): SpotifyWebPkce | null => {
-    const raw = readSessionStorage(PKCE_STORAGE_KEY);
+    const raw = getStoredString(PKCE_STORAGE_KEY, '');
     if (!raw) return null;
     try {
         const parsed = JSON.parse(raw) as Partial<SpotifyWebPkce>;
@@ -207,11 +185,11 @@ const readSpotifyWebPkce = (): SpotifyWebPkce | null => {
 };
 
 const writeSpotifyWebPkce = (pkce: SpotifyWebPkce): void => {
-    writeSessionStorage(PKCE_STORAGE_KEY, JSON.stringify(pkce));
+    setStoredString(PKCE_STORAGE_KEY, JSON.stringify(pkce));
 };
 
 export const clearSpotifyWebPkce = (): void => {
-    clearSessionStorage(PKCE_STORAGE_KEY);
+    removeStoredKey(PKCE_STORAGE_KEY);
 };
 
 const generateSpotifyWebRandomString = (length: number): string => {
@@ -287,9 +265,8 @@ export const clearSpotifyWebLoginDenied = (): void => {
 
 export const checkSpotifyWebLogin = (key: string): LoginState => {
     if (readSpotifyWebSession()) return { state: 'confirmed' };
-    // The refusal lands in the tab the redirect came back to, whose sessionStorage
-    // the tab that started the login cannot read: the redirect tab leaves a marker
-    // in localStorage, and this tab consumes it once it matches its own login.
+    // The refusal lands in the tab the redirect came back to: the redirect tab leaves
+    // a marker in localStorage, and this tab consumes it once it matches its own login.
     const denied = getStoredString(LOGIN_DENIED_STORAGE_KEY, '');
     if (denied && denied === key) {
         removeStoredKey(LOGIN_DENIED_STORAGE_KEY);
@@ -409,8 +386,8 @@ export const drainSpotifyWebRedirect = async (): Promise<'exchanged' | 'denied' 
     clearRedirectQuery();
     if (error) {
         clearSpotifyWebPkce();
-        // The tab that started the login cannot see this tab's sessionStorage: leave
-        // the refusal where its poll can find it, keyed by the state it started with.
+        // Leave the refusal in localStorage where the polling tab can find it,
+        // keyed by the state it started with.
         if (state) setStoredString(LOGIN_DENIED_STORAGE_KEY, state);
         console.warn('[SpotifyWeb] Sign-in was refused at Spotify', error);
         return 'denied';
