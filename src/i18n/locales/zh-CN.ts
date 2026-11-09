@@ -1755,7 +1755,7 @@ export default {
     "openSetup": "播放设置"
   },
   "home": {
-    "welcome": "欢迎使用 Folia",
+    "welcome": "欢迎使用 Music",
     "lattice": "队列拼贴",
     "latticeLabel": "队列拼贴",
     "latticeExplore": "探索拼贴",
