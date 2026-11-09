@@ -1755,7 +1755,7 @@ export default {
     "openSetup": "Playback setup"
   },
   "home": {
-    "welcome": "Welcome to Folia",
+    "welcome": "Welcome to Music",
     "lattice": "Queue collage",
     "latticeLabel": "Queue collage",
     "latticeExplore": "Explore collage",
