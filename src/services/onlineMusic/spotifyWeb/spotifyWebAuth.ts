@@ -398,12 +398,16 @@ export const drainSpotifyWebRedirect = async (): Promise<'exchanged' | 'denied' 
         console.warn('[SpotifyWeb] The sign-in callback did not match the sign-in that was started');
         return 'none';
     }
-    clearSpotifyWebPkce();
+    // 先换 token 再清 PKCE 记录：发起页每 2 秒轮询 checkLogin，换 token 的网络
+    // 请求还没回来时记录还在，轮询读到 'waiting'；要是先清了，轮询会读到
+    // 'expired'，登录明明要成了却被判失败。
     try {
         await exchangeSpotifyWebCode(code, pkce.verifier);
     } catch (exchangeError) {
+        clearSpotifyWebPkce();
         console.warn('[SpotifyWeb] The sign-in code could not be exchanged', exchangeError);
         return 'none';
     }
+    clearSpotifyWebPkce();
     return 'exchanged';
 };

@@ -87,8 +87,11 @@ export const spotifyWebProvider: OnlineMusicProvider = {
         async openLoginPage(key) { await openSpotifyWebLoginPage(key); },
         async checkLogin(key): Promise<LoginState> { return checkSpotifyWebLogin(key); },
         async cancelLogin(key) { cancelSpotifyWebLogin(key); },
-        // 登录轮询的兜底时限：5 分钟，到点停止等待并提示重试。
-        getLoginTtlMs: () => 300000,
+        // 登录轮询的兜底时限：10 分钟，到点停止等待并提示重试。浏览器回跳是
+        // 用户自己走的流程（切标签页、可能还要在授权页那边先登录），5 分钟不够；
+        // 授权码本身 10 分钟过期，超过 10 分钟的回跳换 token 也会失败，所以
+        // 兜底时限与授权码寿命对齐，不再往上加。
+        getLoginTtlMs: () => 600000,
         async logout() {
             disconnectSpotifyWebPlayer();
             clearSpotifyWebSession();

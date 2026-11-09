@@ -31,9 +31,9 @@ describe('Spotify Web account capabilities', () => {
         expect(omni.canSubscribeCollection({ providerId: 'spotifyWeb', type: 'playlist', id: '99', name: 'List', isOwned: false })).toBe(false);
         expect(omni.canEditCollectionTracks({ providerId: 'spotifyWeb', type: 'playlist', id: '99', name: 'List', isOwned: true })).toBe(false);
     });
-    it('keeps the login texts, and declares a five-minute login TTL as a poll backstop', () => {
+    it('keeps the login texts, and declares a ten-minute login TTL as a poll backstop', () => {
         expect(spotifyWebProvider.auth?.getLoginTexts?.()).toEqual({ title: 'home.loginTitleSpotifyWeb', note: 'home.loginNoteSpotifyWeb' });
-        expect(spotifyWebProvider.auth?.getLoginTtlMs?.()).toBe(300000);
+        expect(spotifyWebProvider.auth?.getLoginTtlMs?.()).toBe(600000);
     });
     it('is not a lyric source: its songs take lyrics from automatic matching', () => {
         expect(getPlatformLyricSource('spotifyWeb')).toBeUndefined();

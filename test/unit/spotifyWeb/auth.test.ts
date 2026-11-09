@@ -125,8 +125,8 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(checkSpotifyWebLogin(key)).toEqual({ state: 'expired' });
     });
 
-    it('declares a five-minute login TTL so a stuck login stops polling', () => {
-        expect(spotifyWebProvider.auth?.getLoginTtlMs?.()).toBe(300000);
+    it('declares a ten-minute login TTL so a slow browser round-trip still completes', () => {
+        expect(spotifyWebProvider.auth?.getLoginTtlMs?.()).toBe(600000);
     });
 
     it('clears a stale login-denied marker when the login is cancelled', () => {
@@ -177,12 +177,31 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
     });
 
+    it('keeps the login waiting while the code exchange is still in flight', async () => {
+        // 回跳页换 token 的请求还没回来时，PKCE 记录还在：发起页的轮询读到
+        // 'waiting'，不会因为记录没了而判 'expired'。
+        const { key } = await createSpotifyWebLogin();
+        let resolveExchange!: (value: unknown) => void;
+        const exchangePending = new Promise(resolve => { resolveExchange = resolve; });
+        vi.mocked(fetch).mockReturnValueOnce(exchangePending as unknown as Promise<Response>);
+        window.history.replaceState(null, '', `/?code=fake-code&state=${key}`);
+        const draining = drainSpotifyWebRedirect();
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).not.toBeNull();
+        expect(checkSpotifyWebLogin(key)).toEqual({ state: 'waiting' });
+        resolveExchange(jsonResponse(200, tokenResponse()));
+        expect(await draining).toBe('exchanged');
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
+        expect(readSpotifyWebSession()).not.toBeNull();
+        expect(checkSpotifyWebLogin(key)).toEqual({ state: 'confirmed' });
+    });
+
     it('returns none and keeps no session when the code exchange fails', async () => {
         const { key } = await createSpotifyWebLogin();
         vi.mocked(fetch).mockRejectedValueOnce(new Error('fetch failed'));
         window.history.replaceState(null, '', `/?code=fake-code&state=${key}`);
         expect(await drainSpotifyWebRedirect()).toBe('none');
         expect(readSpotifyWebSession()).toBeNull();
+        expect(localStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
     });
 
     it('hands out the stored access token while it is valid, and null when signed out', async () => {
