@@ -43,6 +43,7 @@ describe('what each platform declares for the sign-in window', () => {
             ytm: { letter: 'Y', color: '#e11d48' },
             spotify: { letter: 'S', color: '#22c55e' },
             qishui: { letter: '汽', color: '#19a58c' },
+            'soda-web': { letter: '汽', color: '#19a58c' },
             appleMusic: { letter: 'A', color: '#fa243c' },
             spotifyWeb: { letter: 'S', color: '#22c55e' },
         });
@@ -64,6 +65,7 @@ describe('what each platform declares for the sign-in window', () => {
             ytm: { title: 'home.loginTitleYtm', note: 'home.loginNoteYtmBrowser' },
             spotify: { title: 'home.loginTitleSpotify', note: 'home.loginNoteSpotify' },
             qishui: { title: 'home.loginTitleQishui', note: 'home.loginNoteQishui' },
+            'soda-web': { title: 'home.loginTitleSodaWeb', note: 'home.loginNoteSodaWeb' },
             appleMusic: { title: 'home.loginTitleAppleMusic', note: 'home.loginNoteAppleMusic' },
             spotifyWeb: { title: 'home.loginTitleSpotifyWeb', note: 'home.loginNoteSpotifyWeb' },
         });

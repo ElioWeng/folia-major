@@ -36,6 +36,9 @@ export const PLATFORM_NAMES = {
     // only, the way appleMusicWeb keeps the shared service name counted under appleMusic.
     spotify: /spotify(?!web)/i,
     qishui: /qishui|汽水音乐/i,
+    // The Chinese name (汽水音乐) is shared with qishui and stays counted there: adding it
+    // here would make every line naming the service count for both platforms.
+    'soda-web': /soda-?web/i,
     appleMusic: /applemusic|apple music|苹果音乐/i,
     'spotifyWeb': /spotifyweb/i,
     fnmusic: /fnmusic|飞牛/i,

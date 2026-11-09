@@ -105,6 +105,16 @@
 - **上游变了怎么跟**：在独立仓库修复协议并发布新版本，Folia 明确升级钉死版本后回归。确认扫码、会话恢复、搜索、自己的歌单及下一页、逐字歌词、标准音质地址、试听标记与片段歌词起点、场景切换和补歌，以及红心、自建歌单增删、最近播放分页和可播性检查；场景目录仍从包读取，不在界面写死。打包后核对 npm 包及其运行时依赖进入产物。
 - **测试**：协议、扫码、推荐流和受保护音频拒绝的单测跟随独立包。Folia 的 `test/unit/electron/qishuiApiBridge.test.ts` 测操作白名单、会话加密恢复、内存回退和音频登记；`test/unit/qishui/packagePaging.test.ts` 使用真实包、桥和 renderer adapter，只替换 HTTP 答复，核对不透明游标、喜欢列表、最近播放分页和新增写入操作。`test/unit/qishui/` 其余测试覆盖归一化、歌词时间、本地匹配、歌词源可用性、电台目录和 Omni 能力边界。0.2.0 接入后已启动 macOS Electron 开发版，确认加载新版包、恢复登录、读取喜欢列表并打开最近播放，用户本地测试反馈未发现问题；0.2.1 补上公共客户端票据过期重取与失效后的有界重试，已核对 Registry 发布内容并做宿主回归；Windows、Linux、完整安装包和真实长期续期仍需人工验收。
 
+## 汽水音乐 Web 版（`soda-web`，已接线，未部署）
+
+- **上游**：guowenye/qishui-api（https://github.com/guowenye/qishui-api），独立实现，不是 GSQZ/qishui-music-api 的 fork，也不是它的重写：走 Luna App 接口（beta-luna.douyin.com）、PC 接口（api.qishui.com）与 H5 分享页解析（music.douyin.com），桌面版的上游 `qishui-music-api`（车机协议客户端）只允许在可信主进程内使用，网页版和 Docker 不调用它。
+- **版本**：v1.0.0（package.json），MIT License。仓库 2026-07-26 创建，当天 4 次提交后无新提交（最后 push 2026-07-26），64 stars / 33 forks，自创建日起无人维护；上游变了没有跟进机制，部署时按提交钉死版本。Node >= 18，依赖只有 dotenv + express；`node app.js`，默认监听 0.0.0.0:3300，无 Dockerfile。
+- **怎么用**：`src/services/onlineMusic/soda-web/` 的 Transport 按操作映射到该服务的 REST 端点（基地址 `VITE_SODA_WEB_API_BASE`，见 .env.example），无配置时仍抛 `unavailable`（`SODA_WEB_NEEDS_BACKEND`），不发任何真实请求；`getAvailability` 按基地址是否设置回 configured / not-configured（与酷狗 transport 同一信号）。操作映射：search → GET /search/mixed（不用裸 /search：它回原始 PC 体，形状未在仓库里写明）；search_playlists → GET /search/playlist；song_detail → GET /song/detail；audio → GET /audio/info（见下）；lyrics → GET /lyric；login_qr_key → GET /auth/qrcode；login_qr_create → 本地取缓存的二维码（与 key 同一次返回）；login_qr_check → POST /auth/qrcode/status（只有回 sessionid 才算确认，上游 status 字符串除 'new' 外未在仓库里写明）；login_status → POST /auth/me；login_qr_cancel 与 logout → 本地清理（无对应端点）；check_tracks → 无对应端点，仍抛 unsupported。
+- **音频与解密**：/audio/info 回音频地址的同时回 spade_a，说明文件是加密的（该仓库自带 AES-CTR 解密与下载接口）；Folia 不解密，所以带 spade_a 的曲目在 transport 里直接按受保护音频失败（`SODA_WEB_PROTECTED_ONLY` → no-audio），/decrypt/spade、/audio/decrypt、/download/file、/download/url 一律不调。/media/player 默认脱敏不回播放地址，同样不用。
+- **会话**：该服务不存账号状态——登录只回一个 sessionid，每次账号调用都要调用方自己带上。sessionid 与二维码只放在 transport 模块内存里（不进 localStorage、不记日志），刷新页面即登出；服务端会话桥仍缺。
+- **前置条件（真正跑通）**：① 部署一台跑该服务的服务器（仓库本身就是后端，不用再写桥，但仍要一台主机；Vercel Edge 跑不了 Node 服务）；② Ma 本人扫码登录产生 sessionid；③ 授权问题仍未解决——换仓库没有解决它：该仓库同样是逆向的非官方接口（固定 App 标识、可选 X-Helios / X-Medusa 签名头），咨询 A 仍未发出。三个条件满足之前，线上仍是框架加接线，不发真实请求。
+- **测试**：`test/unit/soda-web/` 覆盖归一化（车机形状与 guowenye 形状）、能力边界、失败分类、歌词源可用性与 transport（mock fetch，不发真实请求）；搜索/播放/登录的真实行为测试等后端部署后再补。时长单位未核实：只认明确的 duration_ms，裸 duration 不猜。
+
 ## Spotify Web 版（`spotifyWeb`，已接通，浏览器直连）
 
 - **上游**：Spotify Web API（`https://api.spotify.com/v1`，搜索 `/v1/search`、歌曲 `/v1/tracks`、专辑 `/v1/albums`、歌手 `/v1/artists`、歌单 `/v1/playlists`、个人资料 `/v1/me`、启动播放 `PUT /v1/me/player/play`、加进队列 `POST /v1/me/player/queue`）+ Web Playback SDK（`https://sdk.scdn.co/spotify-player.js`，页面内播放器，动态加载，不钉版本）。Web API 没有歌词端点，歌词不由 Spotify 提供；曲目只带 30 秒试听地址 `preview_url`。与桌面版 `spotify` 的上游（librespot 原生模块 + 未公开的 partner 接口）无关，不复用。

@@ -1791,6 +1791,8 @@ export default {
     "loginTitleQq": "Pindai untuk masuk ke QQ Music",
     "loginTitleQishui": "Masuk ke Qishui Music dengan Douyin",
     "loginNoteQishui": "Pindai dengan aplikasi Douyin dan konfirmasi otorisasi",
+    "loginTitleSodaWeb": "Masuk ke Qishui Music dengan Douyin",
+    "loginNoteSodaWeb": "Belum terhubung di Web. Gunakan Qishui Music di aplikasi desktop.",
     "loginTitleSpotifyWeb": "Masuk ke Spotify",
     "loginNoteSpotifyWeb": "Masuk dengan akun Spotify Anda di browser. Lagu lengkap memerlukan langganan Premium; tanpanya hanya pratinjau 30 detik yang diputar.",
     "loginTitleBodian": "Pindai dengan Bodian Music",
@@ -2092,6 +2094,7 @@ export default {
   },
   "lyricProvider": {
     "qishui": "Qishui Music",
+    "soda-web": "Qishui Music",
     "netease": "NetEase Cloud Music",
     "qq": "QQ Music",
     "kugou": "Kugou Music",
@@ -2109,6 +2112,7 @@ export default {
     "ytm": "YT Music",
     "spotify": "Spotify",
     "qishui": "Qishui",
+    "soda-web": "Qishui",
     "fnmusic": "fnOS",
   },
   "globalLyricOffset": {

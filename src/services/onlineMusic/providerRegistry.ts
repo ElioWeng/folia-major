@@ -11,6 +11,7 @@ import { spotifyProvider } from './spotify/spotifyProvider';
 import { qishuiProvider } from './qishui/qishuiProvider';
 import { appleMusicProvider } from './appleMusic/appleMusicProvider';
 import { fnmusicProvider } from './fnmusic/fnmusicProvider';
+import { sodaWebProvider } from './soda-web/sodaWebProvider';
 import { spotifyWebProvider } from './spotifyWeb/spotifyWebProvider';
 
 // src/services/onlineMusic/providerRegistry.ts
@@ -126,4 +127,5 @@ registerOnlineMusicProvider(qishuiProvider);
 
 registerOnlineMusicProvider(appleMusicProvider);
 registerOnlineMusicProvider(fnmusicProvider);
+registerOnlineMusicProvider(sodaWebProvider);
 registerOnlineMusicProvider(spotifyWebProvider);

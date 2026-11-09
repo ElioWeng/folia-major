@@ -154,6 +154,13 @@ Apple Music 的推荐能力已接入个人 FM（Apple personal station 持续补
 
 不改内建代码、由 mod 加一个平台的做法，见 [`docs/folium/api.md`](../../../docs/folium/api.md) 和 [`docs/folium/contributing.md`](../../../docs/folium/contributing.md)。这条路还是实验接口，能力比内建平台少，动手前先读 `contributing.md` 开头说的接口边界。
 
+### 汽水音乐 Web 版（`soda-web`，已接线，未部署）
+
+- **id**：`soda-web`。与桌面版 `qishui` 是同一服务的不同接入：`qishui` 走 Electron 主进程 + 车机协议包，`soda-web` 走 guowenye/qishui-api 后端。id 不能复用 `qishui`，否则注册表会覆盖现有 provider。
+- **能力**：只开 `search` / `playback` / `lyrics` / `auth`，`wordByWordLyrics` 先为 `false`（逐词歌词待后端确认），其余全 `false`。没有 `catalog` / `library` / `recommendations` / `mutations` / `explore`。
+- **接线**：搜索、歌曲详情、播放地址、歌词、扫码登录的全部方法体都经 `sodaWebTransport.ts` 的 `requestSodaWeb`，按操作映射到 guowenye/qishui-api 的 REST 端点（见 `UPSTREAMS.md` 的 `soda-web` 一节）；无配置时只抛 `unavailable`（`SODA_WEB_NEEDS_BACKEND`），不发任何真实请求，`getAvailability` 回 `not-configured`，登录行显示为未接通；配置后端后按映射发真实请求，`getAvailability` 回 `configured`。归一化（`sodaWebNormalize.ts`）与失败分类（`sodaWebFailure.ts`）是真实实现的，搜索适配的字段形状按桌面版车机实体设计。
+- **前置条件（真正跑通）**：① 部署一台跑 guowenye/qishui-api 的服务器；② Ma 本人扫码登录产生 sessionid；③ 授权问题仍未解决——该服务同样是逆向的非官方接口，咨询 A 仍未发出。三个条件满足之前，线上仍是接线未部署，不发真实请求。上游登记见 `UPSTREAMS.md` 的 `soda-web` 一节。
+
 ### Spotify Web 版（`spotifyWeb`，已接通，浏览器直连）
 
 - **id**：`spotifyWeb`。与桌面版 `spotify` 是同一服务的不同接入：`spotify` 走 Electron 主进程 + librespot 原生模块和 Spotify 自家未公开的 partner 接口，浏览器里跑不了，`spotifyWeb` 走浏览器直连 PKCE + 官方 Web API 与 Web Playback SDK，没有后端。id 不能复用 `spotify`，否则注册表会覆盖现有 provider。

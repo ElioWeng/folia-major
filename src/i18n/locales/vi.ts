@@ -1791,6 +1791,8 @@ export default {
     "loginTitleQq": "Quét mã đăng nhập QQ Music",
     "loginTitleQishui": "Đăng nhập Qishui Music bằng Douyin",
     "loginNoteQishui": "Quét mã bằng ứng dụng Douyin và xác nhận ủy quyền",
+    "loginTitleSodaWeb": "Đăng nhập Qishui Music bằng Douyin",
+    "loginNoteSodaWeb": "Chưa kết nối trên Web. Hãy dùng Qishui Music trên ứng dụng máy tính.",
     "loginTitleSpotifyWeb": "Đăng nhập Spotify",
     "loginNoteSpotifyWeb": "Đăng nhập bằng tài khoản Spotify của bạn trong trình duyệt. Nghe full bài cần gói Premium; nếu không chỉ phát bản nghe thử 30 giây.",
     "loginTitleBodian": "Quét bằng Bodian Music",
@@ -2092,6 +2094,7 @@ export default {
   },
   "lyricProvider": {
     "qishui": "Qishui Music",
+    "soda-web": "Qishui Music",
     "netease": "NetEase Cloud Music",
     "qq": "QQ Music",
     "kugou": "Kugou Music",
@@ -2109,6 +2112,7 @@ export default {
     "ytm": "YT Music",
     "spotify": "Spotify",
     "qishui": "Qishui",
+    "soda-web": "Qishui",
     "fnmusic": "fnOS",
   },
   "globalLyricOffset": {
