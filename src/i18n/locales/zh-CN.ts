@@ -1791,6 +1791,8 @@ export default {
     "loginTitleQq": "扫码登录QQ音乐",
     "loginTitleQishui": "用抖音扫码登录汽水音乐",
     "loginNoteQishui": "请使用抖音 App 扫码并确认授权",
+    "loginTitleSpotifyWeb": "登录 Spotify",
+    "loginNoteSpotifyWeb": "在浏览器里用你的 Spotify 账号登录。播全曲需要 Premium 订阅，没有则只能播 30 秒试听。",
     "loginTitleBodian": "使用波点音乐 App 扫码",
     "loginNoteBodian": "打开波点音乐 App 扫描二维码并确认登录",
     "loginTitleFnMusic": "登录飞牛音乐",
@@ -2099,6 +2101,7 @@ export default {
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",
+    "spotifyWeb": "Spotify",
     "netease": "网易云",
     "kugou": "酷狗",
     "qq": "QQ音乐",

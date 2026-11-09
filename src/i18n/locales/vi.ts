@@ -1791,6 +1791,8 @@ export default {
     "loginTitleQq": "Quét mã đăng nhập QQ Music",
     "loginTitleQishui": "Đăng nhập Qishui Music bằng Douyin",
     "loginNoteQishui": "Quét mã bằng ứng dụng Douyin và xác nhận ủy quyền",
+    "loginTitleSpotifyWeb": "Đăng nhập Spotify",
+    "loginNoteSpotifyWeb": "Đăng nhập bằng tài khoản Spotify của bạn trong trình duyệt. Nghe full bài cần gói Premium; nếu không chỉ phát bản nghe thử 30 giây.",
     "loginTitleBodian": "Quét bằng Bodian Music",
     "loginNoteBodian": "Mở ứng dụng Bodian Music quét mã QR và xác nhận đăng nhập",
     "loginTitleFnMusic": "Đăng nhập fnOS Music",
@@ -2099,6 +2101,7 @@ export default {
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",
+    "spotifyWeb": "Spotify",
     "netease": "NetEase",
     "kugou": "Kugou",
     "qq": "QQ Music",

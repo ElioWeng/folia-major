@@ -105,6 +105,14 @@
 - **上游变了怎么跟**：在独立仓库修复协议并发布新版本，Folia 明确升级钉死版本后回归。确认扫码、会话恢复、搜索、自己的歌单及下一页、逐字歌词、标准音质地址、试听标记与片段歌词起点、场景切换和补歌，以及红心、自建歌单增删、最近播放分页和可播性检查；场景目录仍从包读取，不在界面写死。打包后核对 npm 包及其运行时依赖进入产物。
 - **测试**：协议、扫码、推荐流和受保护音频拒绝的单测跟随独立包。Folia 的 `test/unit/electron/qishuiApiBridge.test.ts` 测操作白名单、会话加密恢复、内存回退和音频登记；`test/unit/qishui/packagePaging.test.ts` 使用真实包、桥和 renderer adapter，只替换 HTTP 答复，核对不透明游标、喜欢列表、最近播放分页和新增写入操作。`test/unit/qishui/` 其余测试覆盖归一化、歌词时间、本地匹配、歌词源可用性、电台目录和 Omni 能力边界。0.2.0 接入后已启动 macOS Electron 开发版，确认加载新版包、恢复登录、读取喜欢列表并打开最近播放，用户本地测试反馈未发现问题；0.2.1 补上公共客户端票据过期重取与失效后的有界重试，已核对 Registry 发布内容并做宿主回归；Windows、Linux、完整安装包和真实长期续期仍需人工验收。
 
+## Spotify Web 版（`spotifyWeb`，已接通，浏览器直连）
+
+- **上游**：Spotify Web API（`https://api.spotify.com/v1`，搜索 `/v1/search`、歌曲 `/v1/tracks`、专辑 `/v1/albums`、歌手 `/v1/artists`、歌单 `/v1/playlists`、个人资料 `/v1/me`、启动播放 `PUT /v1/me/player/play`、加进队列 `POST /v1/me/player/queue`）+ Web Playback SDK（`https://sdk.scdn.co/spotify-player.js`，页面内播放器，动态加载，不钉版本）。Web API 没有歌词端点，歌词不由 Spotify 提供；曲目只带 30 秒试听地址 `preview_url`。与桌面版 `spotify` 的上游（librespot 原生模块 + 未公开的 partner 接口）无关，不复用。
+- **版本**：无可钉死的版本：Web API 不带版本号，SDK 由 Spotify 的 CDN 直供当前构建。access token 有效期 1 小时，由浏览器用 refresh token 续期（两个 token 都存 localStorage，见 README 的信任边界）；redirect URI 固定为部署域名根路径，须在 Spotify 开发者应用里登记。
+- **怎么用**：Route B 浏览器直连：`src/services/onlineMusic/spotifyWeb/` 的 Provider、Transport、归一化、失败分类、PKCE 授权（`spotifyWebAuth.ts`）与外部播放 steering 都是真实实现；搜索/歌单搜索/歌曲详情直接调 `https://api.spotify.com/v1`，登录走浏览器直连 PKCE，播放由 Web Playback SDK 的页面内播放器代播（`externalPlayback: true`、`playback: false`，DRM，无音频地址），且只对 Premium 订阅者播全曲。
+- **前置条件（上线前）**：① Spotify 开发者应用与 Client ID（免费创建，`VITE_SPOTIFY_CLIENT_ID`，部署时在 Vercel 环境变量里设置）；② redirect URI 登记并指向部署域名根路径；③ 用户需 Spotify Premium 订阅才能播全曲，否则仅 30 秒试听。`VITE_SPOTIFY_WEB_API_BASE` 保持空着不用，不把桌面版的 librespot / partner 接口调用抠出来复用到 Web。
+- **测试**：`test/unit/spotifyWeb/` 覆盖归一化、能力边界、失败分类、PKCE 授权（假 Client ID + mock fetch，不发真实请求）、transport（401 续期重试、403 `PREMIUM_REQUIRED`、429 `Retry-After`）与外部播放 steering（假 `window.Spotify` 播放器）。
+
 ## Navidrome（不是 Omni 的 provider）
 
 - **上游**：用户自己的 Navidrome 服务，走 Subsonic API（`/rest/<接口>`），入口是 `src/services/navidromeService.ts`。歌词等扩展先问 `getOpenSubsonicExtensions` 再决定用不用。

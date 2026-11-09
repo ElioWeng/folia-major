@@ -1791,6 +1791,8 @@ export default {
     "loginTitleQq": "Scan to sign in to QQ Music",
     "loginTitleQishui": "Sign in to Qishui Music with Douyin",
     "loginNoteQishui": "Scan with the Douyin app and confirm authorization",
+    "loginTitleSpotifyWeb": "Sign in to Spotify",
+    "loginNoteSpotifyWeb": "Sign in with your Spotify account in the browser. Full tracks need a Premium subscription; without one only 30-second previews play.",
     "loginTitleBodian": "Scan with Bodian Music",
     "loginNoteBodian": "Scan this code with the Bodian Music app and confirm sign-in",
     "loginTitleFnMusic": "Sign in to fnOS Music",
@@ -2099,6 +2101,7 @@ export default {
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",
+    "spotifyWeb": "Spotify",
     "netease": "NetEase",
     "kugou": "Kugou",
     "qq": "QQ Music",

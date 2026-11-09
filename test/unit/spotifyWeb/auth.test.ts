@@ -1,0 +1,227 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    cancelSpotifyWebLogin,
+    checkSpotifyWebLogin,
+    clearSpotifyWebPkce,
+    clearSpotifyWebSession,
+    createSpotifyWebLogin,
+    drainSpotifyWebRedirect,
+    forceSpotifyWebTokenRefresh,
+    getSpotifyWebAccessToken,
+    getSpotifyWebAuthorizeUrl,
+    getSpotifyWebClientId,
+    openSpotifyWebLoginPage,
+    readSpotifyWebSession,
+} from '@/services/onlineMusic/spotifyWeb/spotifyWebAuth';
+import { spotifyWebProvider } from '@/services/onlineMusic/spotifyWeb/spotifyWebProvider';
+import { tokenResponse } from './fixtures';
+
+// Browser-direct PKCE: verifier/challenge generation, the authorize URL, the redirect
+// drain and token refresh — all with a fake Client ID and mocked fetch, never a real
+// request, login or account.
+describe('Spotify Web browser-direct PKCE', () => {
+    const seedSession = (overrides: Record<string, unknown> = {}) => {
+        localStorage.setItem('online_provider:spotifyWeb:session', JSON.stringify({
+            accessToken: 'fake-access-token',
+            refreshToken: 'fake-refresh-token',
+            expiresAtMs: Date.now() + 3_600_000,
+            product: 'premium',
+            ...overrides,
+        }));
+    };
+
+    const jsonResponse = (status: number, body: unknown) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        text: async () => JSON.stringify(body),
+        headers: { get: () => null },
+    });
+
+    beforeEach(() => {
+        vi.stubEnv('VITE_SPOTIFY_CLIENT_ID', 'fake-client-id');
+        vi.stubGlobal('fetch', vi.fn());
+        window.history.replaceState(null, '', '/');
+    });
+
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        localStorage.clear();
+        sessionStorage.clear();
+        window.history.replaceState(null, '', '/');
+    });
+
+    it('reads the Client ID from the environment and refuses to start a login without one', async () => {
+        expect(getSpotifyWebClientId()).toBe('fake-client-id');
+        vi.stubEnv('VITE_SPOTIFY_CLIENT_ID', '');
+        await expect(createSpotifyWebLogin()).rejects.toMatchObject({ code: 'unavailable', providerId: 'spotifyWeb' });
+    });
+
+    it('generates a verifier and challenge in the shape the PKCE tutorial specifies', async () => {
+        const { key, challenge } = await createSpotifyWebLogin();
+        expect(key).toMatch(/^[A-Za-z0-9]{32}$/);
+        // SHA-256, base64url, no padding: 43 characters.
+        expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+        const pkce = JSON.parse(sessionStorage.getItem('online_provider:spotifyWeb:pkce') ?? '{}') as { verifier: string; state: string };
+        expect(pkce.verifier).toMatch(/^[A-Za-z0-9]{64}$/);
+        expect(pkce.state).toBe(key);
+        expect(checkSpotifyWebLogin(key)).toEqual({ state: 'waiting' });
+        expect(checkSpotifyWebLogin('another-state')).toEqual({ state: 'expired' });
+    });
+
+    it('builds the authorize URL with the four scopes and the fixed redirect URI', async () => {
+        const { key, challenge } = await createSpotifyWebLogin();
+        const url = new URL(getSpotifyWebAuthorizeUrl(key, challenge));
+        expect(`${url.origin}${url.pathname}`).toBe('https://accounts.spotify.com/authorize');
+        expect(url.searchParams.get('response_type')).toBe('code');
+        expect(url.searchParams.get('client_id')).toBe('fake-client-id');
+        expect(url.searchParams.get('scope')).toBe('streaming user-read-email user-read-private user-modify-playback-state');
+        expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+        expect(url.searchParams.get('code_challenge')).toBe(challenge);
+        expect(url.searchParams.get('redirect_uri')).toBe('https://folia-major-rho-topaz.vercel.app/');
+        expect(url.searchParams.get('state')).toBe(key);
+    });
+
+    it('opens the authorize page for the login that was started, and not for another key', async () => {
+        const open = vi.fn();
+        window.open = open as unknown as typeof window.open;
+        const { key } = await createSpotifyWebLogin();
+        await openSpotifyWebLoginPage(key);
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(String(open.mock.calls[0]?.[0])).toContain('https://accounts.spotify.com/authorize?');
+        expect(open.mock.calls[0]?.[1]).toBe('_blank');
+        await expect(openSpotifyWebLoginPage('another-state')).rejects.toMatchObject({ code: 'unavailable', providerId: 'spotifyWeb' });
+        expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a page load that is not a Spotify callback', async () => {
+        expect(await drainSpotifyWebRedirect()).toBe('none');
+        expect(readSpotifyWebSession()).toBeNull();
+    });
+
+    it('reports a refused authorization and clears the PKCE record and the query', async () => {
+        const { key } = await createSpotifyWebLogin();
+        window.history.replaceState(null, '', `/?error=access_denied&state=${key}`);
+        expect(await drainSpotifyWebRedirect()).toBe('denied');
+        expect(window.location.search).toBe('');
+        expect(sessionStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
+        expect(readSpotifyWebSession()).toBeNull();
+    });
+
+    it('signals a refused authorization to the tab that started the login', async () => {
+        const { key } = await createSpotifyWebLogin();
+        window.history.replaceState(null, '', `/?error=access_denied&state=${key}`);
+        expect(await drainSpotifyWebRedirect()).toBe('denied');
+        expect(localStorage.getItem('online_provider:spotifyWeb:login-denied')).toBe(key);
+        // The redirect ran in the callback tab, whose sessionStorage the tab that
+        // started the login cannot read: that tab still holds its PKCE record.
+        sessionStorage.setItem('online_provider:spotifyWeb:pkce', JSON.stringify({ verifier: 'v'.repeat(64), state: key }));
+        expect(checkSpotifyWebLogin(key)).toEqual({ state: 'expired' });
+        expect(localStorage.getItem('online_provider:spotifyWeb:login-denied')).toBeNull();
+        // The marker is consumed: the same login reads as waiting again on its own record.
+        expect(checkSpotifyWebLogin(key)).toEqual({ state: 'waiting' });
+    });
+
+    it('declares a five-minute login TTL so a stuck login stops polling', () => {
+        expect(spotifyWebProvider.auth?.getLoginTtlMs?.()).toBe(300000);
+    });
+
+    it('clears a stale login-denied marker when the login is cancelled', () => {
+        localStorage.setItem('online_provider:spotifyWeb:login-denied', 'stale-state');
+        cancelSpotifyWebLogin('stale-state');
+        expect(localStorage.getItem('online_provider:spotifyWeb:login-denied')).toBeNull();
+    });
+
+    it('ignores a callback whose state does not match the login that was started', async () => {
+        await createSpotifyWebLogin();
+        window.history.replaceState(null, '', '/?code=fake-code&state=someone-elses-state');
+        expect(await drainSpotifyWebRedirect()).toBe('none');
+        expect(readSpotifyWebSession()).toBeNull();
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('exchanges the callback code for tokens and stores the session', async () => {
+        const { key } = await createSpotifyWebLogin();
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, tokenResponse()) as unknown as Response);
+        window.history.replaceState(null, '', `/?code=fake-code&state=${key}`);
+        expect(await drainSpotifyWebRedirect()).toBe('exchanged');
+        expect(window.location.search).toBe('');
+        expect(sessionStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
+        const session = readSpotifyWebSession();
+        expect(session).toMatchObject({ accessToken: 'fake-access-token', refreshToken: 'fake-refresh-token', product: null });
+        expect(session!.expiresAtMs).toBeGreaterThan(Date.now());
+        const call = vi.mocked(fetch).mock.calls[0];
+        expect(call[0]).toBe('https://accounts.spotify.com/api/token');
+        const body = new URLSearchParams(String(call[1]?.body ?? ''));
+        expect(body.get('grant_type')).toBe('authorization_code');
+        expect(body.get('code')).toBe('fake-code');
+        expect(body.get('redirect_uri')).toBe('https://folia-major-rho-topaz.vercel.app/');
+        expect(body.get('client_id')).toBe('fake-client-id');
+        expect(body.get('code_verifier')).toMatch(/^[A-Za-z0-9]{64}$/);
+        expect(checkSpotifyWebLogin(key)).toEqual({ state: 'confirmed' });
+    });
+
+    it('returns none and keeps no session when the code exchange fails', async () => {
+        const { key } = await createSpotifyWebLogin();
+        vi.mocked(fetch).mockRejectedValueOnce(new Error('fetch failed'));
+        window.history.replaceState(null, '', `/?code=fake-code&state=${key}`);
+        expect(await drainSpotifyWebRedirect()).toBe('none');
+        expect(readSpotifyWebSession()).toBeNull();
+    });
+
+    it('hands out the stored access token while it is valid, and null when signed out', async () => {
+        expect(await getSpotifyWebAccessToken()).toBeNull();
+        seedSession();
+        expect(await getSpotifyWebAccessToken()).toBe('fake-access-token');
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('refreshes an expiring token and keeps the old refresh token when none is returned', async () => {
+        seedSession({ expiresAtMs: Date.now() + 10_000 });
+        vi.mocked(fetch).mockResolvedValueOnce(
+            jsonResponse(200, tokenResponse({ access_token: 'fresh-access-token', refresh_token: undefined })) as unknown as Response,
+        );
+        expect(await getSpotifyWebAccessToken()).toBe('fresh-access-token');
+        const session = readSpotifyWebSession();
+        expect(session).toMatchObject({ accessToken: 'fresh-access-token', refreshToken: 'fake-refresh-token' });
+        const body = new URLSearchParams(String(vi.mocked(fetch).mock.calls[0]?.[1]?.body ?? ''));
+        expect(body.get('grant_type')).toBe('refresh_token');
+        expect(body.get('refresh_token')).toBe('fake-refresh-token');
+    });
+
+    it('refreshes only once when a forced refresh races a token read', async () => {
+        seedSession({ expiresAtMs: Date.now() + 10_000 });
+        vi.mocked(fetch).mockResolvedValue(jsonResponse(200, tokenResponse({ access_token: 'fresh-access-token' })) as unknown as Response);
+        const [forced, read] = await Promise.all([forceSpotifyWebTokenRefresh(), getSpotifyWebAccessToken()]);
+        expect(forced).toBe('fresh-access-token');
+        expect(read).toBe('fresh-access-token');
+        const refreshCalls = vi.mocked(fetch).mock.calls.filter((call) => {
+            const body = new URLSearchParams(String(call[1]?.body ?? ''));
+            return body.get('grant_type') === 'refresh_token';
+        });
+        expect(refreshCalls).toHaveLength(1);
+    });
+
+    it('clears the session when the refresh token is dead, and keeps it when the token service is unreachable', async () => {
+        seedSession({ expiresAtMs: Date.now() - 1_000 });
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, { error: 'invalid_grant' }) as unknown as Response);
+        expect(await getSpotifyWebAccessToken()).toBeNull();
+        expect(readSpotifyWebSession()).toBeNull();
+
+        seedSession({ expiresAtMs: Date.now() - 1_000 });
+        vi.mocked(fetch).mockRejectedValueOnce(new Error('fetch failed'));
+        await expect(getSpotifyWebAccessToken()).rejects.toMatchObject({ code: 'network', providerId: 'spotifyWeb' });
+        expect(readSpotifyWebSession()).not.toBeNull();
+    });
+
+    it('clears the session and the PKCE record on logout', async () => {
+        seedSession();
+        await createSpotifyWebLogin();
+        clearSpotifyWebSession();
+        clearSpotifyWebPkce();
+        expect(readSpotifyWebSession()).toBeNull();
+        expect(sessionStorage.getItem('online_provider:spotifyWeb:pkce')).toBeNull();
+    });
+});

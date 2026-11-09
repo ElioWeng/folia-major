@@ -31,9 +31,13 @@ export const PLATFORM_NAMES = {
     kugou: /kugou|酷狗/i,
     bodian: /bodian|波点/i,
     ytm: /ytm|youtube/i,
-    spotify: /spotify/i,
+    // The id itself starts with the desktop provider's id, so the `spotify` alternative
+    // stops at a following `web`: a line naming the Web variant counts for this platform
+    // only, the way appleMusicWeb keeps the shared service name counted under appleMusic.
+    spotify: /spotify(?!web)/i,
     qishui: /qishui|汽水音乐/i,
     appleMusic: /applemusic|apple music|苹果音乐/i,
+    'spotifyWeb': /spotifyweb/i,
     fnmusic: /fnmusic|飞牛/i,
 } as const;
 

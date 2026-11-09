@@ -21,7 +21,7 @@ export const PLACE_KINDS = {
 export type PlaceKind = keyof typeof PLACE_KINDS;
 
 export interface PlatformNamePlace {
-    n: Partial<Record<'netease' | 'qq' | 'kugou' | 'bodian' | 'ytm' | 'spotify' | 'qishui' | 'fnmusic' | 'appleMusic', number>>;
+    n: Partial<Record<'netease' | 'qq' | 'kugou' | 'bodian' | 'ytm' | 'spotify' | 'qishui' | 'fnmusic' | 'appleMusic' | 'spotifyWeb', number>>;
     // The kind of the file's lines of code; its comment lines are counted as comments.
     kind: PlaceKind;
     // What the lines are, where the kind alone does not say it.
@@ -91,11 +91,17 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/services/onlineMetadataSearchService.ts': { n: { netease: 6, qq: 8, kugou: 5 }, kind: 'lyric', why: 'the order in which a local song\'s metadata is searched, and the id each source knows a song by' },
     'src/services/onlineMusic/account/accountRead.ts': { n: { netease: 2 }, kind: 'doc' },
     'src/services/onlineMusic/account/keptAfterRead.ts': { n: { qq: 1, kugou: 1, ytm: 1 }, kind: 'doc' },
+    'src/services/onlineMusic/spotifyWeb/spotifyWebAuth.ts': { n: { spotify: 31 }, kind: 'text', why: 'the platform\'s own name in its PKCE and token sentences' },
+    'src/services/onlineMusic/spotifyWeb/spotifyWebExternalPlayback.ts': { n: { spotify: 26 }, kind: 'text', why: 'the platform\'s own name in its player and error sentences' },
+    'src/services/onlineMusic/spotifyWeb/spotifyWebFailure.ts': { n: { spotify: 11 }, kind: 'text', why: 'the platform\'s own name in its error sentences' },
+    'src/services/onlineMusic/spotifyWeb/spotifyWebNormalize.ts': { n: { spotify: 9 }, kind: 'text', why: 'the platform\'s own name in its error sentences and display fallback' },
+    'src/services/onlineMusic/spotifyWeb/spotifyWebProvider.ts': { n: { spotify: 6 }, kind: 'text', why: 'the Web variant of the same service: its display name is the service name' },
+    'src/services/onlineMusic/spotifyWeb/spotifyWebTransport.ts': { n: { spotify: 17 }, kind: 'text', why: 'the platform\'s own name in its request and error sentences' },
     'src/services/onlineMusic/fmModes.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/loginSelfCheck.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/omni.ts': { n: { netease: 5, kugou: 2 }, kind: 'doc' },
     'src/services/onlineMusic/providerAccountCache.ts': { n: { kugou: 1 }, kind: 'doc' },
-    'src/services/onlineMusic/providerRegistry.ts': { n: { netease: 2, qq: 2, kugou: 2, bodian: 2, ytm: 2, spotify: 4, qishui: 2, appleMusic: 2, fnmusic: 2 }, kind: 'list', why: 'the list of platforms: where a platform is added; fnmusic registered with its provider and name' },
+    'src/services/onlineMusic/providerRegistry.ts': { n: { netease: 2, qq: 2, kugou: 2, bodian: 2, ytm: 2, spotify: 4, qishui: 2, appleMusic: 2, spotifyWeb: 2, fnmusic: 2 }, kind: 'list', why: 'the list of platforms: where a platform is added; fnmusic registered with its provider and name' },
     'src/services/onlineMusic/qq/qqProvider.ts': { n: { kugou: 1 }, kind: 'doc' },
     'src/services/onlineMusic/qq/qqTransport.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/resourceCache.ts': { n: { netease: 2 }, kind: 'doc' },
