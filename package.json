@@ -273,6 +273,7 @@
   },
   "dependencies": {
     "@google/genai": "^2.24.0",
+    "@ios27_design_system/react": "1.0.0",
     "@neteasecloudmusicapienhanced/api": "4.41.1",
     "@xhayper/discord-rpc": "^1.5.1",
     "@yakult-green-tea/qq-music-api": "3.3.6",

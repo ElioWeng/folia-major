@@ -153,6 +153,23 @@ export const selectThemeSettingsSnapshot = (state: ThemeSettingsState) => ({
     handleToggleDisableHomeDynamicBackground: state.handleToggleDisableHomeDynamicBackground,
 });
 
+/**
+ * 把 isDaylight 写到 `<html data-theme="light" | "dark">`，供 iOS 27 的 token 决定亮/暗。
+ *
+ * iOS 27 的 styles.css 在 `@media (prefers-color-scheme: dark)` 下用 `:root:not([data-theme=light])`
+ * 切暗色 token，另有 `:root[data-theme=dark]` 强制暗色 —— 不写这个属性，浅色系统上的用户会拿到
+ * 浅色 token，而 Folia 界面本身是深色，出现“半浅半深”。属性同步挂在模块级而不是 App 的 effect
+ * 里，理由同 useMotionSettingsStore：bootstrap 按 URL 挂的根不止 App，import 时先写一次，
+ * 第一帧就是对的。
+ */
+const syncIos27ThemeAttribute = (state: ThemeSettingsState): void => {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    document.documentElement.setAttribute('data-theme', state.isDaylight ? 'light' : 'dark');
+};
+
+syncIos27ThemeAttribute(useThemeSettingsStore.getState());
+useThemeSettingsStore.subscribe(syncIos27ThemeAttribute);
+
 // Seed Electron's native theme from the stored preference at startup. Lives here rather than in
 // useSettingsUiStore because it reads nothing but this domain.
 if (typeof window !== 'undefined' && window.electron?.setNativeTheme) {
