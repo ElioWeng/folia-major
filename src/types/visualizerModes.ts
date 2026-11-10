@@ -24,6 +24,7 @@ export const BUILTIN_VISUALIZER_MODES = [
     'lumiere',
     'machi',
     'monet',
+    'neon',
     'partita',
     'pendolo',
     'sonnet',
@@ -38,6 +39,7 @@ export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [
     'monet',
     'nomand',
     'sora',
+    'starfield',
     'url',
 ] as const;
 

@@ -44,6 +44,7 @@ const STYLES = [
     ['cappella', 'Cappella', 'DOM'],
     ['diorama', '镜台', 'three.js'],
     ['still', 'Still', 'DOM，不画背景'],
+    ['neon', '霓虹', 'DOM，逐词发光 + 强调色辉光'],
 ];
 
 const style = ([id, name, drawsWith]) => ({

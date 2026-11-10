@@ -273,6 +273,7 @@ exports[`command palette registry contract > keeps the registered command order 
   "visualizer-cappella",
   "visualizer-diorama",
   "visualizer-still",
+  "visualizer-neon",
   "visualizer-machi-camera-bar",
   "visualizer-nebbia-behind-cycle",
   "visualizer-nebbia-glass-cycle",
@@ -290,5 +291,6 @@ exports[`command palette registry contract > keeps the registered command order 
   "background-latent-both",
   "background-url",
   "background-sora",
+  "background-starfield",
 ]
 `;
