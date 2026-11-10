@@ -174,9 +174,13 @@ const VisualizerSubtitleOverlay: React.FC<VisualizerSubtitleOverlayProps> = ({
                             )}
                             <motion.div
                                 key={`trans-${activeLine?.startTime || recentCompletedLine?.startTime}`}
-                                initial={{ opacity: 0, y: 10 }}
+                                initial={{ opacity: 0.6, y: 4 }}
                                 animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0 }}
+                                exit={{ opacity: 0, transition: { duration: 0.3, ease: 'easeOut' } }}
+                                // Same reason as the main line's entrance (see getGlowWordLineContainerMotion):
+                                // this row remounts on every line change, and motion's default 0.3s
+                                // transition would make the subtitle arrive ~half a beat after the vocal.
+                                transition={{ duration: 0.12, ease: 'easeOut' }}
                                 className="relative z-10 max-w-4xl mx-auto"
                             >
                                 {rows.map((row, index) => {

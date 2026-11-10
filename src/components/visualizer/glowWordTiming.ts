@@ -64,14 +64,17 @@ export const getGlowWordLineContainerMotion = (renderProfile: GlowWordRenderProf
         };
     }
 
+    // Short lines have less time to appear: the entrance stays at least as quick
+    // and visible as 'normal' (0.12s from opacity 0.6); the deeper pose is what
+    // still sets it apart.
     if (renderProfile?.lineTransitionMode === 'fast') {
         return {
-            initial: { opacity: 0.35, scale: 0.96, filter: 'blur(4px)' },
+            initial: { opacity: 0.6, scale: 0.96, filter: 'blur(4px)' },
             animate: {
                 opacity: 1,
                 scale: 1,
                 filter: 'blur(0px)',
-                transition: { duration: 0.16, ease: 'easeOut' as const },
+                transition: { duration: 0.12, ease: 'easeOut' as const },
                 transitionEnd: { filter: 'none' },
             },
             exit: {
@@ -83,9 +86,22 @@ export const getGlowWordLineContainerMotion = (renderProfile: GlowWordRenderProf
         };
     }
 
+    // The line is already being sung at its startTime: the entrance has to land with it.
+    // The old entrance started fully invisible (opacity 0, blur 10px) with no explicit
+    // transition, so motion's default (~0.3s ease for opacity/filter, a ~0.3s spring for
+    // scale) made every line arrive ~250-300ms after the vocal did — half a beat at
+    // 100-120 BPM, which reads as the lyrics lagging the song. A short ease from a
+    // mostly-visible pose keeps the change soft without that lag: the line is legible
+    // within a couple of frames of its startTime.
     return {
-        initial: { opacity: 0, scale: 0.9, filter: 'blur(10px)' },
-        animate: { opacity: 1, scale: 1, filter: 'blur(0px)', transitionEnd: { filter: 'none' } },
+        initial: { opacity: 0.6, scale: 0.98, filter: 'blur(2px)' },
+        animate: {
+            opacity: 1,
+            scale: 1,
+            filter: 'blur(0px)',
+            transition: { duration: 0.12, ease: 'easeOut' as const },
+            transitionEnd: { filter: 'none' },
+        },
         exit: { opacity: 0, scale: 1.1, filter: 'blur(20px)', transition: { duration: 0.3 } },
     };
 };
