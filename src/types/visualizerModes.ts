@@ -40,6 +40,7 @@ export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [
     'latent',
     'monet',
     'nomand',
+    'rain',
     'sora',
     'starfield',
     'url',

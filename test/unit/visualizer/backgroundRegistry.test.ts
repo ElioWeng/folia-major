@@ -19,6 +19,9 @@ describe('visualizer background registry', () => {
             'latent',
             'url',
             'sora',
+            'starfield',
+            'aurora',
+            'rain',
         ]);
     });
 

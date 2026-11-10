@@ -90,6 +90,7 @@ export const SCENARIOS = [
     background('nomand', 'Nomand，抖动'),
     background('sora', 'Sora'),
     background('aurora', 'Aurora'),
+    background('rain', 'Rain'),
 
     option('diorama-corridor', '镜台 粒子走廊（diorama，corridor，粒子开）', 'diorama', {
         dioramaTuning: {
