@@ -6,8 +6,10 @@ import { kitMotionTokens } from '../../modal/settings/kit/motion';
 // src/components/panelTab/shell/panelTheme.ts
 // The colours of the playing page's panel. It is a glass surface over the playing page, drawn with
 // the settings kit's parts, so it sets the kit's colour and motion variables on itself and adds the
-// three the kit does not hold: the glass, its shadow and the colour of a liked heart. The text is
-// the song theme's, as it was before the panel used the kit.
+// two the kit does not hold: its shadow and the colour of a liked heart. The surface itself is
+// iOS 27 material-thick (Phase 2, on the PanelShell element), and the hairline under the header
+// is the iOS 27 --separator token. The text is the song theme's, as it was before the panel used
+// the kit.
 
 /**
  * The 1px edge the glass carries inside its shadow. Exported so the player bar's small popovers
@@ -26,7 +28,6 @@ export const panelTokens = (isDaylight: boolean, theme: Theme, reduced: boolean)
     // shows through the glass, and under a bright page that grey is no lighter than what it lies
     // on. A white veil is that same grey on dark glass and stays lighter on any page.
     ...(isDaylight ? null : { '--st-raise': 'rgba(255, 255, 255, 0.18)' }),
-    '--pn-glass': isDaylight ? 'rgba(244, 244, 245, 0.8)' : 'rgba(28, 28, 31, 0.8)',
     '--pn-shadow': isDaylight
         ? `0 30px 80px rgba(0, 0, 0, 0.24), 0 0 0 1px ${panelEdgeColor(true)}`
         : `0 30px 80px rgba(0, 0, 0, 0.55), 0 0 0 1px ${panelEdgeColor(false)}`,

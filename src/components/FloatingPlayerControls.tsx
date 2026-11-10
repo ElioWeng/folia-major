@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Play, Pause } from 'lucide-react';
 import { MotionValue } from 'framer-motion';
 import ProgressBar from './ProgressBar';
 import { PlayerState, LyricData, Theme } from '../types';
 import LyricsTimelineModal from './modal/LyricsTimelineModal';
 import TrackTitleNavigator from './floating-player/TrackTitleNavigator';
 import PlayerControlSlotButton from './floating-player/PlayerControlSlotButton';
+import Ios27PlayButton from './ios27/Ios27PlayButton';
 import PlayerBottomBarPositioner from './floating-player/PlayerBottomBarPositioner';
 import PlayerControlSlotPicker from './floating-player/PlayerControlSlotPicker';
 import PlayerControlSlotSuggestion from './floating-player/PlayerControlSlotSuggestion';
@@ -220,10 +220,14 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
         wasMorphedRef.current = isMorphedIntoPalette;
     }, [isMorphedIntoPalette]);
     // const isDaylight = theme?.name === 'Daylight Default'; // Deprecated, passed as prop
-    // 胶囊自己的描边和投影；换按钮的浮层、上方的浮动命令照这个底色做成 capsuleGlass，边沿另用面板那条线。
-    const glassBgExpanded = isDaylight ? 'bg-white/60 border border-white/20 shadow-xl' : 'bg-black/40 border border-white/5';
-    const glassBgCollapsed = isDaylight ? 'bg-white/40 border border-white/20 shadow-lg hover:bg-white/50' : 'bg-black/20 border border-white/5 hover:bg-black/30';
-    const trackColor = isDaylight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.1)';
+    // iOS 27 Phase 2：胶囊的底色和模糊走 Liquid Glass 材质（material-thick），
+    // 描边和投影还用原来的 Tailwind 类；收起态的 hover 提亮随材质一起去掉，
+    // hover:bg-* 会盖掉材质的底色。换按钮的浮层、上方的浮动命令照这个底色
+    // 做成 capsuleGlass，边沿另用面板那条线。
+    const glassBgExpanded = isDaylight ? 'material-thick border border-white/20 shadow-xl' : 'material-thick border border-white/5 shadow-xl';
+    const glassBgCollapsed = isDaylight ? 'material-thick border border-white/20 shadow-lg' : 'material-thick border border-white/5 shadow-lg';
+    // iOS 27 Phase 2：进度条轨道走 --fill-secondary（系统填充色），填充仍是歌曲主题色。
+    const trackColor = 'var(--fill-secondary)';
     // Button bg logic
     const buttonBg = isDaylight ? { backgroundColor: primaryColor, color: 'var(--bg-color)' } : { backgroundColor: primaryColor, color: 'var(--bg-color)' }; // Keep primary for play button, looks good
 
@@ -826,7 +830,7 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                             // 多出快捷行那一截的高度（grow 从这里往上展开）：手指 44 一格，鼠标 32，加分隔线和间距。
                             '--compact-quick-h': showTouchQuickActions ? '65px' : '53px',
                         } as React.CSSProperties}
-                        className={`backdrop-blur-xl shadow-2xl overflow-hidden relative transition-colors duration-300
+                        className={`shadow-2xl overflow-hidden relative transition-colors duration-300
                             ${isPositioning ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
                             ${isCompact
                                 // 紧凑档收起和展开同一个宽度、同一个圆角（展开是圆角卡片，不是更高的胶囊），内边距交给里面的排布。
@@ -1015,6 +1019,7 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
     onCustomizePrimary,
     onCustomizeSecondary,
 }) => {
+    const { t } = useTranslation();
     const isHifiRoute = useIsHifiRoute();
     const progressBar = (
         <ProgressBar
@@ -1058,21 +1063,15 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
             </div>
 
             {/* Row 3: Loop Button, Play Button, Lyrics Button */}
-            <button
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onTogglePlay();
-                }}
+            {/* iOS 27 Phase 2：播放键改用 liquid-glass 的 Ios27PlayButton，48px 圆盘、lucide 图标不变。 */}
+            <Ios27PlayButton
+                isPlaying={playerState === PlayerState.PLAYING}
                 disabled={!canTogglePlay || controlsDisabled}
-                className={`col-start-2 row-start-2 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-none bg-(--text-primary) text-black shadow-lg transition-transform sm:col-start-1 sm:row-start-1 sm:row-span-2 ${controlsDisabled ? 'cursor-not-allowed opacity-45' : 'hover:scale-105'}`}
-                style={{ backgroundColor: primaryColor, color: 'var(--bg-color)' }}
-            >
-                {playerState === PlayerState.PLAYING ? (
-                    <Pause size={20} fill="currentColor" />
-                ) : (
-                    <Play size={20} fill="currentColor" className="ml-1" />
-                )}
-            </button>
+                size="lg"
+                label={playerState === PlayerState.PLAYING ? t('player.pause') : t('player.play')}
+                onTogglePlay={onTogglePlay}
+                className="col-start-2 row-start-2 sm:col-start-1 sm:row-start-1 sm:row-span-2"
+            />
 
             {/* 两个可自定义槽位。默认仍是循环模式 + 歌词时间轴，和改动前一致。 */}
             <div

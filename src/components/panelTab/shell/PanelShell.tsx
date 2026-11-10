@@ -101,7 +101,7 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
             exit={{ ...away, transition: kitTransition('move', reduced) }}
             data-testid="unified-panel-surface"
             data-still={isStill || undefined}
-            className="st-window pointer-events-auto @container hide-scrollbar flex w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto overflow-x-hidden rounded-[20px] bg-[var(--pn-glass)] text-[color:var(--st-t1)] shadow-[var(--pn-shadow)] backdrop-blur-[40px] backdrop-saturate-[1.3] [&[data-still]_*]:transition-none"
+            className="st-window pointer-events-auto @container hide-scrollbar flex w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto overflow-x-hidden rounded-[20px] material-thick text-[color:var(--st-t1)] shadow-[var(--pn-shadow)] [&[data-still]_*]:transition-none"
             style={{
                 ...panelTokens(isDaylight, theme, reduced),
                 '--pn-under': `${underPx}px`,
@@ -119,6 +119,9 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
                 transformOrigin: isDocked
                     ? 'calc(100% - 28px) calc(100% + 38px)'
                     : `calc(100% - 24px) calc(100% + ${underPx - 24}px)`,
+                // material-thick 只给 blur(100px)，旧面板还有 saturate(1.3)：内联写上，
+                // Tailwind 的 backdrop-saturate 类会被包里不分层的 material-thick 盖掉。
+                backdropFilter: 'blur(var(--blur-thick)) saturate(1.3)',
             } as MotionStyle}
         >
             {header}
@@ -129,7 +132,7 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
                 style={{ height: bodyHeight, marginInline: -PADDING_PX }}
             >
                 <div
-                    className="h-px shrink-0 bg-[var(--st-line)]"
+                    className="h-px shrink-0 bg-[var(--separator)]"
                     style={{ marginTop: BODY_TOP_PX.gap, marginInline: PADDING_PX }}
                 />
                 {/* The tab scrolls here when the window is short. */}

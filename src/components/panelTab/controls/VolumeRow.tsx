@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useHifiSettingsStore } from '../../../stores/useHifiSettingsStore';
 import { useIsHifiRoute } from '../../hifi/useHifiSignalPath';
 import { PanelIconButton } from '../shell/PanelIconButton';
-import { PanelSlider } from './PanelSlider';
+import Ios27VolumeSlider from '../../ios27/Ios27VolumeSlider';
 
 // src/components/panelTab/controls/VolumeRow.tsx
 // 单行音量：静音、滑杆、百分比。拖动时只预听，松手才把音量记下来。
@@ -84,13 +84,16 @@ const VolumeRow: React.FC<VolumeRowProps> = ({
                     {isMuted || shownVolume === 0 ? <VolumeX size={17} /> : shownVolume < 0.5 ? <Volume1 size={17} /> : <Volume2 size={17} />}
                 </PanelIconButton>
 
-                <PanelSlider
+                {/* iOS 27 Phase 2：音量滑杆改用 Ios27VolumeSlider（iOS 27 Slider），
+                    预听 / 提交两段、固定音量只读仍可聚焦，都和原来一致；PanelSlider
+                    留给均衡器继续用。 */}
+                <Ios27VolumeSlider
                     value={shownVolume}
-                    onPreview={handleSliderInput}
-                    onCommit={commitVolumeChange}
+                    fixed={isVolumeFixed}
                     label={t('ui.volume')}
                     valueText={percent}
-                    disabled={isVolumeFixed}
+                    onPreview={handleSliderInput}
+                    onCommit={commitVolumeChange}
                 />
 
                 <span className={`w-[38px] shrink-0 text-right text-xs tabular-nums text-[color:var(--st-t2)]${isVolumeFixed ? ' opacity-40' : ''}`}>

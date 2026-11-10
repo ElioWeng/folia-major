@@ -527,7 +527,9 @@ describe('the HiFi player surfaces', () => {
             draw(volumeRow());
             expect(sliders()[0].getAttribute('aria-disabled')).toBe('true');
             expect(sliders()[0].getAttribute('aria-valuenow')).toBe('100');
-            expect(sliders()[0].className).toContain('opacity-40');
+            // iOS 27 Phase 2：滑杆换成 iOS 27 Slider 后，暗色写在包它的那层上
+            // （包里 input 的类名写死），读数那行的暗色还在读数自己身上。
+            expect(sliders()[0].parentElement!.className).toContain('opacity-40');
             const reading = Array.from(place.querySelectorAll('span')).find(span => span.textContent === '100%')!;
             expect(reading.className).toContain('opacity-40');
             expect(place.textContent).toContain(i18n.t('hifi.player.volumeFixed'));

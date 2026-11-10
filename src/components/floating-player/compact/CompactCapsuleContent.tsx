@@ -1,8 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MotionValue } from 'framer-motion';
-import { Pause, Play } from 'lucide-react';
 import ProgressBar from '../../ProgressBar';
+import Ios27PlayButton from '../../ios27/Ios27PlayButton';
 import { PlayerState } from '../../../types';
 import TrackTitleNavigator from '../TrackTitleNavigator';
 import PlayerControlSlotButton from '../PlayerControlSlotButton';
@@ -89,23 +89,15 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
     const isPlaying = playerState === PlayerState.PLAYING;
 
     // 收起和展开各画一颗播放键，但大小、位置完全一样（都在最下一行的右端），换形态时看不出换过，不滑也不闪。
+    // iOS 27 Phase 2：播放键改用 liquid-glass 的 Ios27PlayButton，圆盘尺寸、lucide 图标不变。
     const playButton = (size: 'sm' | 'lg') => (
-        <button
-            type="button"
-            onClick={(e) => {
-                e.stopPropagation();
-                onTogglePlay();
-            }}
+        <Ios27PlayButton
+            isPlaying={isPlaying}
             disabled={!canTogglePlay || controlsDisabled}
-            aria-label={isPlaying ? t('player.pause') : t('player.play')}
-            title={isPlaying ? t('player.pause') : t('player.play')}
-            className={`flex shrink-0 items-center justify-center rounded-full border-none shadow-lg transition-transform ${size === 'lg' ? 'h-12 w-12' : 'h-10 w-10'} ${controlsDisabled ? 'cursor-not-allowed opacity-45' : 'hover:scale-105'}`}
-            style={{ backgroundColor: primaryColor, color: 'var(--bg-color)' }}
-        >
-            {isPlaying
-                ? <Pause size={size === 'lg' ? 20 : 17} fill="currentColor" />
-                : <Play size={size === 'lg' ? 20 : 17} fill="currentColor" className="ml-0.5" />}
-        </button>
+            size={size}
+            label={isPlaying ? t('player.pause') : t('player.play')}
+            onTogglePlay={onTogglePlay}
+        />
     );
 
     const progressBar = (variant: 'line' | 'full', collapsed: boolean) => (

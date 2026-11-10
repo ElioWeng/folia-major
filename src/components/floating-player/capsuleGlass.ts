@@ -7,9 +7,10 @@ import { panelEdgeColor } from '../panelTab/shell/panelTheme';
 // 边沿是播放页面板那条 1px 线，投影同一档；胶囊自己保留原来的描边。
 // 形状（胶囊还是圆角块）各自定，这里只管表面。
 
-/** 表面的底色和模糊，和展开的进度条胶囊同一档。 */
+/** 表面的底色和模糊，和展开的进度条胶囊同一档（iOS 27 Phase 2：material-thick，
+ * 明暗由 data-theme 定，不再按 isDaylight 分两支写；参数留着，调用处不用改）。 */
 export const capsuleGlassClass = (isDaylight: boolean) => (
-    `backdrop-blur-xl ${isDaylight ? 'bg-white/60' : 'bg-black/40'}`
+    'material-thick'
 );
 
 /** 投影和边沿：边沿画在阴影里，和播放页面板一样不占布局。文字跟歌曲主题色。 */
