@@ -1,0 +1,41 @@
+/* src/components/visualizer/wave/Wave.css */
+/* The travelling wave: each character bobs on the same sine, started at a different phase
+   by a negative animation-delay, so the wave looks like it runs along the line. The peak
+   travel comes from --wave-amp, set on the line by the renderer per animation intensity.
+   The keyframes hit the sine's values at the quarter points (25% -amp, 75% +amp), matching
+   waveCharOffsetPx at phase 0.25/0.75; ease-in-out keeps the slope flat at the peaks,
+   as a sine's is, so the bob approximates the pure-function model rather than a
+   one-sided bump that never dips below the baseline. */
+
+@keyframes wave-bob {
+    0% {
+        transform: translateY(0);
+    }
+    25% {
+        transform: translateY(calc(var(--wave-amp, 8px) * -1));
+    }
+    50% {
+        transform: translateY(0);
+    }
+    75% {
+        transform: translateY(var(--wave-amp, 8px));
+    }
+    100% {
+        transform: translateY(0);
+    }
+}
+
+.wave-char {
+    display: inline-block;
+    animation: wave-bob 1.8s ease-in-out infinite;
+    will-change: transform;
+}
+
+.wave-word {
+    display: inline-block;
+    transition: transform 0.2s ease, color 0.2s ease, text-shadow 0.2s ease;
+}
+
+.wave-word-active {
+    transform: scale(1.1);
+}

@@ -31,7 +31,9 @@ export const BUILTIN_VISUALIZER_MODES = [
     'still',
     'tempera',
     'tilt',
+    'typewriter',
     'waterfall',
+    'wave',
 ] as const;
 
 export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [

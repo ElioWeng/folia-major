@@ -46,6 +46,8 @@ const STYLES = [
     ['still', 'Still', 'DOM，不画背景'],
     ['neon', '霓虹', 'DOM，逐词发光 + 强调色辉光'],
     ['waterfall', '瀑布', 'DOM，整行自上落下 + 强调色辉光'],
+    ['typewriter', '打字机', 'DOM，逐字素按演唱时序打出 + 闪烁光标'],
+    ['wave', '波浪', 'DOM，逐字正弦波起伏 + 当前词放大发光'],
 ];
 
 const style = ([id, name, drawsWith]) => ({

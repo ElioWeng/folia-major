@@ -275,6 +275,8 @@ exports[`command palette registry contract > keeps the registered command order 
   "visualizer-still",
   "visualizer-neon",
   "visualizer-waterfall",
+  "visualizer-typewriter",
+  "visualizer-wave",
   "visualizer-machi-camera-bar",
   "visualizer-nebbia-behind-cycle",
   "visualizer-nebbia-glass-cycle",

@@ -35,6 +35,10 @@ describe('visualizer registry', () => {
             'cappella',
             'diorama',
             'still',
+            'neon',
+            'waterfall',
+            'typewriter',
+            'wave',
         ]);
     });
 

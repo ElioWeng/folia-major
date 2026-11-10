@@ -1,0 +1,28 @@
+/* src/components/visualizer/typewriter/Typewriter.css */
+/* The typewriter caret: a thin accent bar blinking after the last typed character. */
+
+@keyframes typewriter-caret-blink {
+    0%,
+    49% {
+        opacity: 1;
+    }
+    50%,
+    100% {
+        opacity: 0;
+    }
+}
+
+.typewriter-caret {
+    display: inline-block;
+    width: 0.09em;
+    height: 1em;
+    margin-inline-start: 0.08em;
+    vertical-align: -0.12em;
+    border-radius: 1px;
+    animation: typewriter-caret-blink 1.06s steps(1) infinite;
+}
+
+/* Calm intensity: the caret stays steadily lit instead of blinking. */
+.typewriter-caret-calm {
+    animation: none;
+}
