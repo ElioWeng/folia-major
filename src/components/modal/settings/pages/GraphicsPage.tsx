@@ -58,6 +58,7 @@ const SURFACE_ROWS: Record<MotionSurfaceId, { option: SettingsOptionDef; hintKey
     monetBackground: { option: option(MOTION, 'reduceMotionMonetBackground', 'options.reduceMotionMonetBackground'), hintKey: 'options.reduceMotionMonetBackgroundDesc' },
     uiMicroMotion: { option: option(MOTION, 'reduceMotionUiMicroMotion', 'options.reduceMotionUiMicroMotion'), hintKey: 'options.reduceMotionUiMicroMotionDesc' },
     settingsScroll: { option: option(MOTION, 'reduceMotionSettingsScroll', 'options.reduceMotionSettingsScroll'), hintKey: 'options.reduceMotionSettingsScrollDesc' },
+    cinematicIntro: { option: option(MOTION, 'reduceMotionCinematicIntro', 'options.reduceMotionCinematicIntro'), hintKey: 'options.reduceMotionCinematicIntroDesc' },
 };
 
 export const OPTIONS: SettingsOptionDef[] = [

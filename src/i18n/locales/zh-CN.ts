@@ -4,6 +4,11 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "全部歌曲"
   },
+  "cinematicIntro": {
+    "title": "Folia 片头",
+    "skip": "跳过片头",
+    "skipIntro": "跳过片头动画"
+  },
   "scratchpad": {
     "title": "速记簿",
     "count_one": "{{count}} 首",
@@ -2664,6 +2669,8 @@ export default {
     "reduceMotionUiMicroMotionDesc": "小幅反馈动画",
     "reduceMotionSettingsScroll": "设置页平滑滚动",
     "reduceMotionSettingsScrollDesc": "跳转到某个设置分区时滑过去",
+    "reduceMotionCinematicIntro": "电影级开场动画",
+    "reduceMotionCinematicIntroDesc": "启动时的全屏开场动画",
     "labPerformanceSection": "性能与背景",
     "labPlayerUiSection": "播放页界面",
     "autoPlayOnLaunch": "进入应用后自动播放",

@@ -145,6 +145,7 @@ describe('bravais reduced transitions', () => {
             monetBackground: false,
             uiMicroMotion: false,
             settingsScroll: false,
+            cinematicIntro: false,
             ...surfaces,
         },
         followSystemReducedMotion: followSystem,

@@ -4,6 +4,11 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "Tất cả bài hát"
   },
+  "cinematicIntro": {
+    "title": "Intro Folia",
+    "skip": "Bỏ qua intro",
+    "skipIntro": "Bỏ qua hoạt ảnh intro"
+  },
   "scratchpad": {
     "title": "Sổ ghi nhanh",
     "count_one": "{{count}} bài",
@@ -2664,6 +2669,8 @@ export default {
     "reduceMotionUiMicroMotionDesc": "Hoạt họa phản hồi nhỏ: nút chuyển chế độ, vệt sáng tiến trình điều khiển và gợi ý bảng lưới.",
     "reduceMotionSettingsScroll": "Cuộn mượt cài đặt",
     "reduceMotionSettingsScrollDesc": "Cuộn mượt khi chuyển đến mục cài đặt thay vì nhảy đến ngay lập tức.",
+    "reduceMotionCinematicIntro": "Mở đầu điện ảnh",
+    "reduceMotionCinematicIntroDesc": "Hoạt họa mở đầu toàn màn hình khi khởi chạy",
     "labPerformanceSection": "Hiệu năng & Nền",
     "labPlayerUiSection": "Giao diện trình phát",
     "autoPlayOnLaunch": "Tự phát khi mở ứng dụng",

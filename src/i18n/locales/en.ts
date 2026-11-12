@@ -4,6 +4,11 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "All songs"
   },
+  "cinematicIntro": {
+    "title": "Folia intro",
+    "skip": "Skip intro",
+    "skipIntro": "Skip the intro animation"
+  },
   "scratchpad": {
     "title": "Scratchpad",
     "count_one": "{{count}} song",
@@ -2664,6 +2669,8 @@ export default {
     "reduceMotionUiMicroMotionDesc": "Small feedback animations",
     "reduceMotionSettingsScroll": "Settings smooth scrolling",
     "reduceMotionSettingsScrollDesc": "Gliding to a settings section instead of jumping",
+    "reduceMotionCinematicIntro": "Cinematic intro",
+    "reduceMotionCinematicIntroDesc": "The full-screen opening animation on launch",
     "labPerformanceSection": "Performance & Background",
     "labPlayerUiSection": "Player Page UI",
     "autoPlayOnLaunch": "Auto-play after opening the app",

@@ -4,6 +4,11 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "Semua lagu"
   },
+  "cinematicIntro": {
+    "title": "Intro Folia",
+    "skip": "Lewati intro",
+    "skipIntro": "Lewati animasi intro"
+  },
   "scratchpad": {
     "title": "Buku catatan",
     "count_one": "{{count}} lagu",
@@ -2664,6 +2669,8 @@ export default {
     "reduceMotionUiMicroMotionDesc": "Animasi umpan balik kecil",
     "reduceMotionSettingsScroll": "Gulir mulus pengaturan",
     "reduceMotionSettingsScrollDesc": "Meluncur ke sebuah bagian pengaturan, bukan melompat",
+    "reduceMotionCinematicIntro": "Intro sinematik",
+    "reduceMotionCinematicIntroDesc": "Animasi pembuka layar penuh saat peluncuran",
     "labPerformanceSection": "Performa & Latar Belakang",
     "labPlayerUiSection": "Antarmuka Halaman Pemutar",
     "autoPlayOnLaunch": "Putar otomatis setelah membuka aplikasi",

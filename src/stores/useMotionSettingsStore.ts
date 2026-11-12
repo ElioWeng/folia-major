@@ -23,7 +23,8 @@ export type MotionSurfaceId =
     | 'collectionMorph'
     | 'monetBackground'
     | 'uiMicroMotion'
-    | 'settingsScroll';
+    | 'settingsScroll'
+    | 'cinematicIntro';
 
 export const MOTION_SURFACE_IDS = [
     'lattice',
@@ -32,6 +33,7 @@ export const MOTION_SURFACE_IDS = [
     'monetBackground',
     'uiMicroMotion',
     'settingsScroll',
+    'cinematicIntro',
 ] as const satisfies readonly MotionSurfaceId[];
 
 export const SYSTEM_REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
@@ -45,6 +47,7 @@ const COLLECTION_MORPH_KEY = 'reduce_motion_collectionMorph';
 const MONET_BACKGROUND_KEY = 'reduce_motion_monetBackground';
 const UI_MICRO_MOTION_KEY = 'reduce_motion_uiMicroMotion';
 const SETTINGS_SCROLL_KEY = 'reduce_motion_settingsScroll';
+const CINEMATIC_INTRO_KEY = 'reduce_motion_cinematicIntro';
 
 const SURFACE_STORAGE_KEYS: Record<MotionSurfaceId, string> = {
     lattice: LATTICE_KEY,
@@ -53,6 +56,7 @@ const SURFACE_STORAGE_KEYS: Record<MotionSurfaceId, string> = {
     monetBackground: MONET_BACKGROUND_KEY,
     uiMicroMotion: UI_MICRO_MOTION_KEY,
     settingsScroll: SETTINGS_SCROLL_KEY,
+    cinematicIntro: CINEMATIC_INTRO_KEY,
 };
 
 const readSystemPreference = () => (

@@ -28,6 +28,7 @@ const SURFACE_LABEL_KEYS: Record<MotionSurfaceId, { label: string; desc: string 
     monetBackground: { label: 'options.reduceMotionMonetBackground', desc: 'options.reduceMotionMonetBackgroundDesc' },
     uiMicroMotion: { label: 'options.reduceMotionUiMicroMotion', desc: 'options.reduceMotionUiMicroMotionDesc' },
     settingsScroll: { label: 'options.reduceMotionSettingsScroll', desc: 'options.reduceMotionSettingsScrollDesc' },
+    cinematicIntro: { label: 'options.reduceMotionCinematicIntro', desc: 'options.reduceMotionCinematicIntroDesc' },
 };
 
 const MotionReductionSettingsSection: React.FC<MotionReductionSettingsSectionProps> = ({
