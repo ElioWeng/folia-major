@@ -37,6 +37,7 @@ export const BUILTIN_VISUALIZER_MODES = [
     'karaoke',
     'danmaku',
     'bubbles',
+    'ink',
 ] as const;
 
 export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [

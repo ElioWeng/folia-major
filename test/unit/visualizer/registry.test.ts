@@ -42,6 +42,7 @@ describe('visualizer registry', () => {
             'karaoke',
             'danmaku',
             'bubbles',
+            'ink',
         ]);
     });
 
