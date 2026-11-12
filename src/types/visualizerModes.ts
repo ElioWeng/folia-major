@@ -34,6 +34,7 @@ export const BUILTIN_VISUALIZER_MODES = [
     'typewriter',
     'waterfall',
     'wave',
+    'karaoke',
 ] as const;
 
 export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [
@@ -43,6 +44,7 @@ export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [
     'monet',
     'nomand',
     'rain',
+    'snowfall',
     'sora',
     'starfield',
     'url',

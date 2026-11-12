@@ -277,6 +277,7 @@ exports[`command palette registry contract > keeps the registered command order 
   "visualizer-waterfall",
   "visualizer-typewriter",
   "visualizer-wave",
+  "visualizer-karaoke",
   "visualizer-machi-camera-bar",
   "visualizer-nebbia-behind-cycle",
   "visualizer-nebbia-glass-cycle",
@@ -297,5 +298,6 @@ exports[`command palette registry contract > keeps the registered command order 
   "background-starfield",
   "background-aurora",
   "background-rain",
+  "background-snowfall",
 ]
 `;

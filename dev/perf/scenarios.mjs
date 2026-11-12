@@ -48,6 +48,7 @@ const STYLES = [
     ['waterfall', '瀑布', 'DOM，整行自上落下 + 强调色辉光'],
     ['typewriter', '打字机', 'DOM，逐字素按演唱时序打出 + 闪烁光标'],
     ['wave', '波浪', 'DOM，逐字正弦波起伏 + 当前词放大发光'],
+    ['karaoke', '卡拉OK', 'DOM，逐词填色 + 强调色'],
 ];
 
 const style = ([id, name, drawsWith]) => ({
@@ -93,6 +94,7 @@ export const SCENARIOS = [
     background('sora', 'Sora'),
     background('aurora', 'Aurora'),
     background('rain', 'Rain'),
+    background('snowfall', 'Snowfall'),
 
     option('diorama-corridor', '镜台 粒子走廊（diorama，corridor，粒子开）', 'diorama', {
         dioramaTuning: {
