@@ -35,6 +35,7 @@ export const BUILTIN_VISUALIZER_MODES = [
     'waterfall',
     'wave',
     'karaoke',
+    'danmaku',
 ] as const;
 
 export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [
@@ -43,6 +44,7 @@ export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [
     'latent',
     'monet',
     'nomand',
+    'ocean',
     'rain',
     'snowfall',
     'sora',

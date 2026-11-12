@@ -40,6 +40,7 @@ describe('visualizer registry', () => {
             'typewriter',
             'wave',
             'karaoke',
+            'danmaku',
         ]);
     });
 
