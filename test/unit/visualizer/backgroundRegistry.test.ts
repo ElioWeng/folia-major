@@ -24,6 +24,7 @@ describe('visualizer background registry', () => {
             'rain',
             'snowfall',
             'ocean',
+            'petals',
         ]);
     });
 

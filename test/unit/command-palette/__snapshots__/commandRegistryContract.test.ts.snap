@@ -279,6 +279,7 @@ exports[`command palette registry contract > keeps the registered command order 
   "visualizer-wave",
   "visualizer-karaoke",
   "visualizer-danmaku",
+  "visualizer-bubbles",
   "visualizer-machi-camera-bar",
   "visualizer-nebbia-behind-cycle",
   "visualizer-nebbia-glass-cycle",
@@ -301,5 +302,6 @@ exports[`command palette registry contract > keeps the registered command order 
   "background-rain",
   "background-snowfall",
   "background-ocean",
+  "background-petals",
 ]
 `;
