@@ -20,6 +20,7 @@ import {
     markIntroSeen,
     phaseAtElapsedMs,
     readIntroSeen,
+    shouldForceFullIntro,
     shouldMarkIntroSeen,
     shouldSkipCinematicIntro,
     totalMsForVariant,
@@ -95,9 +96,9 @@ const useIntroParticles = (
             if (width === 0 || height === 0) return;
             const cx = width / 2;
             const cy = height / 2 - 20;
-            // 汇聚 0.18–0.4、扩散 0.78–1（与 full 时间线的 800–1800 / 3500–4500 对齐）。
-            const converge = smoothstep(0.178, 0.4, progress);
-            const diffuse = smoothstep(0.778, 1, progress);
+            // 汇聚 0.15–0.375、扩散 0.8125–1（与 full 时间线的 1200–3000 / 6500–8000 对齐）。
+            const converge = smoothstep(0.15, 0.375, progress);
+            const diffuse = smoothstep(0.8125, 1, progress);
             // 中央柔和光线：汇聚时亮起，扩散时散开变淡。
             const glowRadius = Math.min(width, height) * (0.16 + 0.14 * converge + 0.22 * diffuse);
             const glowAlpha = 0.1 + 0.12 * converge - 0.1 * diffuse;
@@ -206,6 +207,9 @@ const CinematicIntroInner: React.FC<{ onDone: () => void }> = ({ onDone }) => {
             // store：自己的开关优先，系统偏好只在用户主动打开“跟随系统”时才参与。
             reducedMotion: readReducedMotion('cinematicIntro'),
             skipped,
+            // ?intro=full 强制播完整版（验收、演示用）：已看过也不走精简版，
+            // 但减动态和跳过仍优先——无障碍和 OBS 场景不被覆盖。
+            forceFull: shouldForceFullIntro(window.location.search),
         });
     });
     const [phase, setPhase] = React.useState<CinematicIntroPhase>(() => (
@@ -265,7 +269,7 @@ const CinematicIntroInner: React.FC<{ onDone: () => void }> = ({ onDone }) => {
             if (shouldMarkIntroSeen(variant, 'completed')) markIntroSeen();
             finish(true);
         }, totalMsForVariant(variant) + REVEAL_SETTLE_MS));
-        // 绝对超时兜底：5600ms 触发 + 400ms 淡出，前台 6000ms 内必定卸载（M2；后台节流时
+        // 绝对超时兜底：8600ms 触发 + 400ms 淡出，前台 9000ms 内必定卸载（M2；后台节流时
         // 定时器本身会被延迟）；超时不写“已看过”（M1）。
         timers.push(window.setTimeout(
             () => finish(true),

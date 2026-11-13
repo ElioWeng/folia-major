@@ -53,10 +53,11 @@ test.describe('cinematic intro', () => {
         await gotoApp(page);
 
         const intro = page.locator(INTRO);
-        // 相位轮询必须第一个做（M4）：Logo 窗口只有 1800–2800ms，toBeVisible 这类前置断言
+        // 相位轮询必须第一个做（M4）：Logo 窗口只有 3000–5000ms，toBeVisible 这类前置断言
         // 在慢机器上会把时间拖过窗口。接受 logo/wordmark/reveal 任一——轮询到时截图，
-        // 常见情况仍是 logo 相位。
-        await expect.poll(async () => intro.getAttribute('data-phase'), { timeout: 5_000 })
+        // 常见情况仍是 logo 相位。8s 轮询覆盖整个完整版（到 reveal 6500–8000ms），
+        // 挂载偏斜再大也不会错过。
+        await expect.poll(async () => intro.getAttribute('data-phase'), { timeout: 8_000 })
             .toMatch(/^(logo|wordmark|reveal)$/);
         await page.screenshot({ path: `${SHOT_DIR}/01-desktop-full-logo.png` });
         await expect(intro).toHaveAttribute('data-variant', 'full');
@@ -116,7 +117,7 @@ test.describe('cinematic intro', () => {
         expectNoPageErrors(errors);
     });
 
-    test('the intro is always gone within 6.5s even without interaction (M3)', async ({ page }) => {
+    test('the intro is always gone within 10s even without interaction (M3)', async ({ page }) => {
         test.setTimeout(120_000);
         const errors = collectPageErrors(page);
         await installBaseState(page, { neteaseMode: 'logged-in' });
@@ -124,8 +125,8 @@ test.describe('cinematic intro', () => {
         await setCinematicIntroMotion(page, false);
 
         // 安全界的计时从开场第一次出现算起（不是从 goto 算起：dev 下模块加载本身就要好几秒）。
-        // 自然播完 4620ms + 400ms 淡出 ≈ 5020ms；即使自然定时器坏掉，超时 5600ms + 400ms
-        // 淡出 = 6000ms 也一定卸载。6.5s 是留给慢机器的余量。
+        // 自然播完 8120ms + 400ms 淡出 ≈ 8520ms；即使自然定时器坏掉，超时 8600ms + 400ms
+        // 淡出 = 9000ms 也一定卸载。10s 是留给慢机器的余量。
         await page.goto('/');
         const intro = page.locator(INTRO);
         let firstSeen = 0;
@@ -135,7 +136,7 @@ test.describe('cinematic intro', () => {
             return variant;
         }, { timeout: 15_000 }).toBe('full');
         await expect(intro).toBeHidden({ timeout: 10_000 });
-        expect(Date.now() - firstSeen).toBeLessThan(6_500);
+        expect(Date.now() - firstSeen).toBeLessThan(10_000);
         await expect(page.getByRole('heading', { name: 'Daily Mix' }).first()).toBeVisible();
         expectNoPageErrors(errors);
     });
@@ -181,6 +182,26 @@ test.describe('cinematic intro', () => {
         expectNoPageErrors(errors);
     });
 
+    test('?intro=full replays the full intro even when already seen', async ({ page }) => {
+        test.setTimeout(120_000);
+        const errors = collectPageErrors(page);
+        await installBaseState(page, { neteaseMode: 'logged-in' });
+        await mockNeteaseApi(page, 'logged-in');
+        await setCinematicIntroMotion(page, false);
+        // 种子脚本会 localStorage.clear()，这里后挂的脚本把 seen 键写回去，
+        // 模拟“已经看过完整版”的启动；?intro=full 应无视它，仍播完整版。
+        await page.addInitScript(() => {
+            localStorage.setItem('folia.cinematicIntro.seen.v1', '1');
+        });
+
+        await gotoApp(page, '/?intro=full');
+        const intro = page.locator(INTRO);
+        await expect(intro).toHaveAttribute('data-variant', 'full');
+        await expect(intro).toBeHidden({ timeout: 12_000 });
+        await expect(page.getByRole('heading', { name: 'Daily Mix' }).first()).toBeVisible();
+        expectNoPageErrors(errors);
+    });
+
     test('mobile 390x844 first launch fits without overflow', async ({ page }) => {
         test.setTimeout(120_000);
         const errors = collectPageErrors(page);
@@ -191,8 +212,9 @@ test.describe('cinematic intro', () => {
 
         await gotoApp(page);
         const intro = page.locator(INTRO);
-        // 与桌面首测同理（M4）：相位轮询第一个做，接受 logo/wordmark/reveal 任一。
-        await expect.poll(async () => intro.getAttribute('data-phase'), { timeout: 5_000 })
+        // 与桌面首测同理（M4）：相位轮询第一个做，接受 logo/wordmark/reveal 任一；
+        // 8s 轮询覆盖整个完整版，挂载偏斜再大也不会错过。
+        await expect.poll(async () => intro.getAttribute('data-phase'), { timeout: 8_000 })
             .toMatch(/^(logo|wordmark|reveal)$/);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(overflow).toBe(0);

@@ -5,12 +5,12 @@
 /** 首次/后续判定的独立键：只记“看过一次完整开场”，不复用任何现有键。 */
 export const CINEMATIC_INTRO_SEEN_KEY = 'folia.cinematicIntro.seen.v1';
 
-/** 前台 6 秒内必定卸载、进入播放器（定时器、rAF、异常的兜底）。超时定时器在 5600ms
- * 触发，留出 400ms 的淡出，卸载不晚于 6000ms。后台标签页的定时器会被节流，届时卸载相应延后。 */
-export const CINEMATIC_INTRO_ABSOLUTE_TIMEOUT_MS = 5600;
+/** 前台 9 秒内必定卸载、进入播放器（定时器、rAF、异常的兜底）。超时定时器在 8600ms
+ * 触发，留出 400ms 的淡出，卸载不晚于 9000ms。后台标签页的定时器会被节流，届时卸载相应延后。 */
+export const CINEMATIC_INTRO_ABSOLUTE_TIMEOUT_MS = 8600;
 
-/** 首次完整动画总时长 4500ms；精简动画 1300ms；减动态 600ms。 */
-export const FULL_INTRO_TOTAL_MS = 4500;
+/** 首次完整动画总时长 8000ms；精简动画 1300ms；减动态 600ms。 */
+export const FULL_INTRO_TOTAL_MS = 8000;
 export const COMPACT_INTRO_TOTAL_MS = 1300;
 export const REDUCED_INTRO_TOTAL_MS = 600;
 
@@ -25,8 +25,8 @@ export type CinematicIntroPhase = 'particles' | 'converge' | 'logo' | 'wordmark'
 
 /**
  * 各变体的时间线：每一段的结束时刻（毫秒，相对开场开始）。
- * full：0–800 黑场+微弱粒子；800–1800 粒子向中心汇聚；1800–2800 Logo 由模糊到清晰；
- * 2800–3500 品牌文字淡入；3500–4500 光线扩散、背景淡出、播放器显现。
+ * full：0–1200 黑场+微弱粒子；1200–3000 粒子向中心汇聚；3000–5000 Logo 由模糊到清晰
+ * 并停留；5000–6500 品牌文字淡入并停留；6500–8000 光线扩散、背景淡出、播放器显现。
  * compact：0–700 Logo 快闪；700–1300 快速淡出。reduced：0–300 Logo 淡入；300–600 淡出进入。
  */
 export const INTRO_PHASES: Record<
@@ -34,11 +34,11 @@ export const INTRO_PHASES: Record<
     ReadonlyArray<{ phase: CinematicIntroPhase; endMs: number }>
 > = {
     full: [
-        { phase: 'particles', endMs: 800 },
-        { phase: 'converge', endMs: 1800 },
-        { phase: 'logo', endMs: 2800 },
-        { phase: 'wordmark', endMs: 3500 },
-        { phase: 'reveal', endMs: 4500 },
+        { phase: 'particles', endMs: 1200 },
+        { phase: 'converge', endMs: 3000 },
+        { phase: 'logo', endMs: 5000 },
+        { phase: 'wordmark', endMs: 6500 },
+        { phase: 'reveal', endMs: 8000 },
     ],
     compact: [
         { phase: 'logo', endMs: 700 },
@@ -119,14 +119,24 @@ export const shouldMarkIntroSeen = (
     return false;
 };
 
-/** 变体判定：跳过 > 减动态 > 已看过（精简）> 首次（完整）。 */
+/**
+ * 强制播完整版：链接带 ?intro=full 时忽略“已看过”标记（验收、演示用）。
+ * 纯函数，调用方把 window.location.search 传进来。
+ */
+export const shouldForceFullIntro = (search: string): boolean => (
+    new URLSearchParams(search).get('intro') === 'full'
+);
+
+/** 变体判定：跳过 > 减动态 > 强制完整 > 已看过（精简）> 首次（完整）。 */
 export const decideIntroVariant = (input: {
     seen: boolean;
     reducedMotion: boolean;
     skipped: boolean;
+    forceFull: boolean;
 }): CinematicIntroVariant => {
     if (input.skipped) return 'skip';
     if (input.reducedMotion) return 'reduced';
+    if (input.forceFull) return 'full';
     if (input.seen) return 'compact';
     return 'full';
 };

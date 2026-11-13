@@ -13,6 +13,7 @@ import {
     particleCountForWidth,
     phaseAtElapsedMs,
     readIntroSeen,
+    shouldForceFullIntro,
     shouldMarkIntroSeen,
     shouldSkipCinematicIntro,
     totalMsForVariant,
@@ -23,20 +24,41 @@ import {
 
 describe('decideIntroVariant', () => {
     it('plays the full intro on first launch', () => {
-        expect(decideIntroVariant({ seen: false, reducedMotion: false, skipped: false })).toBe('full');
+        expect(decideIntroVariant({ seen: false, reducedMotion: false, skipped: false, forceFull: false })).toBe('full');
     });
 
     it('plays the compact intro once seen', () => {
-        expect(decideIntroVariant({ seen: true, reducedMotion: false, skipped: false })).toBe('compact');
+        expect(decideIntroVariant({ seen: true, reducedMotion: false, skipped: false, forceFull: false })).toBe('compact');
     });
 
     it('prefers the reduced variant over compact when reduced motion is on', () => {
-        expect(decideIntroVariant({ seen: true, reducedMotion: true, skipped: false })).toBe('reduced');
+        expect(decideIntroVariant({ seen: true, reducedMotion: true, skipped: false, forceFull: false })).toBe('reduced');
     });
 
     it('skips entirely when the surface asks for it', () => {
-        expect(decideIntroVariant({ seen: false, reducedMotion: false, skipped: true })).toBe('skip');
-        expect(decideIntroVariant({ seen: true, reducedMotion: true, skipped: true })).toBe('skip');
+        expect(decideIntroVariant({ seen: false, reducedMotion: false, skipped: true, forceFull: false })).toBe('skip');
+        expect(decideIntroVariant({ seen: true, reducedMotion: true, skipped: true, forceFull: false })).toBe('skip');
+    });
+
+    it('forces the full intro despite seen when ?intro=full is set', () => {
+        expect(decideIntroVariant({ seen: true, reducedMotion: false, skipped: false, forceFull: true })).toBe('full');
+    });
+
+    it('reduced motion still wins over force-full', () => {
+        expect(decideIntroVariant({ seen: true, reducedMotion: true, skipped: false, forceFull: true })).toBe('reduced');
+    });
+
+    it('skip still wins over force-full', () => {
+        expect(decideIntroVariant({ seen: false, reducedMotion: false, skipped: true, forceFull: true })).toBe('skip');
+    });
+});
+
+describe('shouldForceFullIntro', () => {
+    it('forces the full intro only for ?intro=full', () => {
+        expect(shouldForceFullIntro('?intro=full')).toBe(true);
+        expect(shouldForceFullIntro('')).toBe(false);
+        expect(shouldForceFullIntro('?intro=compact')).toBe(false);
+        expect(shouldForceFullIntro('?mockSong=1&intro=full')).toBe(true);
     });
 });
 
@@ -67,21 +89,21 @@ describe('timeline', () => {
         expect(totalMsForVariant('full')).toBe(FULL_INTRO_TOTAL_MS);
         expect(totalMsForVariant('compact')).toBe(COMPACT_INTRO_TOTAL_MS);
         expect(totalMsForVariant('reduced')).toBe(REDUCED_INTRO_TOTAL_MS);
-        expect(FULL_INTRO_TOTAL_MS).toBe(4500);
+        expect(FULL_INTRO_TOTAL_MS).toBe(8000);
         expect(COMPACT_INTRO_TOTAL_MS).toBe(1300);
         expect(REDUCED_INTRO_TOTAL_MS).toBe(600);
     });
 
     it('walks the full phases in order', () => {
         expect(phaseAtElapsedMs('full', 0)).toBe('particles');
-        expect(phaseAtElapsedMs('full', 799)).toBe('particles');
-        expect(phaseAtElapsedMs('full', 800)).toBe('converge');
-        expect(phaseAtElapsedMs('full', 1799)).toBe('converge');
-        expect(phaseAtElapsedMs('full', 1800)).toBe('logo');
-        expect(phaseAtElapsedMs('full', 2799)).toBe('logo');
-        expect(phaseAtElapsedMs('full', 2800)).toBe('wordmark');
-        expect(phaseAtElapsedMs('full', 3499)).toBe('wordmark');
-        expect(phaseAtElapsedMs('full', 3500)).toBe('reveal');
+        expect(phaseAtElapsedMs('full', 1199)).toBe('particles');
+        expect(phaseAtElapsedMs('full', 1200)).toBe('converge');
+        expect(phaseAtElapsedMs('full', 2999)).toBe('converge');
+        expect(phaseAtElapsedMs('full', 3000)).toBe('logo');
+        expect(phaseAtElapsedMs('full', 4999)).toBe('logo');
+        expect(phaseAtElapsedMs('full', 5000)).toBe('wordmark');
+        expect(phaseAtElapsedMs('full', 6499)).toBe('wordmark');
+        expect(phaseAtElapsedMs('full', 6500)).toBe('reveal');
         expect(phaseAtElapsedMs('full', 99999)).toBe('reveal');
     });
 
@@ -100,9 +122,9 @@ describe('timeline', () => {
             expect(phases[phases.length - 1].phase).toBe('reveal');
         }
         expect(CINEMATIC_INTRO_ABSOLUTE_TIMEOUT_MS).toBeGreaterThan(FULL_INTRO_TOTAL_MS);
-        // 超时在 5600ms 触发，留出 400ms 淡出：卸载不晚于 6000ms（M2）。
-        expect(CINEMATIC_INTRO_ABSOLUTE_TIMEOUT_MS).toBe(5600);
-        expect(CINEMATIC_INTRO_ABSOLUTE_TIMEOUT_MS + 400).toBe(6000);
+        // 超时在 8600ms 触发，留出 400ms 淡出：卸载不晚于 9000ms（M2）。
+        expect(CINEMATIC_INTRO_ABSOLUTE_TIMEOUT_MS).toBe(8600);
+        expect(CINEMATIC_INTRO_ABSOLUTE_TIMEOUT_MS + 400).toBe(9000);
     });
 });
 
