@@ -351,6 +351,8 @@ export default {
     "rendererSwitch": "集合视图",
     "rendererGrid": "网格",
     "rendererTui": "TUI",
+    "rendererList": "列表",
+    "rendererMasonry": "瀑布流",
     "homeTitle": "曲库",
     "homeSources": "来源",
     "columnName": "名称",
@@ -981,6 +983,7 @@ export default {
       "playback-entry-view-player": { "title": "播放后进入：可视化", "description": "点击播放后进入播放器与可视化视图" },
       "playback-entry-view-lattice": { "title": "播放后进入：Lattice", "description": "点击播放后进入队列拼贴视图" },
       "playback-entry-view-stay": { "title": "播放后：留在原处", "description": "点击播放只开始播放，不跳转到别的视图" },
+      "playback-entry-view-lyrics": { "title": "播放后进入：歌词全屏", "description": "点击播放后进入播放器并隐藏控制栏，只显示同步歌词" },
       "settings-library-suite": { "title": "资料库界面", "description": "直接跳到「资料库界面」设置" },
       "library-suite-picker": { "title": "选择资料库界面", "description": "切换浏览资料库所用的界面" },
       "library-wall-look-picker": { "title": "选择透光档位", "description": "海报墙透出多少下面的可视化" },
@@ -5184,7 +5187,7 @@ export default {
   },
   "playbackEntryView": {
     "title": "点击播放后进入哪个视图？",
-    "description": "两个视图都能正常播放和显示歌词，只是重点不同。选一个作为点击播放后的默认落点，或者留在原处。",
+    "description": "这些视图都能正常播放和显示歌词，只是重点不同。选一个作为点击播放后的默认落点，或者留在原处。",
     "settingsHint": "之后可以在「设置 → 播放页 → 播放后进入的视图」里随时更改。",
     "confirm": "就这样",
     "next": "下一步",
@@ -5201,11 +5204,15 @@ export default {
     "stay": {
       "title": "留在原处",
       "description": "点击播放只开始播放，不跳转；留在资料库里，按过的卡片上的播放键变成暂停 / 继续。"
+    },
+    "lyrics": {
+      "title": "歌词全屏",
+      "description": "只有同步歌词，大字铺满整个屏幕——没有封面、没有控制栏、没有面板。移动鼠标或按 H 恢复播放界面。"
     }
   },
   "librarySuiteOnboarding": {
     "title": "资料库用哪种界面？",
-    "description": "首页、歌单、专辑与歌手页都用这里选的界面浏览。两种能做的事一样，只是浏览的方式不同。",
+    "description": "选择曲库首页的外观。网格与 Bravais 会改变所有页面；列表与瀑布流只改变首页，打开歌单、专辑时仍是网格。",
     "settingsHint": "之后可以在「设置 → 界面设置 → 资料库界面」里随时更改。",
     "grid": {
       "title": "Grid",
@@ -5216,6 +5223,16 @@ export default {
       "title": "Bravais",
       "tag": "无限",
       "description": "一整面没有尽头的磁贴墙，拖动着浏览；内容在墙上翻牌更替，这一页的信息和操作在墙中间的缝里。"
+    },
+    "list": {
+      "title": "列表",
+      "tag": "紧凑",
+      "description": "紧凑的行：小封面 + 标题 / 歌手 / 专辑 / 时长，扫读长长的曲库最快。"
+    },
+    "masonry": {
+      "title": "瀑布流",
+      "tag": "错落",
+      "description": "封面卡片高低错落排成瀑布流：高矮封面交错，边滚动边看。"
     }
   },
   "userGuide": {

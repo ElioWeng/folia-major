@@ -24,13 +24,29 @@ import type { LibrarySuiteManifest } from '@/library/core/suite/suite.contract';
 // 启用 VITE_LIBRARY_TUI=true，所以开发验证 TUI 也在。纯规则的边界情况在 core/librarySuites.test.ts。
 
 describe('library suite registry', () => {
-    it('discovers the grid (default, first), bravais and the dev-only TUI', () => {
-        // B6 起 bravais 进 registry（正式 suite，不门控）。
-        expect(listLibrarySuites().map(suite => suite.id)).toEqual(['grid', 'bravais', 'tui']);
+    it('discovers the grid (default, first), bravais, list, masonry and the dev-only TUI', () => {
+        // B6 起 bravais 进 registry（正式 suite，不门控）；2026-11-12 起列表与瀑布流也进 registry（正式 suite，不门控）。
+        expect(listLibrarySuites().map(suite => suite.id)).toEqual(['grid', 'bravais', 'list', 'masonry', 'tui']);
         expect(DEFAULT_LIBRARY_SUITE_ID).toBe('grid');
         expect(hasLibrarySuite('tui')).toBe(true);
         expect(hasLibrarySuite('renderer')).toBe(false);
         expect(getLibrarySuite('tui')?.labelKey).toBe('libraryTui.rendererTui');
+        expect(getLibrarySuite('list')?.labelKey).toBe('libraryTui.rendererList');
+        expect(getLibrarySuite('masonry')?.labelKey).toBe('libraryTui.rendererMasonry');
+    });
+
+    it('renders the list and masonry homes themselves and falls back to grid for collection, artist and account', () => {
+        // 两套新 suite v1 只实现首页：集合页、歌手页与账户 surface 都不声明，整体回退网格。
+        for (const suiteId of ['list', 'masonry'] as const) {
+            expect(resolveLibrarySurface('home', suiteId)).toMatchObject({ suiteId, isFallback: false });
+            expect(resolveLibrarySurface('home', suiteId).component)
+                .not.toBe(resolveLibrarySurface('home', 'grid').component);
+            for (const surface of ['collection', 'artist', 'account'] as const) {
+                const resolved = resolveLibrarySurface(surface, suiteId);
+                expect(resolved).toMatchObject({ suiteId: 'grid', isFallback: true });
+                expect(resolved.component).toBe(resolveLibrarySurface(surface, 'grid').component);
+            }
+        }
     });
 
     it('renders every TUI surface itself, the artist page included (P4.3)', () => {

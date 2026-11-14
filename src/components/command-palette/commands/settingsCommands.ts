@@ -123,6 +123,20 @@ export const settingsCommands: CommandPaletteCommand[] = [
             return true;
         },
     },
+    // 第四个值「歌词全屏」——点播放进播放页并藏起控制栏与面板，只留歌词画面（复用「裸歌词页」）。
+    {
+        id: 'playback-entry-view-lyrics',
+        isAvailable: context => (context ? context.settings.playbackEntryView !== 'lyrics' : true),
+        group: 'settings',
+        title: 'Play opens: Lyrics fullscreen',
+        description: 'Pressing play opens the player with its chrome hidden, showing only the synced lyrics',
+        keywords: ['entry view lyrics', 'lyrics fullscreen', 'fullscreen lyrics', 'bare lyrics', '播放进入歌词全屏', '纯歌词', '歌词全屏'],
+        execute: (_input, context) => {
+            if (context.settings.playbackEntryView === 'lyrics') return false;
+            context.settings.setPlaybackEntryView('lyrics');
+            return true;
+        },
+    },
     // 资料库界面（Library UI suite）：锚点跳到界面设置里的那一节，picker 直接切换。两条都只在可用的 suite 不止一套时出现，
     // 与设置节用同一个判断（hasLibrarySuiteChoice，经 context 透出）。
     createSettingsAnchorCommand(

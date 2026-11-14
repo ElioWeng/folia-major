@@ -95,6 +95,7 @@ exports[`command palette registry contract > keeps the registered command order 
   "playback-entry-view-player",
   "playback-entry-view-lattice",
   "playback-entry-view-stay",
+  "playback-entry-view-lyrics",
   "settings-library-suite",
   "library-suite-picker",
   "library-wall-look-picker",

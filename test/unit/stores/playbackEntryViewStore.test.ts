@@ -10,8 +10,8 @@ import {
 } from '@/stores/usePlaybackEntryViewStore';
 
 // test/unit/stores/playbackEntryViewStore.test.ts
-// 「播放后进入的视图」的第三个值「留在原处」（fb3）：存储读回（旧值兼容、未知值回退 player）、持久化、显式进入播放视图时
-// stay 去播放页；三条选项命令的 isAvailable / 执行与当前值互斥。store 在 import 时读存储，所以每个用例重新 import 一份。
+// 「播放后进入的视图」的第三个值「留在原处」（fb3）与第四个值「歌词全屏」（2026-11-12）：存储读回（旧值兼容、未知值回退 player）、持久化、显式进入播放视图时
+// stay / lyrics 去播放页；四条选项命令的 isAvailable / 执行与当前值互斥。store 在 import 时读存储，所以每个用例重新 import 一份。
 
 const ENTRY_VIEW_KEY = 'playback_entry_view';
 
@@ -44,8 +44,9 @@ describe('playback entry view store', () => {
         expect((await loadStore({ [ENTRY_VIEW_KEY]: 'lattice' })).getState().playbackEntryView).toBe('lattice');
     });
 
-    it('reads back stay, and falls back to the player for anything unknown', async () => {
+    it('reads back stay and lyrics, and falls back to the player for anything unknown', async () => {
         expect((await loadStore({ [ENTRY_VIEW_KEY]: 'stay' })).getState().playbackEntryView).toBe('stay');
+        expect((await loadStore({ [ENTRY_VIEW_KEY]: 'lyrics' })).getState().playbackEntryView).toBe('lyrics');
         expect((await loadStore({ [ENTRY_VIEW_KEY]: 'home' })).getState().playbackEntryView).toBe('player');
         expect((await loadStore({ [ENTRY_VIEW_KEY]: '' })).getState().playbackEntryView).toBe('player');
     });
@@ -79,25 +80,87 @@ describe('playback entry view store', () => {
         expect((await loadStore()).getState().requestPlaybackEntryViewPrompt()).toBe(true);
     });
 
-    it('recognises exactly the three values', () => {
-        for (const value of ['player', 'lattice', 'stay']) expect(isPlaybackEntryView(value)).toBe(true);
+    it('recognises exactly the four values', () => {
+        for (const value of ['player', 'lattice', 'stay', 'lyrics']) expect(isPlaybackEntryView(value)).toBe(true);
         for (const value of ['home', '', null, undefined, 1]) expect(isPlaybackEntryView(value)).toBe(false);
     });
 });
 
+const CHROME_HIDDEN_KEY = 'player_chrome_hidden';
+const CHROME_MODE_KEY = 'player_chrome_visibility_mode';
+
+const loadStores = async (initial: Record<string, string> = {}) => {
+    const entryView = await loadStore(initial);
+    const { useAppChromeStore } = await import('@/stores/useAppChromeStore');
+    return { entryView, chrome: useAppChromeStore };
+};
+
+describe('leaving lyrics restores the player chrome', () => {
+    it('puts the chrome back in the default always-visible mode', async () => {
+        const { entryView, chrome } = await loadStores({
+            [ENTRY_VIEW_KEY]: 'lyrics',
+            [CHROME_MODE_KEY]: 'always-visible',
+            [CHROME_HIDDEN_KEY]: 'true',
+        });
+        expect(chrome.getState().isPlayerChromeHidden).toBe(true);
+        entryView.getState().setPlaybackEntryView('player');
+        expect(entryView.getState().playbackEntryView).toBe('player');
+        expect(chrome.getState().isPlayerChromeHidden).toBe(false);
+    });
+
+    it('leaves the chrome hidden in auto-hide and always-hidden modes', async () => {
+        for (const mode of ['auto-hide', 'always-hidden']) {
+            const { entryView, chrome } = await loadStores({
+                [ENTRY_VIEW_KEY]: 'lyrics',
+                [CHROME_MODE_KEY]: mode,
+                [CHROME_HIDDEN_KEY]: 'true',
+            });
+            entryView.getState().setPlaybackEntryView('player');
+            expect(chrome.getState().isPlayerChromeHidden).toBe(true);
+        }
+    });
+
+    it('does nothing when the previous view was not lyrics, or when staying on lyrics', async () => {
+        const { entryView, chrome } = await loadStores({
+            [ENTRY_VIEW_KEY]: 'player',
+            [CHROME_MODE_KEY]: 'always-visible',
+            [CHROME_HIDDEN_KEY]: 'true',
+        });
+        entryView.getState().setPlaybackEntryView('stay');
+        expect(chrome.getState().isPlayerChromeHidden).toBe(true);
+
+        const staying = await loadStores({
+            [ENTRY_VIEW_KEY]: 'lyrics',
+            [CHROME_MODE_KEY]: 'always-visible',
+            [CHROME_HIDDEN_KEY]: 'true',
+        });
+        staying.entryView.getState().setPlaybackEntryView('lyrics');
+        expect(staying.chrome.getState().isPlayerChromeHidden).toBe(true);
+    });
+});
+
 describe('explicitly opening the playback view', () => {
-    it('sends stay to the player (it has no surface of its own)', () => {
+    it('sends stay and lyrics to the player (neither has a surface of its own)', () => {
         expect(resolvePlaybackSurface('player')).toBe('player');
         expect(resolvePlaybackSurface('lattice')).toBe('lattice');
         expect(resolvePlaybackSurface('stay')).toBe('player');
+        expect(resolvePlaybackSurface('lyrics')).toBe('player');
         expect(resolvePlayerCapsuleNavigationTarget('home', 'stay', false)).toBe('player');
         expect(resolvePlayerCapsuleNavigationTarget('lattice', 'stay', false)).toBeNull();
+        expect(resolvePlayerCapsuleNavigationTarget('home', 'lyrics', false)).toBe('player');
+        expect(resolvePlayerCapsuleNavigationTarget('lattice', 'lyrics', false)).toBeNull();
     });
 
     it('launches stay into the player and never defers a Lattice launch for it', () => {
         expect(resolveStartupView({ openPlayerOnLaunch: true, playbackEntryView: 'stay', isFmMode: false, queueLength: 3 })).toBe('player');
         expect(resolveStartupView({ openPlayerOnLaunch: false, playbackEntryView: 'stay', isFmMode: false, queueLength: 3 })).toBe('home');
         expect(isStartupLatticeDeferred({ openPlayerOnLaunch: true, playbackEntryView: 'stay', isFmMode: false })).toBe(false);
+    });
+
+    it('launches lyrics into the player and never defers a Lattice launch for it', () => {
+        expect(resolveStartupView({ openPlayerOnLaunch: true, playbackEntryView: 'lyrics', isFmMode: false, queueLength: 3 })).toBe('player');
+        expect(resolveStartupView({ openPlayerOnLaunch: false, playbackEntryView: 'lyrics', isFmMode: false, queueLength: 3 })).toBe('home');
+        expect(isStartupLatticeDeferred({ openPlayerOnLaunch: true, playbackEntryView: 'lyrics', isFmMode: false })).toBe(false);
     });
 });
 
@@ -106,6 +169,7 @@ describe('playback entry view commands', () => {
         player: 'playback-entry-view-player',
         lattice: 'playback-entry-view-lattice',
         stay: 'playback-entry-view-stay',
+        lyrics: 'playback-entry-view-lyrics',
     };
     const command = (id: string) => {
         const found = COMMAND_PALETTE_COMMANDS.find(candidate => candidate.id === id);

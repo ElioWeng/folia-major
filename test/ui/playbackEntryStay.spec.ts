@@ -185,7 +185,7 @@ test('the settings section offers stay here, and the command palette switches to
         useSettingsModalStore.getState().openSettings('options', 'general', null, 'playbackEntryView');
     });
     const choiceRow = page.locator('[data-settings-row="playbackEntryViewChoice"]');
-    await expect(choiceRow.getByRole('button')).toHaveCount(3);
+    await expect(choiceRow.getByRole('button')).toHaveCount(4);
     const player = choiceRow.getByRole('button', { name: 'Visualizer' });
     await expect(player).toHaveAttribute('aria-pressed', 'true');
     const stay = choiceRow.getByRole('button', { name: 'Stay here' });

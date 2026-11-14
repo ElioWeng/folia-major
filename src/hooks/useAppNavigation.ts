@@ -21,6 +21,7 @@ import {
     findLayerBaseIndex,
     type NavigationHistoryState,
 } from './navigationHistoryJournal';
+import { useAppChromeStore } from '../stores/useAppChromeStore';
 import { useAppViewStore } from '../stores/useAppViewStore';
 import type { AppView, LatticeSource } from '../stores/useAppViewStore';
 import { usePlaybackStore } from '../stores/usePlaybackStore';
@@ -277,6 +278,12 @@ export function useAppNavigation() {
         historyJournal.reset(initialState);
         restoreHistoryState(initialState);
         resetLocalNavigationContext();
+        // 歌词全屏的启动落点也是播放页：与点播放同一条规则，进门就藏起控制栏。顺序上它必须在
+        // usePlayerChromeAutoHide 的挂载 effect 之后——那只 hook 在 App 里先调用（always-visible 模式下它
+        // 会把 chrome 置回显示），而这只 effect 后跑，所以这里的隐藏不会被它盖掉。
+        if (initialView === 'player' && usePlaybackEntryViewStore.getState().playbackEntryView === 'lyrics') {
+            useAppChromeStore.getState().setIsPlayerChromeHidden(true);
+        }
 
         // A Lattice launch cannot be decided up front: the queue arrives after the session restore.
         // Start on the player (as before) and swap to Lattice in place once the queue lands, but only
@@ -428,6 +435,14 @@ export function useAppNavigation() {
             navigateToLattice();
             return;
         }
+        // 歌词全屏：落点就是播放页，只是进门时藏起控制栏与面板、只留歌词画面——复用已有的「裸歌词页」
+        // （isPlayerChromeHidden），不另开一个视图。只在从别处进来时藏：已经在播放页上（自动切歌）时不动，
+        // 免得一首歌播完把正在看的界面藏掉。退出：默认与自动隐藏模式下移动鼠标即恢复（始终隐藏模式不恢复），或按 H 循环切换模式。
+        if (entryView === 'lyrics' && view !== 'player') {
+            navigateToPlayer();
+            useAppChromeStore.getState().setIsPlayerChromeHidden(true);
+            return;
+        }
         navigateToPlayer();
     }, [navigateToLattice, navigateToPlayer]);
 
@@ -440,7 +455,13 @@ export function useAppNavigation() {
         if (target === 'lattice') {
             navigateToLattice();
         } else if (target === 'player') {
+            // 胶囊的「进入播放视图」与点播放同一条规则：歌词全屏从别处进来时同样藏起控制栏。
+            const entryView = usePlaybackEntryViewStore.getState().playbackEntryView;
+            const arrivingFromElsewhere = useAppViewStore.getState().view !== 'player';
             navigateToPlayer();
+            if (entryView === 'lyrics' && arrivingFromElsewhere) {
+                useAppChromeStore.getState().setIsPlayerChromeHidden(true);
+            }
         }
     }, [navigateToLattice, navigateToPlayer]);
 

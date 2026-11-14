@@ -7,16 +7,19 @@
 
 import { create } from 'zustand';
 import { getStoredBoolean, getStoredString, setStoredBoolean } from './storagePrimitives';
+import { readStoredPlayerChromeVisibilityMode, useAppChromeStore } from './useAppChromeStore';
 
 /**
  * Where pressing play lands. `player` is the visualizer page, `lattice` the queue collage, and
  * `stay` leaves the listener where they pressed it (the library card or wall just shows that the
- * song is playing). `stay` was added later (fb3, 2026-10-07): stored values from before still read
- * back as what they were, and anything unknown falls back to `player`.
+ * song is playing). `stay` was added later (fb3, 2026-10-07); `lyrics` was added later still
+ * (2026-11-12): the player page with its chrome hidden, so only the synced lyrics show — it
+ * reuses the player surface, so it has no surface of its own. Stored values from before still
+ * read back as what they were, and anything unknown falls back to `player`.
  */
-export type PlaybackEntryView = 'player' | 'lattice' | 'stay';
+export type PlaybackEntryView = 'player' | 'lattice' | 'stay' | 'lyrics';
 
-export const PLAYBACK_ENTRY_VIEWS: readonly PlaybackEntryView[] = ['player', 'lattice', 'stay'];
+export const PLAYBACK_ENTRY_VIEWS: readonly PlaybackEntryView[] = ['player', 'lattice', 'stay', 'lyrics'];
 
 export const isPlaybackEntryView = (value: unknown): value is PlaybackEntryView => (
     typeof value === 'string' && (PLAYBACK_ENTRY_VIEWS as readonly string[]).includes(value)
@@ -26,6 +29,8 @@ export const isPlaybackEntryView = (value: unknown): value is PlaybackEntryView 
  * The surface an explicit "open the playback view" lands on (the player capsule, the startup view,
  * bravais' enter button on the playing card). `stay` has no surface of its own, so it opens the
  * player — the listener asked to go somewhere, and the visualizer is the default somewhere.
+ * `lyrics` also lands on the player: its fullscreen is the player page with the chrome hidden
+ * (useAppNavigation hides it on arrival), not a fourth view.
  */
 export const resolvePlaybackSurface = (view: PlaybackEntryView): 'player' | 'lattice' => (
     view === 'lattice' ? 'lattice' : 'player'
@@ -92,11 +97,20 @@ export const usePlaybackEntryViewStore = create<PlaybackEntryViewState>((set, ge
     // Picking a view *is* answering the question, wherever it is picked, so this also retires the
     // prompt: someone who set it in the options should not be asked about it again afterwards.
     setPlaybackEntryView: (view) => {
+        const previous = get().playbackEntryView;
         if (typeof window !== 'undefined') {
             localStorage.setItem(ENTRY_VIEW_KEY, view);
         }
         setStoredBoolean(ENTRY_VIEW_CHOSEN_KEY, true);
         set({ playbackEntryView: view, hasChosenPlaybackEntryView: true });
+        // Lyrics fullscreen hides the player chrome, and that flag is persisted: leaving lyrics
+        // mode must put it back, or the next play opens a bare lyrics page under the player entry.
+        // Only the default always-visible mode restores it — auto-hide reveals on mouse movement,
+        // and always-hidden is the listener's own choice.
+        if (previous === 'lyrics' && view !== 'lyrics'
+            && readStoredPlayerChromeVisibilityMode() === 'always-visible') {
+            useAppChromeStore.getState().setIsPlayerChromeHidden(false);
+        }
     },
     requestPlaybackEntryViewPrompt: ({ withLibrarySuite = false } = {}) => {
         const state = get();

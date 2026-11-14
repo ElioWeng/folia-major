@@ -351,6 +351,8 @@ export default {
     "rendererSwitch": "Tampilan koleksi",
     "rendererGrid": "Grid",
     "rendererTui": "TUI",
+    "rendererList": "Daftar",
+    "rendererMasonry": "Masonry",
     "homeTitle": "pustaka",
     "homeSources": "sumber",
     "columnName": "Nama",
@@ -981,6 +983,7 @@ export default {
       "playback-entry-view-player": { "title": "Saat diputar: Visualizer", "description": "Menekan putar membuka pemutar dan visualizer-nya" },
       "playback-entry-view-lattice": { "title": "Saat diputar: Lattice", "description": "Menekan putar membuka kolase antrean" },
       "playback-entry-view-stay": { "title": "Saat diputar: Tetap di sini", "description": "Menekan putar hanya memulai lagu dan Anda tetap di tempat" },
+      "playback-entry-view-lyrics": { "title": "Saat diputar: Lirik layar penuh", "description": "Menekan putar membuka pemutar dengan chrome tersembunyi, hanya menampilkan lirik yang tersinkron" },
       "settings-library-suite": { "title": "Antarmuka pustaka", "description": "Langsung ke pengaturan antarmuka yang dipakai pustaka" },
       "library-suite-picker": { "title": "Pilih antarmuka pustaka", "description": "Ganti antarmuka untuk menjelajah pustaka" },
       "library-wall-look-picker": { "title": "Pilih transparansi dinding", "description": "Pilih seberapa banyak visualizer yang terlihat menembus dinding pustaka" },
@@ -5184,7 +5187,7 @@ export default {
   },
   "playbackEntryView": {
     "title": "Ke mana Putar harus membawa Anda?",
-    "description": "Kedua tampilan sama-sama memutar dan menampilkan lirik, hanya penekanannya berbeda. Pilih salah satu sebagai tujuan default saat menekan putar, atau tetap di tempat.",
+    "description": "Semua tampilan sama-sama memutar dan menampilkan lirik, hanya penekanannya berbeda. Pilih salah satu sebagai tujuan default saat menekan putar, atau tetap di tempat.",
     "settingsHint": "Anda bisa mengubahnya kapan saja di Opsi \u2192 Halaman pemutar \u2192 Tampilan yang dibuka Putar.",
     "confirm": "Pakai ini",
     "next": "Berikutnya",
@@ -5201,11 +5204,15 @@ export default {
     "stay": {
       "title": "Tetap di sini",
       "description": "Putar hanya memulai lagu. Anda tetap di pustaka, dan tombol putar pada kartu yang ditekan berubah menjadi jeda / lanjut."
+    },
+    "lyrics": {
+      "title": "Lirik layar penuh",
+      "description": "Hanya lirik yang tersinkron, besar memenuhi layar — tanpa sampul, tanpa bilah kontrol, tanpa panel. Gerakkan mouse atau tekan H untuk mengembalikan chrome pemutar."
     }
   },
   "librarySuiteOnboarding": {
     "title": "Pustaka mau tampil seperti apa?",
-    "description": "Beranda, playlist, album, dan halaman artis dijelajahi dengan antarmuka yang Anda pilih di sini. Keduanya bisa melakukan hal yang sama, hanya cara menjelajahnya berbeda.",
+    "description": "Pilih tampilan beranda pustaka. Grid dan Bravais mengubah semua halaman; Daftar dan Masonry hanya mengubah beranda, dan koleksi tetap terbuka dalam grid.",
     "settingsHint": "Anda bisa mengubahnya kapan saja di Opsi \u2192 Antarmuka \u2192 Antarmuka pustaka.",
     "grid": {
       "title": "Grid",
@@ -5216,6 +5223,16 @@ export default {
       "title": "Bravais",
       "tag": "Tanpa batas",
       "description": "Satu dinding ubin tanpa ujung yang bisa digeser. Konten berganti di dinding, sementara info dan tindakan halaman ada di celah di tengahnya."
+    },
+    "list": {
+      "title": "Daftar",
+      "tag": "Padat",
+      "description": "Baris ringkas dengan sampul kecil, judul, artis, album, dan durasi — memindai pustaka panjang dengan cepat."
+    },
+    "masonry": {
+      "title": "Masonry",
+      "tag": "Mengalir",
+      "description": "Kartu sampul tersusun seperti air terjun: sampul tinggi dan pendek berselang-seling saat digulir."
     }
   },
   "userGuide": {

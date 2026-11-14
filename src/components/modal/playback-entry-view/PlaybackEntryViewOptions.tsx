@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LatticeViewArt, PlayerViewArt, StayViewArt } from './playbackEntryViewArt';
+import { LatticeViewArt, LyricsViewArt, PlayerViewArt, StayViewArt } from './playbackEntryViewArt';
 import { OnboardingChoiceCards, type OnboardingChoiceArt, type OnboardingChoiceCard } from './OnboardingChoiceCards';
 import type { PlaybackEntryView } from '../../../stores/usePlaybackEntryViewStore';
 
@@ -22,6 +22,7 @@ const OPTIONS: Array<{ value: PlaybackEntryView; art: OnboardingChoiceArt; i18nK
     { value: 'player', art: PlayerViewArt, i18nKey: 'player' },
     { value: 'lattice', art: LatticeViewArt, i18nKey: 'lattice' },
     { value: 'stay', art: StayViewArt, i18nKey: 'stay' },
+    { value: 'lyrics', art: LyricsViewArt, i18nKey: 'lyrics' },
 ];
 
 export const PlaybackEntryViewOptions: React.FC<PlaybackEntryViewOptionsProps> = ({
@@ -46,6 +47,7 @@ export const PlaybackEntryViewOptions: React.FC<PlaybackEntryViewOptionsProps> =
             isDaylight={isDaylight}
             accentColor={accentColor}
             dataAttribute="data-playback-entry-view"
+            gridClassName="grid-cols-2 lg:grid-cols-4"
         />
     );
 };

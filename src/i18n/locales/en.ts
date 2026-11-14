@@ -351,6 +351,8 @@ export default {
     "rendererSwitch": "Collection view",
     "rendererGrid": "Grid",
     "rendererTui": "TUI",
+    "rendererList": "List",
+    "rendererMasonry": "Masonry",
     "homeTitle": "library",
     "homeSources": "sources",
     "columnName": "Name",
@@ -981,6 +983,7 @@ export default {
       "playback-entry-view-player": { "title": "Play opens: Visualizer", "description": "Pressing play opens the player and its visualizer" },
       "playback-entry-view-lattice": { "title": "Play opens: Lattice", "description": "Pressing play opens the queue collage" },
       "playback-entry-view-stay": { "title": "Play opens: Stay here", "description": "Pressing play only starts the song and leaves you where you are" },
+      "playback-entry-view-lyrics": { "title": "Play opens: Lyrics fullscreen", "description": "Pressing play opens the player with its chrome hidden, showing only the synced lyrics" },
       "settings-library-suite": { "title": "Library interface", "description": "Jump to which interface the library uses" },
       "library-suite-picker": { "title": "Pick a library interface", "description": "Switch the interface the library is browsed in" },
       "library-wall-look-picker": { "title": "Pick wall transparency", "description": "Choose how much of the visualizer shows through the library wall" },
@@ -5184,7 +5187,7 @@ export default {
   },
   "playbackEntryView": {
     "title": "Where should Play take you?",
-    "description": "Both views play and show lyrics; they just put the emphasis in different places. Pick the one Play should open by default, or stay where you pressed it.",
+    "description": "All of them play and show lyrics; they just put the emphasis in different places. Pick the one Play should open by default, or stay where you pressed it.",
     "settingsHint": "You can change this any time under Options \u2192 Player page \u2192 View opened by Play.",
     "confirm": "Use this",
     "next": "Next",
@@ -5201,11 +5204,15 @@ export default {
     "stay": {
       "title": "Stay here",
       "description": "Play only starts the song. You stay in the library, and the card you pressed turns into pause / resume."
+    },
+    "lyrics": {
+      "title": "Lyrics fullscreen",
+      "description": "Only the synced lyrics, big and filling the screen — no cover, no control bar, no panel. Move the mouse or press H to bring the player chrome back."
     }
   },
   "librarySuiteOnboarding": {
     "title": "How should your library look?",
-    "description": "The home screen, playlists, albums and artist pages are all browsed in the interface you pick here. Both do the same things; they just browse differently.",
+    "description": "Pick how the library home looks. Grid and Bravais restyle every page; List and Masonry restyle the home, and collections still open in the grid.",
     "settingsHint": "You can change this any time under Options \u2192 Interface \u2192 Library interface.",
     "grid": {
       "title": "Grid",
@@ -5216,6 +5223,16 @@ export default {
       "title": "Bravais",
       "tag": "Infinite",
       "description": "One endless wall of tiles you drag around. Content flips into place on the wall, and the page's info and actions sit in a seam in the middle."
+    },
+    "list": {
+      "title": "List",
+      "tag": "Dense",
+      "description": "Compact rows with a small cover, title, artist, album and duration — scan a long library fast."
+    },
+    "masonry": {
+      "title": "Masonry",
+      "tag": "Flowing",
+      "description": "Cover cards in a staggered waterfall: tall and short covers interleave as you scroll."
     }
   },
   "userGuide": {

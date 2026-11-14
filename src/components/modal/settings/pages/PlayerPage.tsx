@@ -201,6 +201,7 @@ const PlayerPage: React.FC = () => {
                             { value: 'player', label: t('playbackEntryView.player.title'), picture: <EntryViewPicture view="player" /> },
                             { value: 'lattice', label: t('playbackEntryView.lattice.title'), picture: <EntryViewPicture view="lattice" /> },
                             { value: 'stay', label: t('playbackEntryView.stay.title'), picture: <EntryViewPicture view="stay" /> },
+                            { value: 'lyrics', label: t('playbackEntryView.lyrics.title'), picture: <EntryViewPicture view="lyrics" /> },
                         ]}
                         onChange={setPlaybackEntryView}
                     />

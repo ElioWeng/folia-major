@@ -196,6 +196,21 @@ describe('createLibraryHomeActions — opening cards', () => {
         error.mockRestore();
     });
 
+    it('a different provider starts its own FM fetch, and a later start fetches again', async () => {
+        const { port } = createPort();
+        const actions = createLibraryHomeActions(port);
+        const open = vi.fn();
+        await Promise.all([
+            actions.openOnlineCard({ id: 'personal_fm', name: 'FM', type: 'radio' }, 'netease', open),
+            actions.openOnlineCard({ id: 'personal_fm', name: 'FM', type: 'radio' }, 'qq', open),
+        ]);
+        expect(port.getPersonalFm).toHaveBeenCalledTimes(2);
+
+        await actions.openOnlineCard({ id: 'personal_fm', name: 'FM', type: 'radio' }, 'p', open);
+        await actions.openOnlineCard({ id: 'personal_fm', name: 'FM', type: 'radio' }, 'p', open);
+        expect(port.getPersonalFm).toHaveBeenCalledTimes(4);
+    });
+
     it('other online cards open their source object with the card type, under the provider', async () => {
         const { port } = createPort();
         const open = vi.fn();

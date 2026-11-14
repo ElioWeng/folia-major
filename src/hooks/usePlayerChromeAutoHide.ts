@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import type { PlayerChromeVisibilityMode } from '../types/remoteControl';
+import type { PlaybackEntryView } from '../stores/usePlaybackEntryViewStore';
+import { isPlayerChromeVisibilityMode, PLAYER_CHROME_VISIBILITY_MODE_STORAGE_KEY, useAppChromeStore } from '../stores/useAppChromeStore';
 
 // src/hooks/usePlayerChromeAutoHide.ts
 // Coordinates persisted player-chrome modes with the legacy auto-hide setting.
-const PLAYER_CHROME_VISIBILITY_MODE_STORAGE_KEY = 'player_chrome_visibility_mode';
-
-const isPlayerChromeVisibilityMode = (value: string | null): value is PlayerChromeVisibilityMode => (
-    value === 'always-hidden' || value === 'always-visible' || value === 'auto-hide'
-);
 type UsePlayerChromeAutoHideOptions = {
     autoHidePlayerChrome: boolean;
     initialPlayerChromeHidden: boolean;
@@ -16,6 +13,36 @@ type UsePlayerChromeAutoHideOptions = {
     setIsPlayerChromeHidden: React.Dispatch<React.SetStateAction<boolean>>;
     setAutoHidePlayerChromePreference: (enabled: boolean) => void;
     onModeChange?: (mode: PlayerChromeVisibilityMode) => void;
+    /** Where pressing play lands; only `lyrics` hides the chrome on arrival (see useAppNavigation). */
+    playbackEntryView?: PlaybackEntryView;
+};
+
+/**
+ * Whether a mouse move should bring the player chrome back: only in lyrics fullscreen under the
+ * default always-visible mode, where no other listener reveals it (auto-hide already listens,
+ * always-hidden is the listener's own choice and stays hidden).
+ */
+export const shouldRevealChromeOnMouseMove = (
+    playbackEntryView: PlaybackEntryView | undefined,
+    mode: PlayerChromeVisibilityMode,
+    suppressPointerReveal: boolean,
+): boolean => (
+    playbackEntryView === 'lyrics' && mode === 'always-visible' && !suppressPointerReveal
+);
+
+/**
+ * The mousemove reveal only writes when the chrome is actually hidden. The listener stays
+ * mounted for the whole session while the entry view is lyrics under always-visible, so an
+ * unconditional setter would localStorage-write and notify the store on every mouse move
+ * (the store setter has no old-value guard). High-frequency callbacks must compare old vs new
+ * first — see frontend-runtime-guardrails.
+ */
+export const revealPlayerChromeIfHidden = (
+    isPlayerChromeHidden: boolean,
+    setIsPlayerChromeHidden: React.Dispatch<React.SetStateAction<boolean>>,
+): void => {
+    if (!isPlayerChromeHidden) return;
+    setIsPlayerChromeHidden(false);
 };
 
 const getNextPlayerChromeVisibilityMode = (mode: PlayerChromeVisibilityMode): PlayerChromeVisibilityMode => {
@@ -41,6 +68,7 @@ export const usePlayerChromeAutoHide = ({
     setIsPlayerChromeHidden,
     setAutoHidePlayerChromePreference,
     onModeChange,
+    playbackEntryView,
 }: UsePlayerChromeAutoHideOptions) => {
     const [playerChromeVisibilityMode, setPlayerChromeVisibilityMode] = useState<PlayerChromeVisibilityMode>(() => (
         getInitialPlayerChromeVisibilityMode(autoHidePlayerChrome, initialPlayerChromeHidden)
@@ -195,6 +223,16 @@ export const usePlayerChromeAutoHide = ({
             window.removeEventListener('blur', handleWindowBlur);
         };
     }, [playerChromeVisibilityMode, suppressPointerReveal, setIsPlayerChromeHidden]);
+
+    // Lyrics fullscreen under the default mode hides the chrome with no listener to bring it back:
+    // a mouse move reveals it, the way the lyrics entry-view copy promises. Auto-hide already
+    // listens for this; always-hidden is the listener's own choice and stays hidden.
+    useEffect(() => {
+        if (!shouldRevealChromeOnMouseMove(playbackEntryView, playerChromeVisibilityMode, suppressPointerReveal)) return;
+        const reveal = () => revealPlayerChromeIfHidden(useAppChromeStore.getState().isPlayerChromeHidden, setIsPlayerChromeHidden);
+        window.addEventListener('mousemove', reveal);
+        return () => window.removeEventListener('mousemove', reveal);
+    }, [playbackEntryView, playerChromeVisibilityMode, suppressPointerReveal, setIsPlayerChromeHidden]);
 
     return { playerChromeVisibilityMode, cyclePlayerChromeVisibilityMode, setPlayerChromeVisibilityModeTo };
 };

@@ -37,10 +37,10 @@ const SUITE_OPTIONS: readonly LibrarySuiteOption[] = Object.freeze(
 export const listLibrarySuiteOptions = (): readonly LibrarySuiteOption[] => SUITE_OPTIONS;
 
 /**
- * 首启引导第一页只问这两套：网格（经典）与 bravais（无限），顺序固定。TUI 这类开发用 suite 即使在这个构建里
+ * 首启引导第一页只问这四套：网格（经典）、bravais（无限）、列表（紧凑）与瀑布流（错落），顺序固定。TUI 这类开发用 suite 即使在这个构建里
  * 可用也不出现——引导是给第一次打开的人看的，设置页与命令面板照旧列出全部可用的 suite。
  */
-export const ONBOARDING_LIBRARY_SUITE_IDS: readonly LibrarySuiteId[] = Object.freeze(['grid', 'bravais']);
+export const ONBOARDING_LIBRARY_SUITE_IDS: readonly LibrarySuiteId[] = Object.freeze(['grid', 'bravais', 'list', 'masonry']);
 
 /** 从可用的 suite 里挑出引导要问的那几套（按 ONBOARDING_LIBRARY_SUITE_IDS 的顺序）。 */
 export const pickOnboardingLibrarySuiteIds = (available: readonly LibrarySuiteId[]): readonly LibrarySuiteId[] => (
@@ -52,7 +52,7 @@ const ONBOARDING_SUITE_IDS = Object.freeze(pickOnboardingLibrarySuiteIds(SUITE_O
 /** 首启引导第一页的选项。 */
 export const listOnboardingLibrarySuiteIds = (): readonly LibrarySuiteId[] => ONBOARDING_SUITE_IDS;
 
-/** 两套都可用时首启引导才有「选资料库界面」那一页；否则只剩「播放后进入的视图」一页。 */
+/** 两套以上都可用时首启引导才有「选资料库界面」那一页；否则只剩「播放后进入的视图」一页。 */
 export const hasOnboardingLibrarySuiteChoice = (): boolean => ONBOARDING_SUITE_IDS.length > 1;
 
 /**

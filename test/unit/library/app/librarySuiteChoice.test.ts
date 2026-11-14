@@ -67,6 +67,8 @@ describe('effective library suite', () => {
         expect(listLibrarySuiteOptions()).toEqual([
             { id: 'grid', labelKey: 'libraryTui.rendererGrid' },
             { id: 'bravais', labelKey: 'libraryBravais.suiteName' },
+            { id: 'list', labelKey: 'libraryTui.rendererList' },
+            { id: 'masonry', labelKey: 'libraryTui.rendererMasonry' },
             { id: 'tui', labelKey: 'libraryTui.rendererTui' },
         ]);
         expect(listLibrarySuiteOptions()).toBe(listLibrarySuiteOptions());
@@ -159,31 +161,37 @@ describe('whether there is a choice', () => {
         it('offers none', async () => {
             vi.resetModules();
             vi.stubEnv('VITE_LIBRARY_TUI', 'false');
-            // B6 起 bravais 总在 registry 里：用替身把它标成不可用，复现「只有 grid」的构建。
-            vi.doMock('@/library/suites/bravais/entry', async importOriginal => {
-                const actual = await importOriginal<typeof import('@/library/suites/bravais/entry')>();
-                return { ...actual, default: { ...actual.default, available: false } };
-            });
+            // B6 起 bravais 总在 registry 里，2026-11-12 起列表与瀑布流也是：用替身把三套都标成不可用，复现「只有 grid」的构建。
+            for (const suiteId of ['bravais', 'list', 'masonry'] as const) {
+                vi.doMock(`@/library/suites/${suiteId}/entry`, async importOriginal => {
+                    const actual = await importOriginal<typeof import('@/library/suites/bravais/entry')>();
+                    return { ...actual, default: { ...actual.default, available: false } };
+                });
+            }
             const registry = await import('@/library/registry');
             expect(registry.listLibrarySuites().map(suite => suite.id)).toEqual(['grid']);
             expect(registry.hasLibrarySuiteChoice()).toBe(false);
             // 初始选择不可用时回退网格（B0 合入时 bravais 不在 registry 里）。
             expect(registry.resolveActiveLibrarySuiteId('bravais')).toBe('grid');
             vi.doUnmock('@/library/suites/bravais/entry');
+            vi.doUnmock('@/library/suites/list/entry');
+            vi.doUnmock('@/library/suites/masonry/entry');
         });
     });
 });
 
-// 2026-10-10：首启引导第一页只问网格（经典）与 bravais（无限）；TUI 在测试构建里可用也不出现。
+// 2026-10-10：首启引导第一页只问网格（经典）与 bravais（无限）；2026-11-12 起再加列表（紧凑）与瀑布流（错落）。
+// TUI 在测试构建里可用也不出现。
 describe('first-run onboarding suite page', () => {
-    it('lists grid and bravais, in that order, and leaves the dev TUI out', () => {
+    it('lists grid, bravais, list and masonry, in that order, and leaves the dev TUI out', () => {
         expect(listLibrarySuiteOptions().map(option => option.id)).toContain('tui');
-        expect(listOnboardingLibrarySuiteIds()).toEqual(['grid', 'bravais']);
+        expect(listOnboardingLibrarySuiteIds()).toEqual(['grid', 'bravais', 'list', 'masonry']);
         expect(hasOnboardingLibrarySuiteChoice()).toBe(true);
     });
 
     it('keeps the fixed order whatever the registry order is, and drops suites the build lacks', () => {
         expect(pickOnboardingLibrarySuiteIds(['tui', 'bravais', 'grid'])).toEqual(['grid', 'bravais']);
+        expect(pickOnboardingLibrarySuiteIds(['masonry', 'tui', 'list', 'bravais', 'grid'])).toEqual(['grid', 'bravais', 'list', 'masonry']);
         expect(pickOnboardingLibrarySuiteIds(['grid', 'tui'])).toEqual(['grid']);
         expect(pickOnboardingLibrarySuiteIds(['grid'])).toEqual(['grid']);
     });

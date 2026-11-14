@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type React from 'react';
-import { getStoredBoolean, setStoredBoolean } from './storagePrimitives';
+import type { PlayerChromeVisibilityMode } from '../types/remoteControl';
+import { getStoredBoolean, getStoredString, setStoredBoolean } from './storagePrimitives';
 
 // src/stores/useAppChromeStore.ts
 // Runtime state of the window chrome: whether the titlebar is revealed, the transparent-window
@@ -14,6 +15,24 @@ import { getStoredBoolean, setStoredBoolean } from './storagePrimitives';
 // Split out of App.tsx, which owned all eight as useState and handed them down.
 
 export const PLAYER_CHROME_HIDDEN_STORAGE_KEY = 'player_chrome_hidden';
+
+/**
+ * The player-chrome visibility mode (`usePlayerChromeAutoHide` owns the behaviour, this store
+ * owns the persisted value so other writers can read it without importing a hook module):
+ * `always-visible` is the default, `auto-hide` reveals on mouse movement, `always-hidden` never
+ * shows the chrome. Written by the hook on mount and on every mode change.
+ */
+export const PLAYER_CHROME_VISIBILITY_MODE_STORAGE_KEY = 'player_chrome_visibility_mode';
+
+export const isPlayerChromeVisibilityMode = (value: string | null): value is PlayerChromeVisibilityMode => (
+    value === 'always-hidden' || value === 'always-visible' || value === 'auto-hide'
+);
+
+/** The mode the hook last wrote, or null before the app has mounted once. */
+export const readStoredPlayerChromeVisibilityMode = (): PlayerChromeVisibilityMode | null => {
+    const stored = getStoredString(PLAYER_CHROME_VISIBILITY_MODE_STORAGE_KEY, '');
+    return isPlayerChromeVisibilityMode(stored) ? stored : null;
+};
 
 type AppChromeState = {
     isTitlebarRevealed: boolean;

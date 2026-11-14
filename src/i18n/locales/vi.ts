@@ -351,6 +351,8 @@ export default {
     "rendererSwitch": "Dạng xem bộ sưu tập",
     "rendererGrid": "Lưới",
     "rendererTui": "TUI",
+    "rendererList": "Danh sách",
+    "rendererMasonry": "Masonry",
     "homeTitle": "thư viện",
     "homeSources": "nguồn",
     "columnName": "Tên",
@@ -981,6 +983,7 @@ export default {
       "playback-entry-view-player": { "title": "Khi phát mở: Hiệu ứng thị giác", "description": "Nhấn phát để mở trình phát và hiệu ứng thị giác" },
       "playback-entry-view-lattice": { "title": "Khi phát mở: Lattice", "description": "Nhấn phát để mở hàng đợi Lattice" },
       "playback-entry-view-stay": { "title": "Khi phát: Ở lại đây", "description": "Nhấn phát chỉ bắt đầu bài hát và giữ nguyên vị trí hiện tại" },
+      "playback-entry-view-lyrics": { "title": "Khi phát mở: Lời bài hát toàn màn hình", "description": "Nhấn phát để mở trình phát với giao diện ẩn, chỉ hiển thị lời bài hát đồng bộ" },
       "settings-library-suite": { "title": "Giao diện thư viện", "description": "Đi đến cài đặt giao diện sử dụng cho thư viện" },
       "library-suite-picker": { "title": "Chọn giao diện thư viện", "description": "Chuyển đổi giao diện dùng để duyệt thư viện" },
       "library-wall-look-picker": { "title": "Chọn độ trong suốt thư viện", "description": "Chọn mức độ hiệu ứng thị giác hiển thị xuyên qua thư viện" },
@@ -5184,7 +5187,7 @@ export default {
   },
   "playbackEntryView": {
     "title": "Chuyển đến đâu khi bấm Phát?",
-    "description": "Cả hai chế độ xem đều phát nhạc và hiển thị lời bài hát, chỉ khác phần trọng tâm. Chọn chế độ mặc định khi bấm Phát, hoặc ở lại vị trí hiện tại.",
+    "description": "Tất cả các chế độ xem đều phát nhạc và hiển thị lời bài hát, chỉ khác phần trọng tâm. Chọn chế độ mặc định khi bấm Phát, hoặc ở lại vị trí hiện tại.",
     "settingsHint": "Có thể đổi bất kỳ lúc nào tại Tùy chọn → Giao diện → Chế độ xem khi bấm Phát.",
     "confirm": "Dùng chế độ này",
     "next": "Tiếp theo",
@@ -5201,11 +5204,15 @@ export default {
     "stay": {
       "title": "Ở lại vị trí hiện tại",
       "description": "Nút Phát chỉ bắt đầu phát nhạc. Bạn vẫn ở lại thư viện, thẻ bài hát chuyển thành tạm dừng / tiếp tục."
+    },
+    "lyrics": {
+      "title": "Lời bài hát toàn màn hình",
+      "description": "Chỉ lời bài hát đồng bộ, lớn và phủ kín màn hình — không bìa, không thanh điều khiển, không bảng. Di chuột hoặc nhấn H để hiện lại giao diện trình phát."
     }
   },
   "librarySuiteOnboarding": {
     "title": "Giao diện thư viện mong muốn?",
-    "description": "Trang chủ, danh sách phát, album và nghệ sĩ đều duyệt theo giao diện bạn chọn ở đây. Cả hai đều đủ tính năng, chỉ khác cách duyệt.",
+    "description": "Chọn giao diện trang chủ thư viện. Grid và Bravais đổi mọi trang; Danh sách và Masonry chỉ đổi trang chủ, còn tuyển tập vẫn mở dạng lưới.",
     "settingsHint": "Có thể đổi bất kỳ lúc nào tại Tùy chọn → Giao diện → Giao diện thư viện.",
     "grid": {
       "title": "Grid",
@@ -5216,6 +5223,16 @@ export default {
       "title": "Bravais",
       "tag": "Vô tận",
       "description": "Không gian album vô tận để kéo duyệt. Nội dung lật mở trực quan trên giao diện, thông tin chi tiết và thao tác được gom gọn trong thanh thông tin ở giữa."
+    },
+    "list": {
+      "title": "Danh sách",
+      "tag": "Dày đặc",
+      "description": "Hàng gọn gàng với bìa nhỏ, tiêu đề, nghệ sĩ, album và thời lượng — quét nhanh thư viện dài."
+    },
+    "masonry": {
+      "title": "Masonry",
+      "tag": "Trôi chảy",
+      "description": "Thẻ bìa xếp so le như thác nước: bìa cao và thấp xen kẽ khi cuộn."
     }
   },
   "userGuide": {

@@ -53,7 +53,7 @@ const openLocalHome = async (page: Page) => {
     await expect(page.getByText('All Songs').first()).toBeVisible();
 };
 
-const switchTo = async (page: Page, renderer: 'grid' | 'tui' | 'bravais') => {
+const switchTo = async (page: Page, renderer: 'grid' | 'tui' | 'bravais' | 'list' | 'masonry') => {
     await rendererSwitch(page).locator(`[data-renderer="${renderer}"]`).click();
 };
 
@@ -255,6 +255,47 @@ test('on the home the DEV switch brings up the TUI home; All Songs opens the TUI
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('ArrowDown');
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+});
+
+// 2026-11-12：列表与瀑布流只实现首页。首页上的 DEV 浮层把首页换成列表的行 / 瀑布流的卡片墙；
+// 两套都不实现集合页，从卡片墙上打开「全部歌曲」进的是网格的集合视图（回退），歌还在。
+test('on the home the DEV switch brings up the list rows and the masonry wall; opening a card falls back to the grid collection', async ({ page }) => {
+    await openLocalHome(page);
+    const listHome = page.locator('[data-library-home="list"]');
+    const masonryHome = page.locator('[data-library-home="masonry"]');
+
+    await expect(rendererSwitch(page)).toHaveAttribute('data-placement', 'home');
+    await switchTo(page, 'list');
+    await expect(listHome).toHaveCount(1);
+    await expect(listHome.locator('[data-list-row]').first()).toContainText('All Songs');
+
+    await switchTo(page, 'masonry');
+    await expect(masonryHome).toHaveCount(1);
+    await expect(masonryHome.locator('[data-masonry-card]').first()).toContainText('All Songs');
+
+    await masonryHome.locator('[data-masonry-card]').first().click();
+    await expect(grid(page)).toHaveCount(1);
+    await expect(page.getByText('Midnight Train').first()).toBeVisible();
+});
+
+// 2026-11-13 审查中-4：列表行单击只移动焦点（与 TUI 一致），双击才打开；单击不再像之前那样直接进集合。
+test('in the list a single click only focuses a row; a double click opens it', async ({ page }) => {
+    await openLocalHome(page);
+    const listHome = page.locator('[data-library-home="list"]');
+
+    await switchTo(page, 'list');
+    await expect(listHome).toHaveCount(1);
+    const firstRow = listHome.locator('[data-list-row]').first();
+    await expect(firstRow).toContainText('All Songs');
+
+    await firstRow.click();
+    await expect(listHome).toHaveCount(1);
+    await expect(grid(page)).toHaveCount(0);
+    await expect(firstRow).toHaveAttribute('aria-selected', 'true');
+
+    await firstRow.dblclick();
+    await expect(grid(page)).toHaveCount(1);
+    await expect(page.getByText('Midnight Train').first()).toBeVisible();
 });
 
 test('typing filters the TUI through the command palette, and --play reaches the real player', async ({ page }) => {

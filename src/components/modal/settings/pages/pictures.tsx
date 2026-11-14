@@ -56,9 +56,10 @@ const STAY_PLAYING_INDEX = 2;
 /**
  * Where play lands: 'player' is the lyric lines with the line being sung bright and the progress
  * bar under them; 'lattice' is the queue collage, a wall of covers; 'stay' is the library left as
- * it was, the pressed card in colour with a pause sign on it.
+ * it was, the pressed card in colour with a pause sign on it; 'lyrics' is the player page with
+ * its chrome hidden, so only the lyric lines show — no progress bar, no cover.
  */
-export const EntryViewPicture: React.FC<{ view: 'player' | 'lattice' | 'stay' }> = ({ view }) => (
+export const EntryViewPicture: React.FC<{ view: 'player' | 'lattice' | 'stay' | 'lyrics' }> = ({ view }) => (
     view === 'stay' ? (
         <span className="grid h-full grid-cols-4 grid-rows-2 gap-1 p-2">
             {Array.from({ length: STAY_CARDS }, (_, index) => (
@@ -73,6 +74,13 @@ export const EntryViewPicture: React.FC<{ view: 'player' | 'lattice' | 'stay' }>
                     <span key={index} className="rounded-[3px] bg-[var(--st-t1)] opacity-15" />
                 )
             ))}
+        </span>
+    ) : view === 'lyrics' ? (
+        <span className="flex h-full flex-col justify-center gap-[5px] px-3.5">
+            <span className="h-[3px] w-2/5 rounded-full bg-[var(--st-t1)] opacity-30" />
+            <span className="h-1 w-4/5 rounded-full bg-[var(--st-t1)]" />
+            <span className="h-[3px] w-1/2 rounded-full bg-[var(--st-t1)] opacity-30" />
+            <span className="h-[3px] w-1/3 rounded-full bg-[var(--st-t1)] opacity-20" />
         </span>
     ) : view === 'player' ? (
         <span className="flex h-full flex-col justify-center gap-[5px] px-3.5 pb-2">

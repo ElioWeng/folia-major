@@ -171,6 +171,11 @@ describe('store contract', () => {
             // so the settings store drives the position store. Same shape as the edge above, and
             // the reverse edge is likewise absent: the position store imports no store at all.
             useHomeLayoutSettingsStore: ['useHomeCardPositionStore'],
+            // Leaving lyrics fullscreen has to put the player chrome back in the default
+            // always-visible mode, or the next play opens a bare lyrics page with no way back
+            // except H; the entry-view store is the one place the view changes, so it drives the
+            // chrome store. The reverse edge is absent: the chrome store imports no domain store.
+            usePlaybackEntryViewStore: ['useAppChromeStore'],
         };
         const INFRASTRUCTURE = new Set([
             'storagePrimitives', 'useStatusMessageStore', 'visualizerSettingsPersistence', 'motionSignals',

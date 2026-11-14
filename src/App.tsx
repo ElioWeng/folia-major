@@ -170,6 +170,7 @@ import { selectAudioSettingsSnapshot, useAudioSettingsStore } from './stores/use
 import { useSettingsModalStore } from './stores/useSettingsModalStore';
 import { audioBands, audioPower, bass, currentTime, lowMid, lyricCurrentTime, mid, spectrum, treble, vocal } from './stores/motionSignals';
 import { useAppChromeStore } from './stores/useAppChromeStore';
+import { usePlaybackEntryViewStore } from './stores/usePlaybackEntryViewStore';
 import { useAppViewStore } from './stores/useAppViewStore';
 import { endLoadingToPlay, selectDisplayCoverUrl, selectDisplayDuration, selectDisplayLyrics, selectDisplayPlayerState, selectDisplaySong, selectIsShowingTail, usePlaybackStore } from './stores/usePlaybackStore';
 import { askForSong, showSong } from './components/app/playback/currentSong';
@@ -521,6 +522,9 @@ export default function App() {
         });
     }, [t]);
 
+    // Lyrics fullscreen hides the chrome on arrival; the hook needs the entry view so a mouse
+    // move can bring it back under the default always-visible mode.
+    const playbackEntryView = usePlaybackEntryViewStore(state => state.playbackEntryView);
     const {
         playerChromeVisibilityMode,
         cyclePlayerChromeVisibilityMode,
@@ -532,6 +536,7 @@ export default function App() {
         setIsPlayerChromeHidden,
         setAutoHidePlayerChromePreference: handleToggleAutoHidePlayerChrome,
         onModeChange: showPlayerChromeVisibilityModeStatus,
+        playbackEntryView,
     });
 
     useRandomVisualizerMode({

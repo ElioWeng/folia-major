@@ -106,3 +106,77 @@ export const BravaisSuiteArt: React.FC<ArtProps> = ({ accentColor, className }) 
         </svg>
     );
 };
+
+const LIST_ROWS = 3;
+const LIST_ROW_HEIGHT = 20;
+const LIST_ROW_GAP = 6;
+const LIST_TOP = 18;
+const LIST_LEFT = 14;
+const LIST_COVER = 20;
+const LIST_PLAYING_INDEX = 1;
+
+/** 列表：紧凑的行——左边小封面，右边标题与第二行信息；正在播放的那行是强调色。 */
+export const ListSuiteArt: React.FC<ArtProps> = ({ accentColor, className }) => (
+    <svg viewBox="0 0 160 100" className={className} role="presentation" aria-hidden="true">
+        <rect {...FRAME_PROPS} />
+        {Array.from({ length: LIST_ROWS }).map((_, index) => {
+            const y = LIST_TOP + index * (LIST_ROW_HEIGHT + LIST_ROW_GAP);
+            const isPlaying = index === LIST_PLAYING_INDEX;
+            return (
+                <g key={index}>
+                    <rect
+                        x={LIST_LEFT}
+                        y={y}
+                        width={LIST_COVER}
+                        height={LIST_COVER}
+                        rx="4"
+                        fill={isPlaying ? accentColor : 'currentColor'}
+                        fillOpacity={isPlaying ? 0.85 : 0.16}
+                    />
+                    <rect x={LIST_LEFT + LIST_COVER + 8} y={y + 3} width={isPlaying ? 74 : 62} height="5" rx="2.5" fill={isPlaying ? accentColor : 'currentColor'} fillOpacity={isPlaying ? 0.9 : 0.3} />
+                    <rect x={LIST_LEFT + LIST_COVER + 8} y={y + 12} width={48} height="4" rx="2" fill="currentColor" fillOpacity="0.22" />
+                    <rect x={160 - LIST_LEFT - 14} y={y + 7} width="14" height="4" rx="2" fill="currentColor" fillOpacity="0.22" />
+                </g>
+            );
+        })}
+    </svg>
+);
+
+const MASONRY_COLUMNS: ReadonlyArray<ReadonlyArray<number>> = [
+    [30, 18, 24],
+    [18, 30, 16],
+    [24, 16, 28],
+];
+const MASONRY_COLUMN_WIDTH = 38;
+const MASONRY_GAP_X = 7;
+const MASONRY_GAP_Y = 6;
+const MASONRY_LEFT = (160 - (3 * MASONRY_COLUMN_WIDTH + 2 * MASONRY_GAP_X)) / 2;
+const MASONRY_TOP = 8;
+
+/** 瀑布流：三列封面卡片高低错落，同一列里高卡与矮卡交错往下排。 */
+export const MasonrySuiteArt: React.FC<ArtProps> = ({ accentColor, className }) => (
+    <svg viewBox="0 0 160 100" className={className} role="presentation" aria-hidden="true">
+        <rect {...FRAME_PROPS} />
+        {MASONRY_COLUMNS.map((column, columnIndex) => {
+            let y = MASONRY_TOP;
+            return column.map((height, rowIndex) => {
+                const x = MASONRY_LEFT + columnIndex * (MASONRY_COLUMN_WIDTH + MASONRY_GAP_X);
+                const isPlaying = columnIndex === 1 && rowIndex === 1;
+                const rect = (
+                    <rect
+                        key={`${columnIndex}-${rowIndex}`}
+                        x={x}
+                        y={y}
+                        width={MASONRY_COLUMN_WIDTH}
+                        height={height}
+                        rx="4"
+                        fill={isPlaying ? accentColor : 'currentColor'}
+                        fillOpacity={isPlaying ? 0.85 : 0.16}
+                    />
+                );
+                y += height + MASONRY_GAP_Y;
+                return rect;
+            });
+        })}
+    </svg>
+);

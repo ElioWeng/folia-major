@@ -144,3 +144,17 @@ export const StayViewArt: React.FC<ArtProps> = ({ accentColor, className }) => (
         })}
     </svg>
 );
+
+/**
+ * Lyrics fullscreen: the player page with its chrome hidden — nothing but the synced lyric
+ * lines, the sounding one in accent and larger, no cover, no meter, no bottom bar.
+ */
+export const LyricsViewArt: React.FC<ArtProps> = ({ accentColor, className }) => (
+    <svg viewBox="0 0 160 100" className={className} role="presentation" aria-hidden="true">
+        <rect {...FRAME_PROPS} />
+        <rect x="34" y="22" width="92" height="5" rx="2.5" fill="currentColor" fillOpacity="0.25" />
+        <rect x="22" y="38" width="116" height="8" rx="4" fill={accentColor} fillOpacity="0.9" />
+        <rect x="42" y="56" width="76" height="5" rx="2.5" fill="currentColor" fillOpacity="0.25" />
+        <rect x="52" y="72" width="56" height="5" rx="2.5" fill="currentColor" fillOpacity="0.18" />
+    </svg>
+);
