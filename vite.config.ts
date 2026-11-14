@@ -1,5 +1,6 @@
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
+import type { IncomingMessage, ServerResponse } from 'http';
 import { type ConfigEnv, type UserConfig, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { commandPinyinPlugin } from './dev/pinyin/commandPinyinPlugin.mjs';
@@ -64,6 +65,48 @@ function readDevRequestBody(req: import('http').IncomingMessage): Promise<Uint8A
     req.on('end', () => resolve(new Uint8Array(Buffer.concat(chunks))));
     req.on('error', reject);
   });
+}
+
+function devKugouApiPlugin() {
+  return {
+    name: 'folia-dev-kugou-api',
+    apply: 'serve' as const,
+    configureServer(server: ViteDevServer) {
+      server.middlewares.use((req, res, next) => {
+        const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+        if (requestUrl.pathname !== '/api/kugou' && !requestUrl.pathname.startsWith('/api/kugou/')) {
+          next();
+          return;
+        }
+        void handleKugouDevRequest(req, res);
+      });
+    },
+  };
+}
+
+// vite dev 下的 /api/kugou：没有这层中间件，照 .env.example 配了 VITE_KUGOU_API_BASE=/api/kugou
+// 的开发环境会在 SPA fallback 返回 index.html 后解析失败（invalid-response）。与 lyric-proxy
+// 的 dev 中间件同款做法，只是这里直接跑 Vercel 用的生成入口，不再写一份转发逻辑。
+async function handleKugouDevRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  try {
+    // Dev runs the same generated entry Vercel runs (api/kugou.js): edit
+    // api-ts/kugou.ts, then run `npm run build:vercel-api` to refresh it. The
+    // specifier is computed at runtime so the config bundler does not try to
+    // bundle the wrapper or the 168 modules it loads.
+    const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'kugou.js')).href;
+    const { default: kugouHandler } = await import(entryUrl) as {
+      default: (req: unknown, res: unknown) => Promise<void>;
+    };
+    await kugouHandler(req, res);
+  } catch (error) {
+    console.error('Vite KuGou API request failed:', error);
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ error: 'KuGou request failed' }));
+  }
 }
 
 function devLyricProxyPlugin() {
@@ -272,6 +315,7 @@ export default async function viteConfig(_config: ConfigEnv): Promise<UserConfig
       },
     },
     plugins: [
+      devKugouApiPlugin(),
       devLyricProxyPlugin(),
       commandPinyinPlugin(),
       traditionalLocalePlugin(),

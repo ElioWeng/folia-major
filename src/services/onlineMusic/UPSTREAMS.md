@@ -30,11 +30,12 @@
 - **上游**：第三方库 KuGouMusicApi（MakcRe/KuGouMusicApi），包名 `kugoumusicapi`。另有一处直接调酷狗旧的公开手机接口 `https://m.kugou.com/app/i/getSongInfo.php`，在 `/song/url` 拒绝一个 hash 时用来取播放地址（`kugou/kugouTransport.ts` 的 `requestKugouLegacyPlayInfo`）。
 - **版本**：v1.6.0。不是从 npm 装的，是 GitHub 上这个标签的源码包：根目录 `package.json` 和 `deploy/docker/kugou-api/package.json` 都写 `https://github.com/MakcRe/KuGouMusicApi/archive/refs/tags/v1.6.0.tar.gz`。
 - **桌面端怎么用**：主进程直接 require 这个包、调用它的函数，不起本地服务（`electron/kugou/kugouApiBridge.cjs`，加载前设 `process.env.platform = 'lite'`）。设备 cookie 和登录态由桥接层存，用系统加密。网页版发到 `VITE_KUGOU_API_BASE`。
+- **网页版后端（Vercel Serverless）**：`api-ts/kugou.ts`（`npm run build:vercel-api` 编成入库的 `api/kugou.js`，Node Runtime，`vercel.json` 把 `/api/kugou/:path*` rewrite 到扁平入口），`VITE_KUGOU_API_BASE` 填 `/api/kugou`。包装层只暴露 transport 36 个操作里除 `logout` 外的 35 个（`logout` 上游没有模块，包装层直接答成功）；每次调用补 server.js 同款设备身份（GUID/MID/DEV/MAC/WEBGL，容器内只生成一次），不设 `platform='lite'`（实测 lite 路径挂起，默认 android 路径才通）；上游调用 8 秒超时（`KUGOU_API_TIMEOUT_MS` 可覆盖），库内没有超时；酷狗答了话的失败（含 error_code，如 20028）HTTP 200 透传（仅做 JSON 安全化：丢掉 undefined 与函数值，Error 截断为 200 字），让 transport 的重注册重试跑到，没答上话才回结构化 502/504/429。`vercel.json` 的 `functions.api/kugou.js.includeFiles` 把 `module/` 打进包，防 nft 漏掉 `main.js` 动态 require 的模块（真实 Vercel 打包未验证）。与桌面桥接层有一处分歧：桥（`electron/kugou/kugouApiBridge.cjs`）在 `playlist_track_all` 缺失时回落到 `playlist_track_all_new`，包装层不回落——两个上游模块是不同接口（旧模块公开歌单、参数 `id`；新模块本人歌单、参数 `listid` + `userid`/`token`），拿同一批参数调后者会静默返回另一份歌单，包装层缺模块时直接回 502 `operation-unavailable`。桥的同款回落是否一并修，需另行决定，本轮不改桥。
 - **我们改了什么**：桌面端没有改包；Docker 镜像跑同一个 `patch-music-api-client-ip.mjs`，改包的 `server.js`。
 - **上游变了怎么跟**：
   - 接口的参数和答复按 `docs/ku-go-api-docs.md` 对；开发时怎么用真的服务对齐，见 skill `kugou-provider-alignment`。
   - 升级改两处的源码包地址和各自的锁文件。
-  - 测试：`test/unit/electron/kugouApiBridge.test.ts` 用替身代替包，`test/unit/onlineMusic/kugouTransport.test.ts`、`kugouProvider.test.ts` 用替身代替请求：抓得到我们自己的解析错，抓不到上游改了答复。
+  - 测试：`test/unit/electron/kugouApiBridge.test.ts` 用替身代替包，`test/unit/onlineMusic/kugouTransport.test.ts`、`kugouProvider.test.ts` 用替身代替请求：抓得到我们自己的解析错，抓不到上游改了答复。包装层单测 `test/unit/onlineMusic/kugouServerless.test.ts` 用替身代替包，守路径映射、设备注入、超时和错误分类；同样抓不到上游改了答复。
 
 ## QQ 音乐（`qq`）
 
