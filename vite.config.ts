@@ -1,5 +1,6 @@
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
+import type { IncomingMessage, ServerResponse } from 'http';
 import { type ConfigEnv, type UserConfig, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { commandPinyinPlugin } from './dev/pinyin/commandPinyinPlugin.mjs';
@@ -130,6 +131,87 @@ function devLyricProxyPlugin() {
       });
     },
   };
+}
+
+function devQqApiPlugin() {
+  return {
+    name: 'folia-dev-qq-api',
+    apply: 'serve' as const,
+    configureServer(server: ViteDevServer) {
+      server.middlewares.use((req, res, next) => {
+        const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+        if (requestUrl.pathname !== '/api/qq' && !requestUrl.pathname.startsWith('/api/qq/')) {
+          next();
+          return;
+        }
+        void handleQqDevRequest(req, res);
+      });
+    },
+  };
+}
+
+// vite dev 下的 /api/qq：没有这层中间件，照 .env.example 配了 VITE_QQ_API_BASE=/api/qq
+// 的开发环境会在 SPA fallback 返回 index.html 后解析失败。做法与 devLyricProxyPlugin
+// 同款，只是这里直接跑 Vercel 用的生成入口，不再写一份转发逻辑。
+// 与酷狗的 Node 风格入口不同，QQ 入口是 Edge 风格 `(request: Request) => Response`，
+// 所以多一层 Node <-> Fetch 适配：按 vercel.json 的 rewrite 把 `/api/qq/<path>` 还原成
+// `/api/qq?path=/<path>`，把 Node 请求包成 Fetch Request 交给 api/qq.js，再把回的
+// Response 写回 Node 响应。api/qq.js 只用 Request / Response / URL 与 process.env，
+// 在 Node 的 dev 环境里都能用，不需要 Edge 专属 API；哪天它用上了 Edge 专属 API，
+// 这里会明确报 500 而不是静默回 SPA 页面。VITE_QQ_API_BASE 填了完整外部地址时，
+// 前端根本不走同源 /api/qq，这层中间件不会被命中，不需要另外的外部实例回退。
+async function handleQqDevRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  try {
+    const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+    const params = new URLSearchParams(requestUrl.search);
+    if (!params.has('path')) {
+      const backendPath = requestUrl.pathname === '/api/qq' ? '/' : requestUrl.pathname.slice('/api/qq'.length);
+      params.set('path', backendPath);
+    }
+
+    // Dev runs the same generated entry Vercel runs (api/qq.js): edit
+    // api-ts/qq.ts, then run `npm run build:vercel-api` to refresh it. The
+    // specifier is computed at runtime so the config bundler does not try to
+    // bundle the wrapper or the QQ backend it loads.
+    const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'qq.js')).href;
+    const { default: qqHandler } = await import(entryUrl) as {
+      default: (request: Request) => Promise<Response>;
+    };
+
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (['host', 'connection', 'content-length'].includes(key.toLowerCase()) || !value) continue;
+      headers.set(key, Array.isArray(value) ? value.join(', ') : value);
+    }
+
+    const hasBody = ['POST', 'PUT', 'PATCH'].includes(req.method ?? '');
+    const fetchRequest = new Request(`http://localhost/api/qq?${params.toString()}`, {
+      method: req.method,
+      headers,
+      body: hasBody ? await readDevRequestBody(req) : undefined,
+    });
+    const response = await qqHandler(fetchRequest);
+
+    res.statusCode = response.status;
+    const setCookie = (response.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
+    response.headers.forEach((value, key) => {
+      if (key.toLowerCase() === 'set-cookie') return;
+      res.setHeader(key, value);
+    });
+    if (setCookie.length > 0) res.setHeader('Set-Cookie', setCookie);
+    const buffer = Buffer.from(await response.arrayBuffer());
+    res.end(buffer);
+  } catch (error) {
+    console.error('[QQ] Vite QQ API request failed:', error);
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: 'QQ request failed' }));
+    }
+  }
 }
 
 export default async function viteConfig(_config: ConfigEnv): Promise<UserConfig> {
@@ -272,6 +354,7 @@ export default async function viteConfig(_config: ConfigEnv): Promise<UserConfig
       },
     },
     plugins: [
+      devQqApiPlugin(),
       devLyricProxyPlugin(),
       commandPinyinPlugin(),
       traditionalLocalePlugin(),
