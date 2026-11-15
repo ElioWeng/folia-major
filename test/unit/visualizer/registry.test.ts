@@ -43,6 +43,7 @@ describe('visualizer registry', () => {
             'danmaku',
             'bubbles',
             'ink',
+            'neural',
         ]);
     });
 

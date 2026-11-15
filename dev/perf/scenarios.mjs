@@ -52,6 +52,7 @@ const STYLES = [
     ['danmaku', '弹幕', 'DOM，弹幕横飘 + 当前行放大'],
     ['bubbles', '泡泡', 'DOM，词气泡上升 + 唱到点亮'],
     ['ink', '墨迹', 'DOM，逐词墨色晕染 + 模糊淡入'],
+    ['neural', '神经', 'DOM，当前行强调色辉光 + 行首终端符'],
 ];
 
 const style = ([id, name, drawsWith]) => ({

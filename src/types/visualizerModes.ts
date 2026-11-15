@@ -38,6 +38,7 @@ export const BUILTIN_VISUALIZER_MODES = [
     'danmaku',
     'bubbles',
     'ink',
+    'neural',
 ] as const;
 
 export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [
@@ -53,6 +54,7 @@ export const BUILTIN_VISUALIZER_BACKGROUND_MODES = [
     'sora',
     'starfield',
     'url',
+    'neural',
 ] as const;
 
 export const DEFAULT_VISUALIZER_MODE: VisualizerMode = 'classic';
