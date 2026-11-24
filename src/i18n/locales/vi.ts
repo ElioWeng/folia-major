@@ -2,7 +2,12 @@
 
 export default {
   "appleMusic": {
-    "libraryPlaylistName": "Tất cả bài hát"
+    "libraryPlaylistName": "Tất cả bài hát",
+    "companionNotFound": "Không tìm thấy chương trình đồng hành Apple Music. Hãy cài đặt lại Folia.",
+    "companionUnsupported": "Hệ thống này không thể chạy chương trình đồng hành Apple Music: cần macOS 14 trở lên, hoặc Windows 11 với WebView2.",
+    "companionStartTimeout": "Chương trình đồng hành Apple Music đã hết thời gian khi khởi động. Hãy thử lại.",
+    "companionProtocolMismatch": "Phiên bản chương trình đồng hành Apple Music không khớp. Hãy cập nhật Folia.",
+    "companionStartFailed": "Chương trình đồng hành Apple Music liên tục không khởi động được. Hãy khởi động lại Folia và thử lại."
   },
   "scratchpad": {
     "title": "Sổ ghi nhanh",

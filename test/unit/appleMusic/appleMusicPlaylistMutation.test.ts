@@ -16,13 +16,15 @@ const run = (call: unknown, params?: unknown) => runInNewContext(requestExpressi
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Apple Music playlist additions', () => {
-    it('accepts bounded catalog IDs and library playlist IDs only', () => {
+    it('accepts bounded catalog or library playback IDs and library playlist IDs only', () => {
         for (const params of [
             { playlistId: '../p.x', catalogIds: ['123'] }, { playlistId: 'pl.catalog', catalogIds: ['123'] },
-            { playlistId: 'p.x', catalogIds: ['i.library'] }, { playlistId: 'p.x', catalogIds: [] },
+            { playlistId: 'p.x', catalogIds: ['x.123'] }, { playlistId: 'p.x', catalogIds: ['i.a-b'] },
+            { playlistId: 'p.x', catalogIds: [] },
             { playlistId: 'p.x', catalogIds: Array(101).fill('123') },
         ]) expect(message(params)).toBeNull();
         expect(message({ playlistId: 'p.x', catalogIds: ['123', '123'] }).params.catalogIds).toEqual(['123']);
+        expect(message({ playlistId: 'p.x', catalogIds: ['i.abc123', '123'] }).params.catalogIds).toEqual(['i.abc123', '123']);
     });
     it('offers explicitly editable playlists but excludes favorites and missing permission', () => {
         expect(canAddToAppleMusicPlaylist(playlist())).toBe(true);

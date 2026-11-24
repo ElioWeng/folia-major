@@ -16,6 +16,7 @@ const omniMock = vi.hoisted(() => ({
     resumeExternalPlayback: vi.fn(async (_song: unknown) => {}),
     seekExternalPlayback: vi.fn(async (_song: unknown, _seconds: number) => {}),
     setExternalPlaybackVolume: vi.fn(async (_song: unknown, _volume: number) => {}),
+    setExternalPlaybackRepeatOne: vi.fn(async () => {}),
     getExternalPlaybackStatus: vi.fn(async (_song: unknown): Promise<ProviderExternalPlaybackStatus> => ({
         mediaId: '123', isPlaying: true, positionMs: 10000, durationMs: 200000, ended: false,
     })),
@@ -59,6 +60,7 @@ describe('external playback route', () => {
         omniMock.seekExternalPlayback.mockReset().mockResolvedValue(undefined);
         useAudioSettingsStore.setState({ volume: 1, isMuted: false });
         omniMock.setExternalPlaybackVolume.mockReset().mockResolvedValue(undefined);
+        omniMock.setExternalPlaybackRepeatOne.mockReset().mockResolvedValue(undefined);
         omniMock.getExternalPlaybackStatus.mockReset().mockResolvedValue(status());
         omniMock.isExternalPlaybackStatusForSong.mockReset().mockReturnValue(true);
         omniMock.adoptExternalPlayback.mockClear();
@@ -161,6 +163,54 @@ describe('external playback route', () => {
         engine.setExternalPlaybackVolume(0.2);
         engine.previewExternalPlaybackVolume(0.2);
         expect(omniMock.setExternalPlaybackVolume).not.toHaveBeenCalled();
+    });
+
+    it('hands the player its single repeat on start and when the loop mode changes', async () => {
+        useAudioSettingsStore.setState({ loopMode: 'one' });
+        await engine.beginExternalPlayback(song, 0);
+        // Twice by design, like the volume: once before the start and once after it has the song.
+        expect(omniMock.setExternalPlaybackRepeatOne).toHaveBeenCalledWith(song, true);
+        expect(omniMock.setExternalPlaybackRepeatOne).toHaveBeenCalledTimes(2);
+        useAudioSettingsStore.setState({ loopMode: 'off' });
+        expect(omniMock.setExternalPlaybackRepeatOne).toHaveBeenCalledWith(song, false);
+        expect(omniMock.setExternalPlaybackRepeatOne).toHaveBeenCalledTimes(3);
+        useAudioSettingsStore.setState({ loopMode: 'one' });
+        expect(omniMock.setExternalPlaybackRepeatOne).toHaveBeenCalledWith(song, true);
+        expect(omniMock.setExternalPlaybackRepeatOne).toHaveBeenCalledTimes(4);
+        useAudioSettingsStore.setState({ loopMode: 'off' });
+    });
+
+    it('turns the player single repeat off when the route is left', async () => {
+        useAudioSettingsStore.setState({ loopMode: 'one' });
+        await engine.beginExternalPlayback(song, 0);
+        expect(omniMock.setExternalPlaybackRepeatOne).toHaveBeenCalledWith(song, true);
+        omniMock.setExternalPlaybackRepeatOne.mockClear();
+        engine.stopExternalPlayback('test end');
+        expect(omniMock.setExternalPlaybackRepeatOne).toHaveBeenCalledWith(song, false);
+        useAudioSettingsStore.setState({ loopMode: 'off' });
+    });
+
+    it('does not show a pause when the player goes round under its own single repeat', async () => {
+        const events: string[] = [];
+        const unsubscribe = engine.subscribeExternalPlayback(event => events.push(event.type));
+        useAudioSettingsStore.setState({ loopMode: 'one' });
+        await engine.beginExternalPlayback(song, 0);
+        engine.announceExternalPlayback();
+        omniMock.getExternalPlaybackStatus.mockResolvedValue(status({ positionMs: 198000 }));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(usePlaybackStore.getState().playerState).toBe(PlayerState.PLAYING);
+        // MusicKit stops with no item for one answer as it goes round: that is the track going
+        // round, not a pause of the listener's.
+        omniMock.getExternalPlaybackStatus.mockResolvedValue(status({ mediaId: '', isPlaying: false, positionMs: 0, durationMs: 0 }));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(events).not.toContain('ended');
+        expect(usePlaybackStore.getState().playerState).toBe(PlayerState.PLAYING);
+        omniMock.getExternalPlaybackStatus.mockResolvedValue(status({ positionMs: 500 }));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(usePlaybackStore.getState().playerState).toBe(PlayerState.PLAYING);
+        expect(engine.getExternalPosition()).toBeLessThan(10);
+        unsubscribe();
+        useAudioSettingsStore.setState({ loopMode: 'off' });
     });
 
     it('follows the player position and length between answers', async () => {
@@ -422,6 +472,34 @@ describe('external playback route', () => {
         expect(events).not.toContain('failure');
         expect(engine.getExternalPosition()).toBeLessThan(10);
         unsubscribe();
+    });
+
+    // Phase 1.3: a crash mid-song ends the external route at once — the player is gone, so
+    // the song is not left showing as paused on a player that never answers again.
+    it('routes back to the web engine when the external player is gone', async () => {
+        const { OnlineProviderError } = await import('@/types/onlineMusic');
+        await engine.beginExternalPlayback(song, 0);
+        engine.announceExternalPlayback();
+        const events: string[] = [];
+        const unsubscribe = engine.subscribeExternalPlayback(event => events.push(event.type));
+        omniMock.getExternalPlaybackStatus.mockRejectedValue(
+            new OnlineProviderError('network', 'companion is gone', 'appleMusic', 'disconnected'));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(events).toContain('failure');
+        expect(usePlaybackStore.getState().playbackRoute).toBe('web');
+        expect(engine.getExternalSong()).toBeNull();
+        unsubscribe();
+    });
+
+    it('keeps the external route when a status request fails for another reason', async () => {
+        const { OnlineProviderError } = await import('@/types/onlineMusic');
+        await engine.beginExternalPlayback(song, 0);
+        engine.announceExternalPlayback();
+        omniMock.getExternalPlaybackStatus.mockRejectedValue(
+            new OnlineProviderError('auth-required', 'signed out', 'appleMusic', 'auth-required'));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(usePlaybackStore.getState().playbackRoute).toBe('external');
+        expect(engine.getExternalSong()).not.toBeNull();
     });
 
     it('retains a native seek marker when MusicKit temporarily clears its current item', async () => {

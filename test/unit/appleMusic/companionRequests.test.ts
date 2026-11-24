@@ -218,8 +218,12 @@ describe('Apple Music companion requests', () => {
         expect(await result).toMatchObject({ ok: false, error: 'not-ready' });
     });
 
-    it('uses a catalog ID to play and rejects library IDs or invalid seek values', async () => {
-        expect(validateRequest({ id: '5', operation: 'playSong', params: { catalogId: 'i.library' } })).toBeNull();
+    it('uses a catalog or library ID to play and rejects malformed IDs or invalid seek values', async () => {
+        expect(validateRequest({ id: '5', operation: 'playSong', params: { catalogId: 'i.library' } }))
+            .toMatchObject({ params: { catalogId: 'i.library', startSec: 0 } });
+        expect(validateRequest({ id: '5', operation: 'playSong', params: { catalogId: 'x.123' } })).toBeNull();
+        expect(validateRequest({ id: '5', operation: 'playSong', params: { catalogId: 'i.' } })).toBeNull();
+        expect(validateRequest({ id: '5', operation: 'playSong', params: { catalogId: 'i.a-b' } })).toBeNull();
         expect(validateRequest({ id: '5', operation: 'seek', params: { seconds: -1 } })).toBeNull();
         const setQueue = vi.fn(async () => {});
         const play = vi.fn(async () => {});
@@ -229,6 +233,28 @@ describe('Apple Music companion requests', () => {
         expect(setQueue).toHaveBeenCalledWith({ song: '123', startPlaying: false, startTime: 0 });
         expect(play).toHaveBeenCalledOnce();
         expect(result).toMatchObject({ ok: true });
+    });
+
+    it('sets the page player single repeat and accepts only a boolean', async () => {
+        expect(validateRequest({ id: '1', operation: 'setRepeatOne', params: { enabled: 'yes' } })).toBeNull();
+        expect(validateRequest({ id: '1', operation: 'setRepeatOne', params: {} })).toBeNull();
+        expect(validateRequest({ id: '1', operation: 'setRepeatOne', params: { enabled: true } }))
+            .toEqual({ id: '1', operation: 'setRepeatOne', params: { enabled: true } });
+        const mk: { api: { music: unknown }; setRepeatMode: unknown; repeatMode: number } = { api: { music: vi.fn() }, setRepeatMode: undefined, repeatMode: 0 };
+        mk.setRepeatMode = vi.fn((mode: number) => { mk.repeatMode = mode; });
+        const request = validateRequest({ id: '1', operation: 'setRepeatOne', params: { enabled: true } });
+        expect(await runInNewContext(requestExpression(request), { window: { MusicKit: { getInstance: () => mk } } }))
+            .toMatchObject({ ok: true, data: { repeatMode: 1 } });
+        expect(mk.setRepeatMode).toHaveBeenCalledWith(1);
+        // Without the setter, the repeatMode property is written instead; with neither, unsupported.
+        const propertyMk = { api: { music: vi.fn() }, repeatMode: 0 };
+        const off = validateRequest({ id: '2', operation: 'setRepeatOne', params: { enabled: false } });
+        expect(await runInNewContext(requestExpression(off), { window: { MusicKit: { getInstance: () => propertyMk } } }))
+            .toMatchObject({ ok: true, data: { repeatMode: 0 } });
+        expect(propertyMk.repeatMode).toBe(0);
+        const bareMk = { api: { music: vi.fn() } };
+        expect(await runInNewContext(requestExpression(off), { window: { MusicKit: { getInstance: () => bareMk } } }))
+            .toMatchObject({ ok: false, error: 'unsupported' });
     });
 
     it('sets the page player volume and accepts only a level from 0 to 1', async () => {
@@ -346,5 +372,17 @@ describe('Apple Music companion requests', () => {
         expect(calls).toBe(2);
         gates[1]({ ok: true, data: { second: true } });
         expect(await second).toMatchObject({ ok: true, data: { second: true } });
+    });
+
+    it('lets ping through the allowlist with no parameters', () => {
+        expect(validateRequest({ id: 'ping-1', operation: 'ping', params: { anything: true } }))
+            .toEqual({ id: 'ping-1', operation: 'ping', params: {} });
+    });
+
+    it('answers ping in the page without touching MusicKit', async () => {
+        // No MusicKit instance at all: a health check must not need one.
+        const context = { window: {} };
+        const ping = requestExpression(validateRequest({ id: 'p', operation: 'ping' }));
+        expect(await runInNewContext(ping, context)).toEqual({ ok: true, data: {} });
     });
 });

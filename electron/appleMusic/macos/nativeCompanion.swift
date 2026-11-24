@@ -35,6 +35,10 @@ final class NativeCompanion: NSObject, NSApplicationDelegate, WKNavigationDelega
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        // Phase 1.1: speak first, before the page loads, so the parent can hold every request
+        // until this hello arrives and its protocol matches. (Not compiled on this machine:
+        // needs a macOS build; see the desktop verification list.)
+        report("hello", ["protocol": 1, "platform": "macos", "version": "1"])
         let configuration = WKWebViewConfiguration()
         if let profile = argument("--profile") {
             guard profile.hasPrefix("/") else { NSApp.terminate(nil); return }

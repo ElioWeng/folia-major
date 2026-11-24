@@ -10,10 +10,12 @@ const { validateRequest, requestExpression } = require('../../../electron/appleM
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Apple Music favorites', () => {
-    it('accepts only a catalog identity and an explicit boolean for writes', () => {
-        for (const params of [{ catalogId: 'i.library', liked: true }, { catalogId: '123', liked: 'true' }, { catalogId: '../123', liked: false }]) {
+    it('accepts only a catalog or library playback identity and an explicit boolean for writes', () => {
+        for (const params of [{ catalogId: 'x.123', liked: true }, { catalogId: 'i.', liked: true }, { catalogId: 'i.a-b', liked: true }, { catalogId: '123', liked: 'true' }, { catalogId: '../123', liked: false }]) {
             expect(validateRequest({ id: 'test', operation: 'likeSong', params })).toBeNull();
         }
+        // An upload's library id is a real playback identity, not a guess.
+        expect(validateRequest({ id: 'test', operation: 'likeSong', params: { catalogId: 'i.abc123', liked: true } })).not.toBeNull();
     });
     it.each([true, false])('writes the favorite flag (%s) without deleting a library song', async liked => {
         const call = vi.fn(async () => ({ status: 202 }));
@@ -72,5 +74,11 @@ describe('Apple Music favorites', () => {
         vi.stubGlobal('window', { electron: { appleMusicRequest: request } });
         await setAppleMusicSongLiked(normalizeAppleMusicSong({ id: 'i.a', type: 'library-songs', attributes: { playParams: { catalogId: '123' } } }), false);
         expect(request).toHaveBeenCalledWith('likeSong', { catalogId: '123', liked: false });
+    });
+    it('likes an upload by its library id when it has no catalog song', async () => {
+        const request = vi.fn(async () => ({ ok: true, data: {} }));
+        vi.stubGlobal('window', { electron: { appleMusicRequest: request } });
+        await setAppleMusicSongLiked(normalizeAppleMusicSong({ id: 'i.abc123', type: 'library-songs', attributes: { name: 'Upload', playParams: { id: 'i.abc123', kind: 'song' } } }), true);
+        expect(request).toHaveBeenCalledWith('likeSong', { catalogId: 'i.abc123', liked: true });
     });
 });

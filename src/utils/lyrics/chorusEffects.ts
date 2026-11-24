@@ -1,4 +1,4 @@
-import { LyricData } from '../../types';
+import type { LyricChorusOrigin, LyricData } from '../../types';
 import type { ChorusRange } from '../../types/onlineMusic';
 import { detectChorusLines } from '../chorusDetector';
 
@@ -31,7 +31,8 @@ export const applyDetectedChorusEffects = (
             return {
                 ...line,
                 isChorus: true,
-                chorusEffect: effectMap.get(text)
+                chorusEffect: effectMap.get(text),
+                chorusOrigin: 'text' as const,
             };
         })
     };
@@ -42,11 +43,14 @@ export type { ChorusRange };
 /**
  * Apply chorus effects to lyrics using precise timestamp ranges a lyric source gave.
  * Any lyric line overlapping with a chorus range will be decorated with chorus status and a visual effect.
+ * `origin` is where the ranges came from: a source's own ranges unless they were read back off lines
+ * the host had marked from repeated text.
  */
 export const applyChorusRangesByTime = (
     lyrics: LyricData,
     chorusRanges: ChorusRange[],
-    random: () => number = Math.random
+    random: () => number = Math.random,
+    origin: LyricChorusOrigin = 'source',
 ): LyricData => {
     if (!chorusRanges || chorusRanges.length === 0) {
         return lyrics;
@@ -57,38 +61,43 @@ export const applyChorusRangesByTime = (
         return CHORUS_EFFECTS[index];
     });
 
+    const lines = lyrics.lines.map(line => {
+        const lineStart = line.startTime;
+        const lineEnd = line.endTime;
+
+        if (typeof lineStart !== 'number' || typeof lineEnd !== 'number') {
+            return line;
+        }
+
+        let matchedRangeIndex = -1;
+        for (let i = 0; i < chorusRanges.length; i++) {
+            const range = chorusRanges[i];
+            const rangeStart = range.startTime;
+            const rangeEnd = range.endTime;
+
+            if (lineStart < rangeEnd && lineEnd > rangeStart) {
+                matchedRangeIndex = i;
+                break;
+            }
+        }
+
+        if (matchedRangeIndex === -1) {
+            return line;
+        }
+
+        return {
+            ...line,
+            isChorus: true,
+            chorusEffect: rangeEffects[matchedRangeIndex],
+            chorusOrigin: origin,
+        };
+    });
+    const marked = lines.some((line, index) => line !== lyrics.lines[index]);
     return {
         ...lyrics,
-        lines: lyrics.lines.map(line => {
-            const lineStart = line.startTime;
-            const lineEnd = line.endTime;
-
-            if (typeof lineStart !== 'number' || typeof lineEnd !== 'number') {
-                return line;
-            }
-
-            let matchedRangeIndex = -1;
-            for (let i = 0; i < chorusRanges.length; i++) {
-                const range = chorusRanges[i];
-                const rangeStart = range.startTime;
-                const rangeEnd = range.endTime;
-
-                if (lineStart < rangeEnd && lineEnd > rangeStart) {
-                    matchedRangeIndex = i;
-                    break;
-                }
-            }
-
-            if (matchedRangeIndex === -1) {
-                return line;
-            }
-
-            return {
-                ...line,
-                isChorus: true,
-                chorusEffect: rangeEffects[matchedRangeIndex]
-            };
-        })
+        lines,
+        ...(marked && origin === 'source'
+            ? { sourceChorusRanges: chorusRanges.map(range => ({ startTime: range.startTime, endTime: range.endTime })) }
+            : {}),
     };
 };
-

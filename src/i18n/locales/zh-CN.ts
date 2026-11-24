@@ -2,7 +2,12 @@
 
 export default {
   "appleMusic": {
-    "libraryPlaylistName": "全部歌曲"
+    "libraryPlaylistName": "全部歌曲",
+    "companionNotFound": "找不到 Apple Music 伴侣程序，请重新安装 Folia。",
+    "companionUnsupported": "当前系统无法运行 Apple Music 伴侣程序：macOS 需要 14 或更高版本，Windows 需要 Windows 11 与 WebView2。",
+    "companionStartTimeout": "Apple Music 伴侣程序启动超时，请重试。",
+    "companionProtocolMismatch": "Apple Music 伴侣程序版本不匹配，请更新 Folia。",
+    "companionStartFailed": "Apple Music 伴侣程序多次启动失败，请重启 Folia 后重试。"
   },
   "scratchpad": {
     "title": "速记簿",

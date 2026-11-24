@@ -27,8 +27,23 @@ const STATUS_INTERVAL_MS = 500;
 const STATUS_RETRY_INTERVAL_MS = 2000;
 /** How far a position answer may be extrapolated, as `hifiClock` does. */
 const MAX_SAMPLE_AGE_SEC = 1;
+/**
+ * Causes of a status failure that mean the external player itself is gone — its process
+ * died, its binary is missing, or it never started — not a song, a region or a session.
+ * The poll keeps retrying anything else (a signed-out player may come back); a gone player
+ * never answers again, so the route goes back instead of polling it forever (Phase 1.3).
+ * The companion-* entries mirror the companion transport's classified start errors; they
+ * are spelled out here because this shared file must not name a platform.
+ */
+const PLAYER_GONE_CAUSES = new Set(['disconnected', 'runtime-unavailable', 'companion-not-found', 'companion-unsupported', 'companion-start-timeout', 'protocol-mismatch', 'companion-start-failed']);
 /** A player that stopped this close to the length has finished the track. */
 const END_TOLERANCE_SEC = 0.75;
+/**
+ * Under the player's own single repeat, a playing answer this close to the start after one this
+ * close to the end is the track going round again (answers are half a second apart; Soloist's own
+ * end reading allows 2.5 s), not a seek of the listener's: those are sent from here and fenced off.
+ */
+const REPEAT_WRAP_SLACK_SEC = 3;
 /**
  * A window that handed its player over is destroyed once its replacement shows, a second or two
  * later. Still here after this long, it was not replaced (the main process refused or gave up the
@@ -87,6 +102,10 @@ let ownWriteDepth = 0;
 let failureNoted = false;
 /** The level the player last confirmed, or null when unknown (a new start, a failed write). */
 let appliedVolume: number | null = null;
+/** The single repeat last sent to the player, or null when unknown (a new start, a failed write). */
+let appliedRepeatOne: boolean | null = null;
+/** A failed repeat write is tried again on each answer; it is said once until one succeeds. */
+let repeatFailureNoted = false;
 /** The level of the write in flight, or null when none is: at most one is sent at a time. */
 let sendingVolume: number | null = null;
 /** A level asked for while a write was in flight (a slider drag); sent when that write returns. */
@@ -213,6 +232,33 @@ const markPaused = (positionSec: number) => {
     emit({ type: 'status' });
 };
 
+/** Single loop, Personal FM included as on the app's own decks: the track plays again rather than the queue moving on. */
+const loopsCurrentTrack = () => useAudioSettingsStore.getState().loopMode === 'one';
+
+/**
+ * Hands the player its own single repeat when it has one (`setRepeatOne`), as the hifi route sets
+ * mpv's loop-file: the player then goes round by itself with no gap. Sent on every start and on
+ * every change of the loop mode; a player without it is left to the queue, which starts the track
+ * again itself when it ends.
+ */
+function syncExternalRepeatOne(): void {
+    const current = session;
+    if (!current || current.handedOver || !isExternalRoute()) return;
+    const wanted = loopsCurrentTrack();
+    if (appliedRepeatOne === wanted) return;
+    appliedRepeatOne = wanted;
+    void omni.setExternalPlaybackRepeatOne(current.song, wanted).then(() => {
+        repeatFailureNoted = false;
+    }, (error: unknown) => {
+        // Unknown again: the next answer from the player sends it again (see poll).
+        if (appliedRepeatOne === wanted) appliedRepeatOne = null;
+        if (!repeatFailureNoted) {
+            repeatFailureNoted = true;
+            console.warn('[ExternalPlayback] the player single repeat could not be set', error);
+        }
+    });
+}
+
 const markEnded = (positionSec: number) => {
     if (!session || session.ended) return;
     session.ended = true;
@@ -244,6 +290,7 @@ const applyStatus = (status: ProviderExternalPlaybackStatus, sampledAtMs: number
         return;
     }
     current.live = status.live === true;
+    const previousSample = current.sampledPosition;
     if (status.isPlaying && status.mediaId && !status.seeking) {
         if (current.live || (current.sampledPosition !== null && positionSec > current.sampledPosition + 0.05)) current.prefetchReady = true;
         current.sampledPosition = positionSec;
@@ -276,6 +323,20 @@ const applyStatus = (status: ProviderExternalPlaybackStatus, sampledAtMs: number
         current.playing = false;
         syncClock(current.clock.read(), true, sampledAtMs, true);
         if (!usePlaybackStore.getState().isLoadingToPlay) usePlaybackStore.getState().startLoadingToPlay();
+        emit({ type: 'status' });
+        return;
+    }
+    // The player was told to repeat the track and stops for a moment at its start right after it
+    // was heard near the end: MusicKit goes round so (playing, then stopped with no item for one
+    // answer, then playing from the start: seen 2026-11-11). That is the track going round, not a
+    // pause of the listener's; a stop that lasts is a pause on the next answer (no sample then).
+    const durationKnown = current.durationSec;
+    if (!status.isPlaying && !status.ended && appliedRepeatOne === true && loopsCurrentTrack() && current.playing
+        && durationKnown !== null && previousSample !== null && previousSample >= durationKnown - REPEAT_WRAP_SLACK_SEC
+        && positionSec < REPEAT_WRAP_SLACK_SEC) {
+        console.info('[ExternalPlayback] single loop: the player is going round', { songKey: current.songKey });
+        syncClock(positionSec, false, sampledAtMs, false);
+        externalMediaShim.markSeeked();
         emit({ type: 'status' });
         return;
     }
@@ -329,6 +390,8 @@ async function poll(): Promise<void> {
         // The answer names a position the page read about half a round trip ago.
         applyStatus(status, (startedAt + performance.now()) / 2);
         failureNoted = false;
+        // A repeat write that failed (or was skipped while handed over) is sent again.
+        if (appliedRepeatOne === null) syncExternalRepeatOne();
     } catch (error) {
         // Handed over meanwhile: a failed answer says nothing this window acts on either.
         if (session !== current || current.handedOver || !isExternalRoute() || current.positionRevision !== positionRevision) return;
@@ -337,6 +400,15 @@ async function poll(): Promise<void> {
             failureNoted = true;
             console.warn('[ExternalPlayback] the player could not be asked for its position', error);
             emit({ type: 'failure', error });
+        }
+        // The player itself is gone: nothing is sounding there, so the route goes back to the
+        // app's engine instead of holding a paused external route that never answers again.
+        // Anything else keeps the existing behaviour below (hold the clock, retry slower).
+        const cause = (error as { cause?: unknown } | null)?.cause;
+        if (typeof cause === 'string' && PLAYER_GONE_CAUSES.has(cause)) {
+            stopExternalPlayback('the external player is gone');
+            withoutRouteGuard(() => setPlaybackRoute('web'));
+            return;
         }
         // The position cannot be trusted while the answer does not come: hold the clock where it is.
         // A start that was still buffering has failed too: show it paused rather than loading forever.
@@ -434,6 +506,9 @@ export async function beginExternalPlayback(song: SongResult, startSec = 0): Pro
     appliedVolume = null;
     volumeFailureNoted = false;
     setExternalPlaybackVolume();
+    // Its single repeat too, for the same reasons; sent again below once it has the song.
+    appliedRepeatOne = null;
+    syncExternalRepeatOne();
     try {
         await omni.playSongExternally(song, Math.max(0, startSec));
     } catch (error) {
@@ -460,6 +535,9 @@ export async function beginExternalPlayback(song: SongResult, startSec = 0): Pro
     volumeEpoch += 1;
     appliedVolume = null;
     setExternalPlaybackVolume();
+    // A start may have put the player's own repeat back to off (MusicKit's does): sent again.
+    appliedRepeatOne = null;
+    syncExternalRepeatOne();
     // Seed the incoming clock before announcement instead of showing a paused/loading frame for 500 ms.
     const sampledAt = performance.now();
     const positionRevision = session.positionRevision;
@@ -523,6 +601,8 @@ export async function adoptExternalPlayback(song: SongResult): Promise<boolean> 
     appliedVolume = null;
     volumeFailureNoted = false;
     setExternalPlaybackVolume();
+    appliedRepeatOne = null;
+    syncExternalRepeatOne();
     applyStatus(status, sampledAt);
     announceExternalPlayback();
     if (session?.attempt !== attempt || !isExternalRoute()) return true;
@@ -596,6 +676,9 @@ export function reclaimExternalPlayback(reason: string): void {
     if (!current?.handedOver) return;
     current.handedOver = false;
     console.info('[ExternalPlayback] took the player back: the window was not replaced', { reason, songKey: current.songKey });
+    // The loop mode may have changed while it was handed over: its repeat is said again.
+    appliedRepeatOne = null;
+    syncExternalRepeatOne();
     if (isExternalRoute()) schedulePoll(0);
 }
 
@@ -651,6 +734,13 @@ export function stopExternalPlayback(reason: string): void {
     if (!current) return;
     emit({ type: 'status' });
     console.info('[ExternalPlayback] left the external player', { reason, songKey: current.songKey });
+    // Its own repeat is not left on behind Folia: the player would go round a track nobody follows.
+    if (appliedRepeatOne === true) {
+        void omni.setExternalPlaybackRepeatOne(current.song, false).catch((error: unknown) => {
+            console.warn('[ExternalPlayback] the player single repeat could not be turned off as the route is left', error);
+        });
+    }
+    appliedRepeatOne = null;
     // Stopped even when handed over: nothing of a window's teardown comes here, only a listener's
     // stop or another song in this window, and a window that was not replaced after all would
     // otherwise leave the player sounding with nobody to stop it.
@@ -724,7 +814,10 @@ export const installExternalPlayback = (): void => {
     installed = true;
     externalMediaShim.setClockReader(() => getExternalPosition());
     useAudioSettingsStore.subscribe((state, previous) => {
-        if (state.loopMode !== previous.loopMode) refreshPreparedQueue();
+        if (state.loopMode !== previous.loopMode) {
+            refreshPreparedQueue();
+            syncExternalRepeatOne();
+        }
         if (state.volume !== previous.volume || state.isMuted !== previous.isMuted) setExternalPlaybackVolume();
     });
     usePlaybackStore.subscribe((state, previous) => {

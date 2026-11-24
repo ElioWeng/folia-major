@@ -2,7 +2,12 @@
 
 export default {
   "appleMusic": {
-    "libraryPlaylistName": "Semua lagu"
+    "libraryPlaylistName": "Semua lagu",
+    "companionNotFound": "Program pendamping Apple Music tidak ditemukan. Instal ulang Folia.",
+    "companionUnsupported": "Sistem ini tidak dapat menjalankan program pendamping Apple Music: diperlukan macOS 14 atau yang lebih baru, atau Windows 11 dengan WebView2.",
+    "companionStartTimeout": "Program pendamping Apple Music kehabisan waktu saat memulai. Coba lagi.",
+    "companionProtocolMismatch": "Versi program pendamping Apple Music tidak cocok. Perbarui Folia.",
+    "companionStartFailed": "Program pendamping Apple Music berulang kali gagal memulai. Mulai ulang Folia dan coba lagi."
   },
   "scratchpad": {
     "title": "Buku catatan",

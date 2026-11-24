@@ -227,4 +227,48 @@ describe('native WebView companion adapter', () => {
         expect(await result).toMatchObject({ ok: true });
         client.close();
     });
+
+    it('resolves the hello wait when the host speaks protocol 1', async () => {
+        const f = fixture(); const bridge = f.create(); instances.push(bridge);
+        const hello = bridge.waitForHello(1000);
+        f.emit({ event: 'hello', protocol: 1, platform: 'darwin', version: '1' });
+        await expect(hello).resolves.toEqual({ protocol: 1, platform: 'darwin', version: '1' });
+    });
+
+    it('refuses a hello on another protocol', async () => {
+        const f = fixture(); const bridge = f.create(); instances.push(bridge);
+        const hello = bridge.waitForHello(1000);
+        f.emit({ event: 'hello', protocol: 2, platform: 'darwin', version: '1' });
+        await expect(hello).rejects.toMatchObject({ code: 'protocol-mismatch' });
+    });
+
+    it('reports an environment verdict as an unsupported start', async () => {
+        const f = fixture(); const bridge = f.create(); instances.push(bridge);
+        const hello = bridge.waitForHello(1000);
+        f.emit({ event: 'diagnostic', code: 'environment-failed' });
+        await expect(hello).rejects.toMatchObject({ code: 'companion-unsupported' });
+    });
+
+    it('records an environment verdict that arrives after hello', async () => {
+        const f = fixture(); const bridge = f.create(); instances.push(bridge);
+        const hello = bridge.waitForHello(1000);
+        f.emit({ event: 'hello', protocol: 1, platform: 'win32', version: '1' });
+        await expect(hello).resolves.toEqual({ protocol: 1, platform: 'win32', version: '1' });
+        // Windows says hello before it builds the WebView2 environment, so this verdict
+        // arrives after hello was accepted; the bridge must still record it for the death
+        // that follows instead of dropping it as an ordinary log line.
+        f.emit({ event: 'diagnostic', code: 'environment-failed' });
+        expect(bridge.startErrorCode).toBe('companion-unsupported');
+    });
+
+    it('reports a silent host as a start timeout', async () => {
+        const f = fixture(); const bridge = f.create(); instances.push(bridge);
+        await expect(bridge.waitForHello(20)).rejects.toMatchObject({ code: 'companion-start-timeout' });
+    });
+
+    it('answers ping at the host without evaluating anything in the page', async () => {
+        const f = fixture(); const bridge = f.create(); instances.push(bridge); f.ready();
+        expect(await send(bridge, { id: 'ping', operation: 'ping' })).toEqual({ id: 'ping', ok: true, data: {} });
+        expect(f.commands.map(request => request.operation)).not.toContain('evaluate');
+    });
 });

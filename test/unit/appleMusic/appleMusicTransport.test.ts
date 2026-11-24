@@ -1,10 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getAppleMusicTransportAvailability, requestAppleMusic } from '../../../src/services/onlineMusic/appleMusic/appleMusicTransport';
+import { createRequire } from 'node:module';
+import { getAppleMusicTransportAvailability, requestAppleMusic, APPLE_MUSIC_COMPANION_START_ERRORS } from '../../../src/services/onlineMusic/appleMusic/appleMusicTransport';
+
+// The renderer set must stay identical to the main process one (electron/appleMusic/
+// companionClient.cjs): the two sides cannot share a definition, so a drift would
+// classify the same start failure differently on each side.
+const require = createRequire(import.meta.url);
+const { COMPANION_START_ERRORS } = require('../../../electron/appleMusic/companionClient.cjs');
 
 // The renderer must receive common provider errors, not companion protocol details or credentials.
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('Apple Music transport', () => {
+    it('keeps the start failure codes identical to the main process', () => {
+        expect([...APPLE_MUSIC_COMPANION_START_ERRORS].sort()).toEqual([...COMPANION_START_ERRORS].sort());
+    });
     it('returns the companion result through its preload boundary', async () => {
         const request = vi.fn(async () => ({ ok: true, data: { items: [] } }));
         vi.stubGlobal('window', { electron: { appleMusicRequest: request } });
@@ -29,6 +39,23 @@ describe('Apple Music transport', () => {
     it('reports an absent desktop bridge without making a request', async () => {
         vi.stubGlobal('window', {});
         await expect(requestAppleMusic('accountStatus')).rejects.toMatchObject({ code: 'unavailable' });
+    });
+
+    it('passes ping through as a health check, not a MusicKit call', async () => {
+        const request = vi.fn(async () => ({ ok: true, data: {} }));
+        vi.stubGlobal('window', { electron: { appleMusicRequest: request } });
+        await expect(requestAppleMusic('ping')).resolves.toEqual({});
+        expect(request).toHaveBeenCalledWith('ping', {});
+    });
+
+    it.each(['companion-not-found', 'companion-start-timeout', 'protocol-mismatch', 'companion-start-failed'])('maps the classified start failure %s to unavailable, keeping its code', async (error) => {
+        vi.stubGlobal('window', { electron: { appleMusicRequest: vi.fn(async () => ({ ok: false, error })) } });
+        await expect(requestAppleMusic('accountStatus')).rejects.toMatchObject({ code: 'unavailable', cause: error });
+    });
+
+    it('maps an unsupported system to unsupported, keeping its code', async () => {
+        vi.stubGlobal('window', { electron: { appleMusicRequest: vi.fn(async () => ({ ok: false, error: 'companion-unsupported' })) } });
+        await expect(requestAppleMusic('accountStatus')).rejects.toMatchObject({ code: 'unsupported', cause: 'companion-unsupported' });
     });
 });
 

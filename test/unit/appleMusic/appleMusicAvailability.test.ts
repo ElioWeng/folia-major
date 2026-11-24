@@ -17,7 +17,10 @@ describe('Apple Music known playback availability', () => {
         expect(blocked.sourceRef).toMatchObject({ providerData: { playbackAvailable: false } });
         expect(isAppleMusicSongPlayable(blocked)).toBe(false);
         expect(isAppleMusicSongPlayable(song('1', true))).toBe(true);
-        expect(isAppleMusicSongPlayable(normalizeAppleMusicSong({ id: 'i.upload', type: 'library-songs', attributes: { playbackAvailable: true } }))).toBe(false);
+        // An upload with no catalog mapping plays by its own library id.
+        expect(isAppleMusicSongPlayable(normalizeAppleMusicSong({ id: 'i.upload', type: 'library-songs', attributes: { playbackAvailable: true } }))).toBe(true);
+        // A row with no usable id at all still does not play.
+        expect(isAppleMusicSongPlayable(normalizeAppleMusicSong({ id: 'x.upload', type: 'library-songs', attributes: { playbackAvailable: true } }))).toBe(false);
     });
     it('skips known blocked rows in both the queue index and prepared tail without removing them', () => {
         const a = song('1', true), blocked = song('2', false), c = song('3', true);

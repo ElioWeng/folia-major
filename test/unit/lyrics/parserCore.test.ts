@@ -41,6 +41,17 @@ const TTML_ADVANCED_FIXTURE = [
     '</tt>',
 ].join('');
 
+const TTML_LINE_TIMED_FIXTURE = [
+    '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line">',
+    '<body><div>',
+    '<p begin="00:01.000" end="00:05.000" itunes:key="L1"><span>Singing in the rain</span></p>',
+    '</div><div begin="00:05.000" end="00:09.000" itunes:songPart="Chorus">',
+    '<p begin="00:05.000" end="00:09.000" itunes:key="L2"><span>Dancing through the night</span></p>',
+    '<p begin="00:09.000" end="00:11.000" itunes:key="L3"><span>Alone</span></p>',
+    '</div></body>',
+    '</tt>',
+].join('');
+
 const TTML_AGENT_OVERLAP_FIXTURE = [
     '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">',
     '<body><div>',
@@ -172,6 +183,7 @@ describe('parserCore', () => {
         expect(line.agentId).toBe('v2');
         expect(line.songPart).toBe('Chorus');
         expect(line.isChorus).toBe(true);
+        expect(line.chorusOrigin).toBe('source');
         expect(line.blockIndex).toBe(1);
         expect(line.fullText).toBe('hurricane 風');
         expect(line.translation).toBe('飓风之风');
@@ -194,6 +206,45 @@ describe('parserCore', () => {
         expect(line.backgroundVocal?.words.map(word => word.text)).toEqual(['echoes']);
         expect(line.backgroundVocals).toEqual([line.backgroundVocal]);
         expect(lyrics.lines).toHaveLength(1);
+    });
+
+    it('estimates per-word timing for single-syllable line-timed TTML instead of one timed block', () => {
+        const lyrics = parseTTML(TTML_LINE_TIMED_FIXTURE, '', { includeInterludes: false });
+
+        expect(lyrics.ttml?.timingMode).toBe('Line');
+        expect(lyrics.isWordByWord).toBe(false);
+        expect(lyrics.lines.map(line => line.fullText)).toEqual([
+            'Singing in the rain',
+            'Dancing through the night',
+            'Alone',
+        ]);
+
+        // A line-timed line is one syllable holding the whole line: its words are estimated
+        // across the line, like line-synced LRC, instead of one unbreakable timed box.
+        const first = lyrics.lines[0];
+        expect(first.words.map(word => word.text)).toEqual(['Singing', 'in', 'the', 'rain']);
+        expect(first.words[0].startTime).toBe(1);
+        expect(first.words[first.words.length - 1].endTime).toBeGreaterThan(4);
+        expect(first.words[first.words.length - 1].endTime).toBeLessThanOrEqual(5);
+        expectNonDecreasingWordTimes(first.words);
+        expect(first.isChorus).toBeUndefined();
+        expect(first.chorusOrigin).toBeUndefined();
+
+        // A chorus part from the source keeps its origin, so the host never mistakes it for a guess.
+        const chorus = lyrics.lines[1];
+        expect(chorus.songPart).toBe('Chorus');
+        expect(chorus.isChorus).toBe(true);
+        expect(chorus.chorusOrigin).toBe('source');
+        expect(chorus.words.map(word => word.text)).toEqual(['Dancing', 'through', 'the', 'night']);
+        expect(chorus.words[0].startTime).toBe(5);
+        expect(chorus.words[chorus.words.length - 1].endTime).toBeGreaterThan(8);
+        expect(chorus.words[chorus.words.length - 1].endTime).toBeLessThanOrEqual(9);
+
+        // One word only: there is nothing to split, so the line stays a single word.
+        expect(lyrics.lines[2].words.map(word => word.text)).toEqual(['Alone']);
+        expect(lyrics.lines[2].words[0].startTime).toBe(9);
+        expect(lyrics.lines[2].words[0].endTime).toBe(11);
+        expect(lyrics.lines[2].chorusOrigin).toBe('source');
     });
 
     it('folds overlapping TTML lines from a different agent into harmony vocals', () => {

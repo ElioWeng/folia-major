@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { appleMusicCatalogSongId, getAppleMusicPlaylistTracks, getAppleMusicPlaylists, searchAppleMusic } from '../../../src/services/onlineMusic/appleMusic/appleMusicData';
+import { appleMusicCatalogSongId, appleMusicPlaybackSongId, getAppleMusicPlaylistTracks, getAppleMusicPlaylists, isAppleMusicLibraryPlaybackId, isAppleMusicSongPlayable, searchAppleMusic } from '../../../src/services/onlineMusic/appleMusic/appleMusicData';
 import { normalizeAppleMusicSong } from '../../../src/services/onlineMusic/appleMusic/appleMusicNormalize';
 
 // A missing catalog identity and a broken cursor must not become false success or an empty library.
@@ -11,6 +11,22 @@ describe('Apple Music data adapter', () => {
         expect(appleMusicCatalogSongId(song)).toBe('123');
         const unknown = normalizeAppleMusicSong({ id: 'i.example', type: 'library-songs' });
         expect(() => appleMusicCatalogSongId(unknown)).toThrow();
+    });
+
+    it('queues an upload by its library id when Apple maps it to no catalog song', () => {
+        const catalog = normalizeAppleMusicSong({ id: '123', type: 'songs', attributes: { name: 'Catalog' } });
+        expect(appleMusicPlaybackSongId(catalog)).toBe('123');
+        const mapped = normalizeAppleMusicSong({ id: 'i.example', type: 'library-songs', attributes: { playParams: { catalogId: '123' } } });
+        expect(appleMusicPlaybackSongId(mapped)).toBe('123');
+        const upload = normalizeAppleMusicSong({ id: 'i.abc123', type: 'library-songs', attributes: { name: 'Upload', playParams: { id: 'i.abc123', kind: 'song' } } });
+        expect(appleMusicPlaybackSongId(upload)).toBe('i.abc123');
+        expect(isAppleMusicLibraryPlaybackId('i.abc123')).toBe(true);
+        expect(isAppleMusicLibraryPlaybackId('123')).toBe(false);
+        expect(isAppleMusicSongPlayable(upload)).toBe(true);
+        expect(isAppleMusicSongPlayable(catalog)).toBe(true);
+        const unplayable = normalizeAppleMusicSong({ id: 'x.example', type: 'library-songs' });
+        expect(() => appleMusicPlaybackSongId(unplayable)).toThrow();
+        expect(isAppleMusicSongPlayable(unplayable)).toBe(false);
     });
 
     it('preserves a server-provided next offset and maps playlist identity', async () => {

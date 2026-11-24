@@ -6,12 +6,13 @@ import { OnlineProviderError } from '../../../types/onlineMusic';
 import { parseLyricsByFormat } from '../../../utils/lyrics/parserCore';
 import { hasRenderableLyrics } from '../../../utils/lyrics/validity';
 import {
-    APPLE_MUSIC_LIBRARY_PLAYLIST_ID, getAppleMusicCatalogPage, getAppleMusicLibraryAlbums, getAppleMusicLibrarySongs, getAppleMusicLibraryAlbumTracks, getAppleMusicPersonalFm, canAddToAppleMusicPlaylist, updateAppleMusicPlaylistTracks, appleMusicSongLikeId, getAppleMusicLikedSongIds, setAppleMusicSongLiked, appleMusicCatalogSongId, isAppleMusicSongPlayable, getAppleMusicPlaylists, getAppleMusicPlaylistTracks, getAppleMusicTtml, searchAppleMusic,
+    APPLE_MUSIC_LIBRARY_PLAYLIST_ID, getAppleMusicCatalogPage, getAppleMusicLibraryAlbums, getAppleMusicLibrarySongs, getAppleMusicLibraryAlbumTracks, getAppleMusicPersonalFm, canAddToAppleMusicPlaylist, updateAppleMusicPlaylistTracks, appleMusicSongLikeId, getAppleMusicLikedSongIds, setAppleMusicSongLiked, appleMusicCatalogSongId, appleMusicPlaybackSongId, isAppleMusicLibraryPlaybackId, isAppleMusicSongPlayable, getAppleMusicPlaylists, getAppleMusicPlaylistTracks, getAppleMusicTtml, searchAppleMusic,
 } from './appleMusicData';
 import { appleMusicLiveStationId, getAppleMusicLiveStations, getAppleMusicLiveStationTracks } from './appleMusicRadio';
 import { getAppleMusicLyricSearchAlias } from './appleMusicOriginal';
 import { normalizeAppleMusicPlaylist, normalizeAppleMusicSong, normalizeAppleMusicUser } from './appleMusicNormalize';
-import { getAppleMusicTransportAvailability, requestAppleMusic } from './appleMusicTransport';
+import { getAppleMusicTransportAvailability, requestAppleMusic, APPLE_MUSIC_COMPANION_START_ERRORS } from './appleMusicTransport';
+import i18n from '../../../i18n/config';
 
 // MusicKit's PlaybackStates: ended is 5 and completed is 10 (waiting is 8, stalled is 9). A
 // stalled stream must not be taken for the end of the track.
@@ -225,19 +226,22 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
             canPlay: song => Boolean(appleMusicLiveStationId(song)) || isAppleMusicSongPlayable(song),
             isPrepared(song) {
                 try {
-                    const id = appleMusicCatalogSongId(song);
+                    const id = appleMusicPlaybackSongId(song);
                     return handoffId === id || Boolean(playback?.hasPlayed && playback.nativeNextId === id);
                 } catch { return false; }
             },
             async prepareNext(song, upcoming) {
                 if (appleMusicLiveStationId(song)) return;
                 const attempt = playback;
-                if (!attempt || attempt.catalogId !== appleMusicCatalogSongId(song)) return;
+                if (!attempt || attempt.catalogId !== appleMusicPlaybackSongId(song)) return;
                 const ids: string[] = [];
                 for (const next of upcoming.slice(0, 2)) {
                     if (!isAppleMusicSongPlayable(next)) continue;
                     try {
-                        const id = appleMusicCatalogSongId(next);
+                        const id = appleMusicPlaybackSongId(next);
+                        // An upload is not put in the prepared tail: whether MusicKit's playLater takes a
+                        // library id beside catalog ids is unverified, so it starts through playSong instead.
+                        if (isAppleMusicLibraryPlaybackId(id)) break;
                         if (id === attempt.catalogId || ids.includes(id)) break;
                         ids.push(id);
                     } catch { break; }
@@ -270,7 +274,7 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
                 if (!isAppleMusicSongPlayable(song)) {
                     throw new OnlineProviderError('not-playable', 'Apple Music cannot stream this song in the current route', 'appleMusic', 'playback-unavailable');
                 }
-                const catalogId = appleMusicCatalogSongId(song);
+                const catalogId = appleMusicPlaybackSongId(song);
                 const seconds = Math.max(0, Math.min(startSec, 604800));
                 const adoptCurrent = handoffId === catalogId && seconds === 0;
                 handoffId = null;
@@ -299,7 +303,7 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
                     return;
                 }
                 liveStationId = null;
-                playback = { catalogId: appleMusicCatalogSongId(song), hasPlayed: true, durationMs: 0, positionMs: 0, nextIds: [], nativeNextId: '', queueRevision: 0 };
+                playback = { catalogId: appleMusicPlaybackSongId(song), hasPlayed: true, durationMs: 0, positionMs: 0, nextIds: [], nativeNextId: '', queueRevision: 0 };
             },
             async pause() {
                 await requestAppleMusic('pause');
@@ -320,11 +324,17 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
                 }
                 await requestAppleMusic('setVolume', { volume: Math.round(Math.min(1, Math.max(0, volume)) * 1000) / 1000 });
             },
+            // Folia's single loop as MusicKit's own repeat of one track; its list repeat stays off.
+            async setRepeatOne(enabled: boolean) {
+                // A live station has no track to go round: its repeat stays off (playStation sets it so).
+                if (liveStationId && enabled) return;
+                await requestAppleMusic('setRepeatOne', { enabled });
+            },
             async getStatus(song: SongResult) {
                 const attempt = playback;
                 const data = await requestAppleMusic<unknown>('playbackStatus');
                 let status = externalStatus(data);
-                if (attempt && playback === attempt && attempt.catalogId === (appleMusicLiveStationId(song) || appleMusicCatalogSongId(song))) {
+                if (attempt && playback === attempt && attempt.catalogId === (appleMusicLiveStationId(song) || appleMusicPlaybackSongId(song))) {
                     if (status.mediaId === attempt.catalogId) {
                         attempt.hasPlayed ||= status.isPlaying;
                         if (status.durationMs > 0) attempt.durationMs = status.durationMs;
@@ -357,10 +367,10 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
                 }
                 return status;
             },
-            // The companion reports the catalog id it was given, so a library song matches too.
+            // The companion reports the catalog id it was given (an upload: its library id), so a library song matches too.
             isStatusForSong(song, status) {
                 try {
-                    return status.mediaId === (appleMusicLiveStationId(song) || appleMusicCatalogSongId(song));
+                    return status.mediaId === (appleMusicLiveStationId(song) || appleMusicPlaybackSongId(song));
                 } catch {
                     return false;
                 }
@@ -426,10 +436,22 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
                 await requestAppleMusic('logout');
             },
             // The companion is the local service this sign-in needs; a missing one is retryable.
+            // A classified start failure (Phase 1.4) names its own readable sentence as well:
+            // the login window shows the case title plus this message and the code.
             describeLoginFailure(step, error) {
                 if (step !== 'start' || !(error instanceof OnlineProviderError)) return null;
                 if (error.cause === 'runtime-unavailable' || error.cause === 'not-ready') {
                     return { case: 'local-service-unavailable', code: String(error.cause) };
+                }
+                if (typeof error.cause === 'string' && APPLE_MUSIC_COMPANION_START_ERRORS.has(error.cause)) {
+                    const messageKeys: Record<string, string> = {
+                        'companion-not-found': 'appleMusic.companionNotFound',
+                        'companion-unsupported': 'appleMusic.companionUnsupported',
+                        'companion-start-timeout': 'appleMusic.companionStartTimeout',
+                        'protocol-mismatch': 'appleMusic.companionProtocolMismatch',
+                        'companion-start-failed': 'appleMusic.companionStartFailed',
+                    };
+                    return { case: 'local-service-unavailable', code: error.cause, message: i18n.t(messageKeys[error.cause]) };
                 }
                 return null;
             },

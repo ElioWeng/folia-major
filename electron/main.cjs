@@ -410,6 +410,15 @@ const appleMusicClient = createCompanionClient({
     override: process.env.ELECTRON_DEV === 'true' ? process.env.FOLIA_APPLE_MUSIC_NATIVE : '',
   }),
   profilePath: path.join(app.getPath('userData'), 'apple-music-companion'),
+  // Phase 1.3: a crash is the supervisor's to restart (1 s / 2 s / 4 s … up to 30 s, five
+  // failures then it stops). The renderer learns through its own 500 ms status poll, which
+  // fails and routes back; no new IPC channel is opened for the crash itself.
+  onCompanionCrash: ({ maybePlaying, consecutiveFailures, error }) => {
+    console.warn('[AppleMusic] Companion crashed', { maybePlaying, consecutiveFailures, error });
+  },
+  onSupervisorStopped: ({ consecutiveFailures, error }) => {
+    console.error('[AppleMusic] Companion restarts stopped after repeated failures', { consecutiveFailures, error });
+  },
 });
 let spotifyNetwork = null;
 const getSpotifyNetwork = () => {
@@ -6570,7 +6579,10 @@ app.on('window-all-closed', () => {
 });
 
 // The bridges whose work under way holds a quit, each through its shutdown() (see before-quit).
-const quitHoldingBridges = [ytmApiBridge, spotifyApiBridge];
+// The companion joins them: its shutdown() pauses the player before closing the
+// companion (Phase 1.5), and answers null when nothing runs, so a quit without playback is
+// not held.
+const quitHoldingBridges = [ytmApiBridge, spotifyApiBridge, appleMusicClient];
 // Set while a quit is held for such work (see before-quit).
 let isQuitHeldForAccounts = false;
 

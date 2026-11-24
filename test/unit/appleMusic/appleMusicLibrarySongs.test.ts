@@ -81,7 +81,7 @@ describe('Apple Music virtual library playlist', () => {
         expect(call).toHaveBeenCalledWith('v1/me/library/playlists/p.normal/tracks', { limit: 10, offset: 0 });
     });
 
-    it('keeps library identity separate from catalog mapping and retains unplayable uploads', async () => {
+    it('keeps library identity separate from catalog mapping and plays uploads by their library id', async () => {
         installBridge(() => ({ data: [rawSong('i.mapped', '123'), rawSong('i.upload')] }));
         const adapter = provider();
         const page = await adapter.catalog!.getPlaylistTracks!(LIBRARY_ID, 20, 0);
@@ -90,7 +90,8 @@ describe('Apple Music virtual library playlist', () => {
         expect(page.items[1].sourceRef).toMatchObject({ kind: 'online', providerId: 'appleMusic', mediaId: 'i.upload', providerData: { resourceType: 'library-songs' } });
         expect(page.items[1].sourceRef?.kind === 'online' && page.items[1].sourceRef.providerData?.catalogId).toBeUndefined();
         expect(adapter.externalPlayback!.canPlay!(page.items[0])).toBe(true);
-        expect(adapter.externalPlayback!.canPlay!(page.items[1])).toBe(false);
+        // No catalog mapping, but the upload still plays by its own library id.
+        expect(adapter.externalPlayback!.canPlay!(page.items[1])).toBe(true);
         expect(page.nextOffset).toBe(2);
     });
 

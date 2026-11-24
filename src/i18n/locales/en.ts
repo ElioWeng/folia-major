@@ -2,7 +2,12 @@
 
 export default {
   "appleMusic": {
-    "libraryPlaylistName": "All songs"
+    "libraryPlaylistName": "All songs",
+    "companionNotFound": "The Apple Music companion could not be found. Reinstall Folia.",
+    "companionUnsupported": "This system cannot run the Apple Music companion: macOS 14 or later is required, or Windows 11 with WebView2.",
+    "companionStartTimeout": "The Apple Music companion timed out while starting. Try again.",
+    "companionProtocolMismatch": "The Apple Music companion version does not match. Update Folia.",
+    "companionStartFailed": "The Apple Music companion failed to start repeatedly. Restart Folia and try again."
   },
   "scratchpad": {
     "title": "Scratchpad",

@@ -91,6 +91,9 @@ function createVisibilityPin(command, { limitMs = PIN_LIMIT_MS } = {}) {
     };
 }
 
+// The companion protocol version the parent speaks; a host answering another one is refused.
+const COMPANION_PROTOCOL_VERSION = 1;
+
 // Adapt a native stdin/stdout child to the private child-channel contract used by companionClient.
 function createNativeSpawn({ spawnProcess, timeoutMs = 25000, pinLimitMs = PIN_LIMIT_MS }) {
     return (binary, args) => {
@@ -108,6 +111,25 @@ function createNativeSpawn({ spawnProcess, timeoutMs = 25000, pinLimitMs = PIN_L
         let sessionBusy = false;
         let exitTimer;
         const pending = new Map();
+        // Explicit handshake (Phase 1.1): the host speaks first, before the page loads. The
+        // parent holds every request until this hello arrives and its protocol matches.
+        let hello = null;
+        let helloError = null;
+        const helloWaiters = new Set();
+        // The last start failure the parent can classify (Phase 1.4): a spawn error code
+        // (ENOENT when the binary is missing) or an environment diagnostic from the host.
+        // Mirrored onto the bridge so the parent classifies the death that follows, even
+        // when hello was already accepted and the hello wait cannot carry the code.
+        let startErrorCode = null;
+        bridge.startErrorCode = null;
+        const settleHello = () => {
+            for (const waiter of helloWaiters) {
+                clearTimeout(waiter.timer);
+                if (hello) waiter.resolve(hello);
+                else waiter.reject(Object.assign(new Error(helloError || 'disconnected'), { code: helloError || 'disconnected' }));
+            }
+            helloWaiters.clear();
+        };
 
         const failPending = () => {
             for (const request of pending.values()) {
@@ -121,8 +143,36 @@ function createNativeSpawn({ spawnProcess, timeoutMs = 25000, pinLimitMs = PIN_L
             if (!bridge.connected) { failPending(); return; }
             bridge.connected = false;
             failPending();
+            if (!hello && !helloError) {
+                // The child died before saying hello: the start failed, and the reason is the
+                // spawn error when there is one, the host's environment verdict when it spoke,
+                // and a plain disconnect otherwise.
+                helloError = startErrorCode === 'ENOENT' ? 'companion-not-found'
+                    : startErrorCode === 'companion-unsupported' ? 'companion-unsupported' : 'disconnected';
+                settleHello();
+            }
             bridge.emit('disconnect');
         };
+
+        // Waits for the host's hello, or fails with a classified start error: 'protocol-mismatch'
+        // when the host speaks another protocol, 'companion-start-timeout' when it stays silent,
+        // 'companion-unsupported' when its environment verdict arrived first, 'companion-not-found'
+        // when the binary is missing, 'disconnected' when it died without saying why.
+        bridge.waitForHello = (budgetMs = 10000) => new Promise((resolve, reject) => {
+            if (hello) return resolve(hello);
+            if (helloError) return reject(Object.assign(new Error(helloError), { code: helloError }));
+            const waiter = { resolve, reject, timer: null };
+            waiter.timer = setTimeout(() => {
+                helloWaiters.delete(waiter);
+                if (!hello && !helloError) {
+                    helloError = 'companion-start-timeout';
+                    settleHello();
+                }
+                reject(Object.assign(new Error('companion-start-timeout'), { code: 'companion-start-timeout' }));
+            }, budgetMs);
+            waiter.timer.unref?.();
+            helloWaiters.add(waiter);
+        });
 
         // Only fixed host controls and parent-built expressions are sent; the renderer cannot supply scripts.
         const command = (operation, fields = {}, budgetMs = timeoutMs) => new Promise(resolve => {
@@ -152,9 +202,40 @@ function createNativeSpawn({ spawnProcess, timeoutMs = 25000, pinLimitMs = PIN_L
             for (const line of lines) {
                 let message;
                 try { message = JSON.parse(line); } catch { continue; }
+                // The host's first word: { event: 'hello', protocol: 1, platform, version }.
+                // Only the protocol version is checked; the host version is recorded for logs.
+                if (message?.event === 'hello' || message?.type === 'hello') {
+                    if (hello || helloError) continue;
+                    if (message.protocol === COMPANION_PROTOCOL_VERSION
+                        && typeof message.platform === 'string' && message.platform.length > 0
+                        && typeof message.version === 'string' && message.version.length > 0) {
+                        hello = { protocol: message.protocol, platform: message.platform, version: message.version };
+                        console.info('[AppleMusic] Native companion hello', { platform: hello.platform, version: hello.version });
+                    } else {
+                        helloError = 'protocol-mismatch';
+                        console.warn('[AppleMusic] Native companion speaks another protocol', { protocol: message.protocol });
+                    }
+                    settleHello();
+                    continue;
+                }
                 // Forward only fixed host lifecycle codes, never arbitrary page or runtime output.
                 if (message?.event === 'diagnostic' && ['environment-ready', 'environment-failed', 'show', 'hide', 'navigation-failed', 'process-failed', 'visibility-pin-unavailable'].includes(message.code)) {
                     console.info('[AppleMusic] Native companion:', message.code);
+                    if (message.code === 'environment-failed') {
+                        // The host could not build its environment (old system, WebView2 missing):
+                        // the start failed for the system, not for the request. Windows says hello
+                        // before it builds the environment, so this can arrive after hello was
+                        // accepted; record it either way, and the death that follows classifies as
+                        // unsupported instead of a crash. The host only sends this from Start()'s
+                        // catch, never after a successful start, so it cannot reclassify a running
+                        // companion's later crash.
+                        startErrorCode = 'companion-unsupported';
+                        bridge.startErrorCode = 'companion-unsupported';
+                        if (!hello && !helloError) {
+                            helloError = 'companion-unsupported';
+                            settleHello();
+                        }
+                    }
                     continue;
                 }
                 if (message?.event === 'document' && Number.isSafeInteger(message.generation)) {
@@ -174,7 +255,15 @@ function createNativeSpawn({ spawnProcess, timeoutMs = 25000, pinLimitMs = PIN_L
         native.stderr?.resume();
         native.stdin.on('error', () => bridge.disconnect());
         native.stdout.on('error', () => bridge.disconnect());
-        native.once('error', finish);
+        // A spawn error (ENOENT when the binary is missing) is a start failure, not a crash:
+        // record its code before the shared finish path so the parent can classify it.
+        native.once('error', error => {
+            if (error && typeof error.code === 'string') {
+                startErrorCode = error.code;
+                bridge.startErrorCode = error.code;
+            }
+            finish();
+        });
         native.once('exit', finish);
 
         const navigate = async (url, budgetMs = timeoutMs) => (await command('navigate', { url }, budgetMs)).ok === true;
@@ -202,6 +291,11 @@ function createNativeSpawn({ spawnProcess, timeoutMs = 25000, pinLimitMs = PIN_L
             void (async () => {
                 let result;
                 if (sessionBusy) result = { ok: false, error: 'busy' };
+                else if (request.operation === 'ping') {
+                    // A health check answers here, at the host: the pipe and the process are
+                    // alive. It never reaches the page or MusicKit, so it cannot disturb playback.
+                    result = { ok: true, data: {} };
+                }
                 else if (request.operation === 'showWindow') result = await command('show');
                 else if (request.operation === 'hideWindow') result = await command('hide');
                 else if (request.operation === 'logout') {

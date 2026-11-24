@@ -46,6 +46,28 @@ describe('Apple Music provider login', () => {
             ? { ok: false, error: 'identity-unavailable' } : { ok: true, data: {} });
         await expect(provider.auth!.checkLogin!(key)).rejects.toMatchObject({ code: 'unavailable', cause: 'identity-unavailable' });
     });
+
+    // Phase 1.5: signing out tells the companion to clear its own session; the kept account
+    // snapshot on this side is cleared by the shared account drop (accountRead.test.ts).
+    it('tells the companion to log out', async () => {
+        const request = vi.fn(async () => ({ ok: true, data: {} }));
+        vi.stubGlobal('window', { electron: { appleMusicRequest: request } });
+        const provider = createAppleMusicProvider(() => ({ configured: true }));
+        await provider.auth!.logout!();
+        expect(request).toHaveBeenCalledWith('logout', {});
+    });
+
+    // Phase 1.4: each classified start failure names the local-service case, keeps its code,
+    // and carries its own readable sentence for the login window.
+    it.each(['companion-not-found', 'companion-unsupported', 'companion-start-timeout', 'protocol-mismatch', 'companion-start-failed'])('names the start failure %s with its own sentence', async (cause) => {
+        const { OnlineProviderError } = await import('../../../src/types/onlineMusic');
+        vi.stubGlobal('window', { electron: { appleMusicRequest: vi.fn() } });
+        const provider = createAppleMusicProvider(() => ({ configured: true }));
+        const detail = provider.auth!.describeLoginFailure!('start', new OnlineProviderError('unavailable', 'companion failed', 'appleMusic', cause));
+        expect(detail).toMatchObject({ case: 'local-service-unavailable', code: cause });
+        expect(typeof detail?.message).toBe('string');
+        expect(detail?.message?.length).toBeGreaterThan(0);
+    });
 });
 
 // Apple supplies TTML for a song it has timed lyrics for; the parsed lyric keeps the timing it had.
@@ -98,6 +120,50 @@ describe('Apple Music lyrics and external playback', () => {
         expect(status).toMatchObject({ mediaId: '123', isPlaying: true, positionMs: 45000, durationMs: 180000, ended: false });
         expect(external.isStatusForSong(song, status)).toBe(true);
         expect(external.isStatusForSong({ ...song, sourceRef: { kind: 'online', providerId: 'appleMusic', mediaId: 'i.other' } }, status)).toBe(false);
+    });
+
+    it('sends single repeat to the companion, but never to a live station', async () => {
+        const request = vi.fn(async () => ({ ok: true, data: {} }));
+        vi.stubGlobal('window', { electron: { appleMusicRequest: request } });
+        const provider = createAppleMusicProvider(() => ({ configured: true }));
+        const external = provider.externalPlayback!;
+        await external.setRepeatOne!(true);
+        expect(request).toHaveBeenCalledWith('setRepeatOne', { enabled: true });
+        await external.setRepeatOne!(false);
+        expect(request).toHaveBeenCalledWith('setRepeatOne', { enabled: false });
+
+        const station = { ...song, sourceRef: { kind: 'online' as const, providerId: 'appleMusic', mediaId: 'ra.123', providerData: { resourceType: 'stations', isLive: true } } };
+        await external.play(station, 0);
+        expect(request).toHaveBeenCalledWith('playStation', { stationId: 'ra.123' });
+        request.mockClear();
+        await external.setRepeatOne!(true);
+        expect(request).not.toHaveBeenCalledWith('setRepeatOne', expect.anything());
+        await external.setRepeatOne!(false);
+        expect(request).toHaveBeenCalledWith('setRepeatOne', { enabled: false });
+    });
+
+    it('plays an upload by its library id and keeps it out of the prepared tail', async () => {
+        const upload = normalizeAppleMusicSong({ id: 'i.abc123', type: 'library-songs', attributes: { name: 'Upload', playParams: { id: 'i.abc123', kind: 'song' } } });
+        const request = vi.fn(async (operation: string) => operation === 'playbackStatus'
+            ? { ok: true, data: { itemId: 'i.abc123', catalogId: 'i.abc123', isPlaying: true, state: 2, positionMs: 1000, durationMs: 180000 } }
+            : { ok: true, data: {} });
+        vi.stubGlobal('window', { electron: { appleMusicRequest: request } });
+        const provider = createAppleMusicProvider(() => ({ configured: true }));
+        const external = provider.externalPlayback!;
+        expect(provider.externalPlayback!.canPlay!(upload)).toBe(true);
+        await external.play(upload, 0);
+        expect(request).toHaveBeenCalledWith('playSong', expect.objectContaining({ catalogId: 'i.abc123' }));
+        const status = await external.getStatus(upload);
+        expect(status).toMatchObject({ mediaId: 'i.abc123', isPlaying: true });
+        expect(external.isStatusForSong(upload, status)).toBe(true);
+        expect(external.isPrepared!(upload)).toBe(false);
+        // A catalog successor can still be prepared after an upload; an upload is never the tail.
+        await external.prepareNext!(upload, [song]);
+        expect(request).toHaveBeenCalledWith('prepareNext', { catalogId: 'i.abc123', nextIds: ['123'] });
+        await external.play(song, 0);
+        request.mockClear();
+        await external.prepareNext!(song, [upload]);
+        expect(request).toHaveBeenCalledWith('prepareNext', { catalogId: '123', nextIds: [] });
     });
 
     it('marks the end the player reports and rejects a malformed status', async () => {

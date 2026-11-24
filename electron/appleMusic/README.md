@@ -45,6 +45,14 @@ Linux 入口显示「Linux 暂未支援」，不保留备用浏览器运行时�
 原生 named store 与旧浏览器资料分开，不复制或删除用户旧凭据。
 收藏/歌单写入参数兼容已修正，真实写入仍由用户手动验收；单测替身通过不代表上游接口始终可用。
 
+## Phase 1 加固（2026-11-24，未经桌面实测）
+
+- **显式握手**：伴侣启动后先发 `{event:'hello', protocol:1, platform, version}`（macOS `nativeCompanion.swift`、Windows `nativeCompanion.cs`，都在加载页面之前发）；主进程（`nativeSpawn.cjs` 的 `waitForHello` + `companionClient.cjs`）核对 `protocol === 1` 后才放行请求，版本不匹配报 `protocol-mismatch`，10 秒不说话报 `companion-start-timeout`。Swift/C# 的改动在本机无法编译，须 macOS/Windows 实机构建验证。
+- **健康检查**：`ping` 操作进白名单（`companionRequests.cjs`），主进程侧在伴侣主机层直接回答，不经过页面与 MusicKit；主进程空闲时每 15 秒 ping 一次（5 秒内有过请求就不 ping），连续 3 次无应答按崩溃处理（失败后 5 秒加速重试一次）。
+- **监督器**：崩溃后按 1s/2s/4s…（上限 30s）退避重拉，连续 5 次失败停拉并报 `companion-start-failed`（停拉后须重启应用恢复；失败计数只在真实请求答复后清零，空 hello 不清零）。播放中崩溃时，渲染侧 500ms 状态轮询失败即打回 `web` 路由并发出 `failure` 事件（`externalPlayback.ts`）；主进程不再为崩溃单独开 IPC 通道。
+- **启动失败分类**：`companion-not-found`（找不到伴侣程序）、`companion-unsupported`（系统版本不满足：macOS 需 14+ / Windows 需 11 + WebView2）、`companion-start-timeout`（启动超时）、`protocol-mismatch`、`companion-start-failed`；原生堆栈不暴露，登录窗口按 `describeLoginFailure` 给可读文案（`appleMusic.companion*`，三份语言文件）。
+- **退出清理**：`before-quit` 经 `shutdown()` 先停播（最多等 2.5 秒）再关伴侣；`will-quit` 的 `close()` 仍作兜底。退出登录时伴侣清自己的会话，主进程不缓存账号摘要；渲染侧已存的账号快照由共用的退出路径（`accountRead.ts` 的 `drop()`）清除。
+
 ## 搜寻与电台
 
 搜寻使用当前选取的平台；播放 Apple Music 歌曲不会改变目前的搜寻来源。

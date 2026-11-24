@@ -26,6 +26,11 @@ namespace Folia.AppleMusic
         {
             try
             {
+                // Phase 1.1: speak first, before the WebView2 environment is built, so the
+                // parent can hold every request until this hello arrives and its protocol
+                // matches. (Not compiled on this machine: needs a Windows build; see the
+                // desktop verification list.)
+                Protocol.Send(new { @event = "hello", protocol = 1, platform = "windows", version = "1" });
                 Directory.CreateDirectory(profile);
                 profileLock = new FileStream(Path.Combine(profile, "native.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 main = new WebViewHost(this, true);
