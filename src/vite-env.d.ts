@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { ModClearCacheResult, ModExportProgress, ModFfmpegStatus, ModLogEntry, ModMainCallStats, ModRpcMessage, ModRuntimeInfo, ModRuntimeSnapshot, ModSecretChange, ModStorageUsageResult } from './mods/types';
+import type { ModClearCacheResult, ModExportProgress, ModFfmpegStatus, ModLogEntry, ModMainCallStats, ModMarketCatalogResult, ModMarketProgress, ModRpcMessage, ModRuntimeInfo, ModRuntimeSnapshot, ModSecretChange, ModStorageUsageResult } from './mods/types';
 
 declare global {
   const __COMMIT_HASH__: string;
@@ -1137,6 +1137,14 @@ declare global {
         getModCallStats: () => Promise<{ stats: Record<string, ModMainCallStats> }>;
         reportModsStartSettled: () => Promise<{ ok: boolean }>;
         reportModsStartAlive: () => Promise<{ ok: boolean }>;
+        // Uninstall, loading past an expired `folia` range, the mod market.
+        uninstallMod?: (modId: string) => Promise<{ ok: boolean; error?: string; mods?: ModRuntimeInfo[] }>;
+        allowExpiredModRange?: (modIds: string[]) => Promise<{ ok: boolean; error?: string; mods?: ModRuntimeInfo[] }>;
+        revokeExpiredModRange?: (modId: string) => Promise<{ ok: boolean; error?: string; mods?: ModRuntimeInfo[] }>;
+        getMarketCatalog?: (options?: { force?: boolean }) => Promise<ModMarketCatalogResult>;
+        getMarketReadme?: (url: string) => Promise<{ ok: boolean; text?: string; error?: string }>;
+        installFromMarket?: (modId: string) => Promise<{ ok: boolean; id?: string; error?: string; mods?: ModRuntimeInfo[] }>;
+        onMarketProgress?: (callback: (progress: ModMarketProgress) => void) => () => void;
         onModsStateChanged: (callback: (mods: ModRuntimeInfo[]) => void) => () => void;
         onExportProgress: (callback: (progress: ModExportProgress) => void) => () => void;
         onModLog: (callback: (entry: ModLogEntry) => void) => () => void;

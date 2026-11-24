@@ -2779,6 +2779,10 @@ export interface FoliumManifest {
     readonly folia: string | null;
     /** The introduction image's path in the mod folder, or null. */
     readonly preview: string | null;
+    /** The https link of the mod's source repository, or null. */
+    readonly repository?: string | null;
+    /** The https link where users report the mod's problems, or null. */
+    readonly bugs?: string | null;
 }
 
 /**

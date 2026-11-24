@@ -1,6 +1,6 @@
 import React from 'react';
 import { List, useListRef, type RowComponentProps } from 'react-window';
-import { ListEnd, ListMusic, ListPlus, NotebookPen, PanelsTopLeft, Shuffle, Trash2 } from 'lucide-react';
+import { History, ListEnd, ListMusic, ListPlus, NotebookPen, PanelsTopLeft, Shuffle, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SongResult } from '../../types';
 import TextInputDialog from '../shared/TextInputDialog';
@@ -43,6 +43,8 @@ interface QueueTabProps {
     onOpenLattice?: () => void;
     /** 在速记簿里展开队列（打开速记簿的播放队列页、展开成画布）。 */
     onOpenScratchpadQueue?: () => void;
+    /** 打开全局「最近播放」页（队列头那颗表钮；没有就藏起来）。 */
+    onOpenPlaybackHistory?: () => void;
     onSaveCurrentQueueAsPlaylist?: (name: string) => Promise<void>;
     isDaylight?: boolean;
 }
@@ -141,6 +143,7 @@ const QueueTab: React.FC<QueueTabProps> = ({
     canSaveLocalPlaylist = false,
     onOpenLattice,
     onOpenScratchpadQueue,
+    onOpenPlaybackHistory,
     onSaveCurrentQueueAsPlaylist,
     isDaylight = false,
 }) => {
@@ -258,6 +261,11 @@ const QueueTab: React.FC<QueueTabProps> = ({
                     {onOpenScratchpadQueue && (
                         <PanelIconButton size="s" label={t('scratchpad.openQueueCanvas')} onClick={onOpenScratchpadQueue}>
                             <NotebookPen size={15} />
+                        </PanelIconButton>
+                    )}
+                    {onOpenPlaybackHistory && (
+                        <PanelIconButton size="s" label={t('playbackHistory.title')} onClick={onOpenPlaybackHistory}>
+                            <History size={15} />
                         </PanelIconButton>
                     )}
                     {onOpenLattice && (

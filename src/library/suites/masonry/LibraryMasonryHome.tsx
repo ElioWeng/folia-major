@@ -21,8 +21,8 @@ import { useLibraryMasonryHomeKeys } from './useLibraryMasonryHomeKeys';
 // 瀑布流卡片墙（LibraryMasonryDirectory）。来源、页签、在线列表、首页资源与动作都来自 Library Core（与网格的
 // Grid3D、列表的 LibraryListHome 用同一套绑定、同一份首页资源，所以切 suite 不重新请求）；页签条交给首页
 // surface 句柄（useLibraryHomeTabsRegistration）。在线页签未登录时是平台列表（LibraryMasonryAccountList），
-// 已登录时 F2 打开它（切换平台、登出）；扫码登录框与切换确认由 account surface（回退到网格）画。
-// v1 只实现首页：集合页与歌手页回落到网格（见 entry.ts）。更新徽标、搜索框、舞台入口属于网格的首页外观，这里不做。
+// 已登录时 F2 打开它（切换平台、登出）；扫码登录框与切换确认由 account surface（LibraryMasonryAccount）画。
+// P8 起集合页与歌手页也不回落网格（见 entry.ts）。更新徽标、搜索框、舞台入口属于网格的首页外观，这里不做。
 // 这里不引用网格、TUI、列表的任何实现。
 
 type SectionTab = { key: string; label: string; active: boolean; disabledReason?: string };
@@ -149,6 +149,7 @@ const LibraryMasonryHome: React.FC<LibraryHomeSurfaceProps> = (props) => {
         isDaylight,
         homeActions: homeResources.actions,
         onOpenGridView,
+        directoryActions: props.directoryActions,
     };
     // 开发版的 suite 切换浮层在首页上贴着左下角：给它留出底部的一行，别盖住内容。
     const devSwitchGutter = import.meta.env.DEV ? 'pb-8' : '';

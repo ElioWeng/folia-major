@@ -20,6 +20,7 @@ import {
 } from '@/types';
 import { DEFAULT_HANABI_TUNING } from '@/components/visualizer/hanabi/types';
 import { DEFAULT_MACHI_TUNING } from '@/components/visualizer/machi/types';
+import { DEFAULT_METAPHOR_TUNING } from '@/components/visualizer/metaphor/types';
 import { DEFAULT_NEBBIA_TUNING } from '@/components/visualizer/nebbia/types';
 
 // test/unit/visualizer/storedSettingsPins.test.ts
@@ -156,6 +157,13 @@ const CURRENT: Record<string, unknown> = {
     },
     machi_tuning: { ...DEFAULT_MACHI_TUNING, scene: 'konbini', timeOfDay: 'night', weather: 'snow', camera: 'custom', views: { ...DEFAULT_MACHI_TUNING.views, station: { azimuth: -20, elevation: 6, zoom: 1.6, panX: 1.5, panZ: -0.5 } }, motion: true, dof: 1.4, focus: 'lyrics', quality: { renderScale: 0.75, antialias: 'ssaa', shadows: 'low', reflections: 'off', glow: false, adaptive: false } },
     nebbia_tuning: { ...DEFAULT_NEBBIA_TUNING, appear: ['write'], fade: ['fingers'], layouts: ['ribbon', 'orbit'], jitter: 1.2, mist: 0.5, refog: 6, spot: 1.2, rainHit: 2, render: { scale: 0.75, antialias: 'global' } },
+    metaphor_tuning: {
+        ...DEFAULT_METAPHOR_TUNING,
+        cutPace: 1.5, cameraMotion: 0.5, flow: 0.4, blobs: 1.6, halftone: 1.8, grain: 0.3,
+        negative: !DEFAULT_METAPHOR_TUNING.negative, flip: !DEFAULT_METAPHOR_TUNING.flip,
+        keywordColors: !DEFAULT_METAPHOR_TUNING.keywordColors, transitions: !DEFAULT_METAPHOR_TUNING.transitions,
+        render: { scale: 0.75, antialias: 'global' },
+    },
     monet_background_tuning: {
         ...DEFAULT_MONET_BACKGROUND_TUNING,
         backgroundSource: 'uploaded-global', backgroundLayout: 'half-pane-gradient', backgroundBlurPx: 24, backgroundOverlayOpacity: 0.3,
@@ -187,6 +195,7 @@ const DEFAULTS: Record<string, unknown> = {
     tilt_tuning: DEFAULT_TILT_TUNING, diorama_tuning: DEFAULT_DIORAMA_TUNING, monet_tuning: DEFAULT_MONET_TUNING,
     pendolo_tuning: DEFAULT_PENDOLO_TUNING, sonnet_tuning: DEFAULT_SONNET_TUNING, tempera_tuning: DEFAULT_TEMPERA_TUNING,
     lumiere_tuning: DEFAULT_LUMIERE_TUNING, hanabi_tuning: DEFAULT_HANABI_TUNING, machi_tuning: DEFAULT_MACHI_TUNING, nebbia_tuning: DEFAULT_NEBBIA_TUNING,
+    metaphor_tuning: DEFAULT_METAPHOR_TUNING,
     monet_background_tuning: DEFAULT_MONET_BACKGROUND_TUNING, nomand_background_tuning: DEFAULT_NOMAND_BACKGROUND_TUNING, latent_background_tuning: DEFAULT_LATENT_BACKGROUND_TUNING,
     sora_background_tuning: DEFAULT_SORA_BACKGROUND_TUNING,
 };

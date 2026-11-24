@@ -247,6 +247,7 @@ export const clearAllData = async (): Promise<void> => {
     resetLocalCoverAssetRuntime();
     await appDatabase.delete();
     await appDatabase.open();
+    // 歌曲评论（FoliaSongNotesDB）不清：用户定的长期保留（2026-11-24），确认框的文案写明了。
   } catch (error) {
     console.error('Failed to clear all data', error);
   }

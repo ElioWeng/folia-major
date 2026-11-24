@@ -1,5 +1,6 @@
 import { LocalPlaylist, LocalSong } from '../types';
 import { getFromCache, getLocalSongs, saveToCache } from './db';
+import { announceLocalPlaylistsChange, listenLocalPlaylistsBroadcast } from './localPlaylistBroadcast';
 
 const LOCAL_PLAYLISTS_CACHE_KEY = 'local_playlists';
 const FAVORITE_PLAYLIST_NAME = 'Liked Songs';
@@ -242,8 +243,86 @@ const playlistNeedsNormalization = (playlist: LegacyLocalPlaylist): boolean => {
     return typeof playlist.createdAt !== 'number' || typeof playlist.updatedAt !== 'number';
 };
 
+/**
+ * 一次写改了什么：哪些歌单的条目或摘要变了；歌单的增删、先后变了（list）。
+ * remote：是别的窗口写的（经 localPlaylistBroadcast.ts 传来，几次写可能并成了一次）。all：只知道有改动、
+ * 不知道是哪几张（话看不懂、点名太多），听的人把每张都当成变了。本窗口的写两样都没有。
+ */
+export type LocalPlaylistsChange = { playlistIds: readonly string[]; list: boolean; remote?: true; all?: true };
+
+const listeners = new Set<(change: LocalPlaylistsChange) => void>();
+
+const notifyChanged = (change: LocalPlaylistsChange) => {
+    listeners.forEach(listener => {
+        try {
+            listener(change);
+        } catch (error) {
+            console.warn('[LocalPlaylist] Playlist change listener failed', error);
+        }
+    });
+};
+
+let listeningToOtherWindows = false;
+
+/**
+ * 歌单被改了就叫一声：本窗口的写操作提交之后，或者别的窗口说它写了（change.remote）。返回取消订阅的函数。
+ * 听的人只该去读；别的窗口传来的改动不会再往外传。
+ */
+export const subscribeLocalPlaylists = (listener: (change: LocalPlaylistsChange) => void): (() => void) => {
+    listeners.add(listener);
+    if (!listeningToOtherWindows) {
+        listeningToOtherWindows = true;
+        // 只转给本窗口的订阅者（notifyChanged），不经 persistPlaylists，所以不会再发回频道上。
+        listenLocalPlaylistsBroadcast(change => notifyChanged({
+            playlistIds: change.playlistIds,
+            list: change.list,
+            remote: true,
+            ...(change.all ? { all: true as const } : {}),
+        }));
+    }
+    return () => {
+        listeners.delete(listener);
+    };
+};
+
+// 写前后各一份歌单表：id 的集合或先后变了就是列表变了；同一张歌单的内容不一样就是它被碰了。都没变就不用说一声。
+// 只改 updatedAt 不算碰：它每次写都会变，算进去会让内容无变的更新也广播一次。
+const withoutUpdatedAt = ({ updatedAt: _updatedAt, ...rest }: LocalPlaylist) => rest;
+const samePlaylistContent = (left: LocalPlaylist, right: LocalPlaylist) => (
+    JSON.stringify(withoutUpdatedAt(left)) === JSON.stringify(withoutUpdatedAt(right))
+);
+const diffPlaylists = (previous: LocalPlaylist[], next: LocalPlaylist[]): LocalPlaylistsChange | null => {
+    const previousById = new Map(previous.map(playlist => [playlist.id, playlist]));
+    const nextById = new Map(next.map(playlist => [playlist.id, playlist]));
+    const touched: string[] = [];
+    next.forEach(playlist => {
+        const before = previousById.get(playlist.id);
+        if (!before || !samePlaylistContent(before, playlist)) touched.push(playlist.id);
+    });
+    previousById.forEach((_playlist, id) => {
+        if (!nextById.has(id)) touched.push(id);
+    });
+    const list = previous.map(playlist => playlist.id).join('\n') !== next.map(playlist => playlist.id).join('\n');
+    if (touched.length === 0 && !list) return null;
+    return { playlistIds: touched, list };
+};
+
 const persistPlaylists = async (playlists: LocalPlaylist[]) => {
-    await saveToCache(LOCAL_PLAYLISTS_CACHE_KEY, playlists.map(normalizePlaylist));
+    const normalized = playlists.map(normalizePlaylist);
+    // 先读旧的那份，才能说清这次写到底改了哪几张；读不到就按「都变了」说（多读一次无害，漏说才是问题）。
+    let previous: LocalPlaylist[] = [];
+    try {
+        const cached = await getFromCache<LegacyLocalPlaylist[]>(LOCAL_PLAYLISTS_CACHE_KEY);
+        previous = Array.isArray(cached) ? cached.map(normalizePlaylist) : [];
+    } catch {
+        previous = [];
+    }
+    await saveToCache(LOCAL_PLAYLISTS_CACHE_KEY, normalized);
+    const change = diffPlaylists(previous, normalized);
+    if (!change) return;
+    notifyChanged(change);
+    // 别的窗口：只说哪几张变了，它们自己去读。
+    announceLocalPlaylistsChange(change);
 };
 
 export const getLocalPlaylists = async (): Promise<LocalPlaylist[]> => {
@@ -317,14 +396,23 @@ export const updateLocalPlaylist = async (
 ): Promise<LocalPlaylist | null> => {
     const playlists = await getLocalPlaylists();
     let updatedPlaylist: LocalPlaylist | null = null;
+    let changed = false;
 
     const nextPlaylists = playlists.map(playlist => {
         if (playlist.id !== playlistId) {
             return playlist;
         }
 
+        const candidate = normalizePlaylist(updater(playlist));
+        // 内容无变的更新不写也不广播：先比内容，再决定要不要碰 updatedAt。
+        if (samePlaylistContent(candidate, playlist)) {
+            updatedPlaylist = playlist;
+            return playlist;
+        }
+
+        changed = true;
         updatedPlaylist = normalizePlaylist({
-            ...updater(playlist),
+            ...candidate,
             updatedAt: Date.now(),
         });
         return updatedPlaylist;
@@ -334,7 +422,9 @@ export const updateLocalPlaylist = async (
         return null;
     }
 
-    await persistPlaylists(nextPlaylists);
+    if (changed) {
+        await persistPlaylists(nextPlaylists);
+    }
     return updatedPlaylist;
 };
 

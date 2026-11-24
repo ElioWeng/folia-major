@@ -13,6 +13,8 @@ import shared from '../../../electron/modSystem/foliumShared.json';
 /** The Folium version this host implements: what a mod reads as `folium.host.folium`. */
 export const FOLIUM_HOST_VERSION = Object.freeze({ ...shared.version });
 
+/** The mod market's site (the catalog, packages and README files the main process reads; market.cjs). */
+export const FOLIUM_MARKET_ORIGIN: string = shared.market.origin;
 /** The experimental surfaces a mod can opt into in mod.json. */
 export const FOLIUM_EXPERIMENTAL = Object.freeze({ ...shared.experimental });
 

@@ -56,10 +56,22 @@ const createModDiscovery = ({ app, serializeError }) => {
         return candidates.length === 1 ? candidates[0] : entryDirectory;
     };
 
+    /*
+     * Which tier a folder of mods is: 'repo' (the source tree's mods/, development builds only),
+     * 'user' (the user mods folder: zip and market installs land here), 'resources' (packaged with
+     * the app). The panel uses it for updates and uninstalls; the loader itself does not.
+     */
+    const tierOfDirectory = (dirPath) => {
+        if (path.resolve(dirPath) === path.resolve(path.join(app.getAppPath(), 'mods'))) return 'repo';
+        if (path.resolve(dirPath) === path.resolve(path.join(app.getPath('userData'), 'mods'))) return 'user';
+        return 'resources';
+    };
+
     const readManifestFiles = () => {
         const discovered = new Map();
         const seenIds = new Set();
         getModsDirectories().forEach((dirPath) => {
+            const tier = tierOfDirectory(dirPath);
             let dirEntries = [];
             try {
                 dirEntries = fs.readdirSync(dirPath, { withFileTypes: true });
@@ -75,7 +87,7 @@ const createModDiscovery = ({ app, serializeError }) => {
                 try {
                     raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
                 } catch (error) {
-                    const existing = discovered.get(entry.name) ?? { dirPath: modDirectory, manifest: null, validationErrors: null };
+                    const existing = discovered.get(entry.name) ?? { dirPath: modDirectory, manifest: null, validationErrors: null, tier };
                     if (!existing.validationErrors) {
                         existing.validationErrors = [`cannot read mod.json: ${serializeError(error)}`];
                         discovered.set(entry.name, existing);
@@ -84,7 +96,7 @@ const createModDiscovery = ({ app, serializeError }) => {
                 }
                 const validation = validateManifest(raw);
                 if (!validation.ok) {
-                    discovered.set(entry.name, { dirPath: modDirectory, manifest: null, validationErrors: validation.errors });
+                    discovered.set(entry.name, { dirPath: modDirectory, manifest: null, validationErrors: validation.errors, tier });
                     return;
                 }
                 const manifest = validation.value;
@@ -93,11 +105,12 @@ const createModDiscovery = ({ app, serializeError }) => {
                         dirPath: modDirectory,
                         manifest,
                         validationErrors: [`duplicate mod id "${manifest.id}"`],
+                        tier,
                     });
                     return;
                 }
                 seenIds.add(manifest.id);
-                discovered.set(manifest.id, { dirPath: modDirectory, manifest, validationErrors: null });
+                discovered.set(manifest.id, { dirPath: modDirectory, manifest, validationErrors: null, tier });
             });
         });
         return discovered;

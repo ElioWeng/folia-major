@@ -1,17 +1,31 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Cloud, Disc3, Folder, ListMusic, Music, Radio, User } from 'lucide-react';
-import type { LibraryHiddenScope } from '../../core/directory/directory.contract';
+import { Check, Cloud, Disc3, Eye, EyeOff, Folder, ListMusic, Music, Radio, User } from 'lucide-react';
+import type {
+    LibraryDirectoryBatchActionId,
+    LibraryDirectoryBatchConfig,
+    LibraryDirectoryFocusedTarget,
+    LibraryDirectoryNode,
+    LibraryHiddenScope,
+} from '../../core/directory/directory.contract';
 import type { LibraryHomeCard } from '../../core/home/homeModel.contract';
+import type { LibraryDeclaredActions } from '../../core/suite/suite.contract';
 import { homeCardToDirectoryItem } from '../../core/directory/directoryItems';
+import { resolveDirectoryBatchContext, runDirectoryBatchAction } from '../../core/directory/directoryBatch';
+import { filterDeclaredDirectorySurfaceActions, resolveDirectorySurfaceActions } from '../../core/directory/directorySurface';
+import { isHideableDirectoryItem } from '../../core/directory/directoryVisibility';
 import { useLibraryDirectorySessionStore } from '../../core/directory/useLibraryDirectorySessionStore';
 import { useLibraryDirectoryQuery } from '../../core/directory/useLibraryDirectoryQuery';
+import { useLibraryDirectorySelection } from '../../core/directory/useLibraryDirectorySelection';
 import { useLibraryDirectoryVisibility } from '../../core/directory/useLibraryDirectoryVisibility';
 import { useLibraryDirectoryScope } from '../../core/directory/useLibraryDirectoryScope';
+import { useLibraryDirectoryActions } from '../../core/directory/useLibraryDirectoryActions';
+import { useLibraryDirectorySurfaceRegistration } from '../../core/directory/useLibraryDirectorySurfaceRegistration';
 import { useHiddenCollections } from '../../core/collection/useHiddenCollections';
 import { useCommittedQuery } from '../../core/shared/useCommittedQuery';
 import { useGridCommandFilter } from '../../../hooks/useGridCommandFilter';
 import { colorWithAlpha } from '../../../components/visualizer/colorMix';
+import ConfirmDialog from '../../../components/shared/ConfirmDialog';
 import { resolveDirectoryFolderLabel } from '../../core/directory/directoryItems';
 import { formatTime } from '../../../utils/appPlaybackHelpers';
 import { resolveMasonryCardAspectRatio } from './masonryCardAspect';
@@ -24,9 +38,11 @@ import { useLibraryMasonryKeyboard } from './useLibraryMasonryKeyboard';
 // LibraryListDirectory、网格的 GridMap、TUI 的目录列表同一份：
 // - 筛选词是目录会话（core/directory/useLibraryDirectorySessionStore，按目录 key），与 GridMap 读写同一份——
 //   网格里筛选后切到瀑布流，看到的是同一个范围；筛选经命令面板（与 GridMap 同一个 useGridCommandFilter）。
-// - 范围 = 可见（去隐藏）→ 筛选（useLibraryDirectoryScope）；隐藏的条目不显示。
-// - v1 不做批量选择、不做隐藏管理、不注册目录 surface（命令面板的目录动作因此不在瀑布流套件里出现），
-//   也不展开本地文件夹树：folders section 按分组平铺，子文件夹是各自的一张卡。
+// - 范围 = 可见（去隐藏）→ 筛选 → 选中（useLibraryDirectoryScope）；隐藏的条目不显示。
+// - P8 起做批量选择与隐藏管理：本地文件夹 / 专辑 / 歌手 section 有批量配置（卡片封面上的复选框、Insert 切换、
+//   Ctrl+A 全选、Ctrl+Enter 播范围、Ctrl+Shift+Enter 入队范围、顶栏的播放 / 入队 / 新建歌单 / 删除）；
+//   每个目录都注册目录 surface（命令面板的目录动作 = core 判定 ∩ 本套件的声明），管理隐藏视图里
+//   可隐藏的条目能隐藏 / 取消隐藏（卡片上的眼睛按钮与命令面板的 toggle-hidden）。
 // - 不用虚拟列表：首页一个 section 的卡片数有限（歌单 / 专辑 / 文件夹分组），整列一次渲染；
 //   每张卡开 content-visibility，滚出视口的不排版。section 特别长时首屏仍会一次建出全部节点，
 //   后续要上虚拟化再换（CSS columns 与 react-window 的定高行不好拼）。
@@ -34,8 +50,6 @@ import { useLibraryMasonryKeyboard } from './useLibraryMasonryKeyboard';
 
 /** 每个目录最后的焦点（条目 id），切 section、打开集合再回来、换 suite 再回来都落在原来那一项上。 */
 const focusMemory = new Map<string, string>();
-
-const NO_SELECTION: ReadonlySet<string> = new Set();
 
 type LibraryMasonryDirectoryProps = {
     /** 目录会话 key（core/home/homeSources 的 resolveHomeDirectoryKey）。 */
@@ -45,6 +59,11 @@ type LibraryMasonryDirectoryProps = {
     items: LibraryHomeCard[];
     isLoading: boolean;
     emptyMessage: string;
+    /** 本地 folders / albums / artists 的批量配置（其余目录没有批量）。 */
+    batchConfig?: LibraryDirectoryBatchConfig;
+    /** 本地文件夹的目录树（folders section 才给：焦点根 / 被忽略文件夹的动作按它找）。 */
+    directoryTrees?: LibraryDirectoryNode[];
+    declaredActions: LibraryDeclaredActions;
     isInteractive: boolean;
     accentColor: string;
     isDaylight: boolean;
@@ -63,12 +82,26 @@ const TYPE_ICONS: Record<string, React.FC<{ size?: number | string; className?: 
     cloud: Cloud,
 };
 
+/** 目录树展平（只找节点用，不画树）。 */
+const flattenDirectoryNodes = (roots: LibraryDirectoryNode[]): LibraryDirectoryNode[] => {
+    const out: LibraryDirectoryNode[] = [];
+    const visit = (node: LibraryDirectoryNode) => {
+        out.push(node);
+        node.children.forEach(visit);
+    };
+    roots.forEach(visit);
+    return out;
+};
+
 const LibraryMasonryDirectory: React.FC<LibraryMasonryDirectoryProps> = ({
     directoryKey,
     hiddenScope,
     items,
     isLoading,
     emptyMessage,
+    batchConfig,
+    directoryTrees,
+    declaredActions,
     isInteractive,
     accentColor,
     isDaylight,
@@ -107,17 +140,20 @@ const LibraryMasonryDirectory: React.FC<LibraryMasonryDirectoryProps> = ({
         reopenIfFiltered: true,
     });
     const committedQuery = useCommittedQuery(query);
-    const { visibilityMode } = useLibraryDirectoryVisibility(directoryKey);
-    const { hiddenIds } = useHiddenCollections(hiddenScope);
+    const { selectedIds, toggleSelected, replaceSelection } = useLibraryDirectorySelection(directoryKey);
+    const { visibilityMode, setVisibilityMode, toggleManageHidden } = useLibraryDirectoryVisibility(directoryKey);
+    const { hiddenIds, toggleHidden } = useHiddenCollections(hiddenScope);
 
     const entries = useMemo(() => items.map(card => ({ ...homeCardToDirectoryItem(card), card })), [items]);
-    const { displayItems } = useLibraryDirectoryScope({
+    const hasHideableItems = useMemo(() => entries.some(isHideableDirectoryItem), [entries]);
+    const { displayItems, context } = useLibraryDirectoryScope({
         items: entries,
         hiddenIds,
         visibilityMode,
         query: committedQuery,
-        selectedIds: NO_SELECTION,
+        selectedIds,
     });
+    const { capabilities, run } = useLibraryDirectoryActions(batchConfig, context);
 
     // 焦点按条目 id 记；找不到时落在第一张卡。
     const [focusedId, setFocusedId] = useState<string | null>(() => focusMemory.get(directoryKey) ?? null);
@@ -149,6 +185,136 @@ const LibraryMasonryDirectory: React.FC<LibraryMasonryDirectoryProps> = ({
         onOpen(item.card);
     }, [displayItems, focusCard, onOpen]);
 
+    // 新建歌单的名字（顶栏的行内输入）与删除确认（ConfirmDialog）。
+    const [creatingPlaylist, setCreatingPlaylist] = useState(false);
+    const [playlistName, setPlaylistName] = useState('');
+    const [confirmingRemove, setConfirmingRemove] = useState<'selection' | string | null>(null);
+    const promptOpen = creatingPlaylist || confirmingRemove !== null;
+
+    const runBatch = useCallback((action: LibraryDirectoryBatchActionId, arg?: string) => {
+        void run(action, arg);
+    }, [run]);
+
+    // Ctrl+Enter：有选中时播放 / 入队选中的范围，没有时是焦点那一张卡的全部歌。
+    const playScope = useCallback((enqueue: boolean) => {
+        if (!batchConfig || !focused) return;
+        const action = enqueue ? 'enqueue' : 'play';
+        if (context.items.length > 0) {
+            runBatch(action);
+            return;
+        }
+        const scope = resolveDirectoryBatchContext(displayItems, new Set([String(focused.id)]));
+        void runDirectoryBatchAction(batchConfig, action, scope);
+    }, [batchConfig, context.items.length, displayItems, focused, runBatch]);
+
+    const toggleFocusedSelection = useCallback(() => {
+        if (!batchConfig || !focused) return;
+        toggleSelected(String(focused.id));
+        moveFocus(index => index + 1);
+    }, [batchConfig, focused, moveFocus, toggleSelected]);
+
+    // 焦点那一项的根 / 忽略信息（命令面板的 rescan-root / remove-root / clear-ignore 用）：
+    // 平铺的 folders 卡片没有树节点，按路径在目录树里找——根节点是 depth 0 的那一个。
+    const focusedTarget: LibraryDirectoryFocusedTarget | null = useMemo(() => {
+        if (!focused) return null;
+        const node = directoryTrees
+            ? flattenDirectoryNodes(directoryTrees).find(candidate => candidate.path === focused.path)
+            : undefined;
+        return {
+            hideable: isHideableDirectoryItem(focused),
+            rootPath: node && node.depth === 0 && !node.ignored ? node.rootPath : undefined,
+            ignoredPath: node?.ignored ? node.path : undefined,
+        };
+    }, [directoryTrees, focused]);
+
+    // 命令面板的目录 surface：动作 = core 判定（与键盘、卡片入口同源）∩ 这套 suite 声明的首页动作。
+    const availableActions = filterDeclaredDirectorySurfaceActions(resolveDirectorySurfaceActions({
+        capabilities,
+        context,
+        displayItemCount: displayItems.length,
+        selectedItemCount: selectedIds.size,
+        hasHideableItems,
+        focused: focusedTarget,
+    }), declaredActions);
+    useLibraryDirectorySurfaceRegistration({
+        isInteractive,
+        getState: () => ({
+            directoryKey,
+            availableActions,
+            displayItemCount: displayItems.length,
+            selectedItemCount: selectedIds.size,
+            selectedTrackCount: context.trackIds.length,
+            visibilityMode,
+        }),
+        run: (action, input) => {
+            if (!availableActions.includes(action)) return false;
+            switch (action) {
+                case 'play-selection':
+                    runBatch('play');
+                    return true;
+                case 'enqueue-selection':
+                    runBatch('enqueue');
+                    return true;
+                case 'create-playlist': {
+                    const name = input?.trim();
+                    if (!name) return false;
+                    runBatch('create-playlist', name);
+                    return true;
+                }
+                case 'remove-selection':
+                    setConfirmingRemove('selection');
+                    return true;
+                case 'select-all':
+                    replaceSelection(displayItems.map(item => String(item.id)));
+                    return true;
+                case 'clear-selection':
+                    replaceSelection([]);
+                    return true;
+                case 'manage-hidden':
+                    toggleManageHidden();
+                    return true;
+                case 'toggle-hidden':
+                    if (!focused) return false;
+                    toggleHidden(focused);
+                    return true;
+                case 'rescan-root':
+                    if (!focusedTarget?.rootPath) return false;
+                    runBatch('rescan-root', focusedTarget.rootPath);
+                    return true;
+                case 'remove-root':
+                    if (!focusedTarget?.rootPath) return false;
+                    setConfirmingRemove(focusedTarget.rootPath);
+                    return true;
+                case 'clear-ignore':
+                    if (!focusedTarget?.ignoredPath) return false;
+                    runBatch('clear-ignore', focusedTarget.ignoredPath);
+                    return true;
+            }
+            return false;
+        },
+    });
+
+    const pageSize = resolveMasonryPageSize(regionHeight);
+    useLibraryMasonryKeyboard({
+        isActive: isInteractive,
+        isFiltering,
+        isPromptOpen: promptOpen,
+        itemCount: displayItems.length,
+        pageSize,
+        moveFocus,
+        onPlayFocused: () => openCard(focusedIndex),
+        onPlayScope: () => playScope(false),
+        onEnqueueScope: () => playScope(true),
+        onToggleSelect: batchConfig ? toggleFocusedSelection : undefined,
+        onSelectAll: batchConfig ? () => replaceSelection(displayItems.map(item => String(item.id))) : undefined,
+        // Esc 先收起行内提示 / 新建歌单输入，再撤掉筛选词；瀑布流首页没有「关闭目录」这一层，再按一次什么都不做。
+        onEscape: () => {
+            if (confirmingRemove !== null) setConfirmingRemove(null);
+            else if (creatingPlaylist) setCreatingPlaylist(false);
+            else if (query) setQuery('');
+        },
+    });
+
     // 焦点卡滚进视野：刚挂载（例如从网格切过来）时等一帧再滚，免得容器还没量好高度。
     useEffect(() => {
         if (focusedIndex < 0) return;
@@ -160,24 +326,12 @@ const LibraryMasonryDirectory: React.FC<LibraryMasonryDirectoryProps> = ({
         return () => window.cancelAnimationFrame(frame);
     }, [focusedIndex, displayItems.length]);
 
-    const pageSize = resolveMasonryPageSize(regionHeight);
-    useLibraryMasonryKeyboard({
-        isActive: isInteractive,
-        isFiltering,
-        itemCount: displayItems.length,
-        pageSize,
-        moveFocus,
-        onPlayFocused: () => openCard(focusedIndex),
-        // Esc 先撤掉筛选词；瀑布流首页没有「关闭目录」这一层，再按一次什么都不做。
-        onEscape: () => {
-            if (query) setQuery('');
-        },
-    });
-
     const typeLabel = useCallback((type: string | undefined) => (
         type ? t(`libraryTui.itemType.${type}`, { defaultValue: type }) : ''
     ), [t]);
     const accentBackground = colorWithAlpha(accentColor, isDaylight ? 0.12 : 0.16);
+    const isManaging = visibilityMode !== 'browse';
+    const pending = capabilities?.pending ?? null;
     const emptyText = isLoading ? t('home.loadingLibrary') : query ? t('home.gridSearchNoResults') : emptyMessage;
 
     return (
@@ -187,7 +341,89 @@ const LibraryMasonryDirectory: React.FC<LibraryMasonryDirectoryProps> = ({
                     {t('libraryTui.homeShown', { shown: displayItems.length, total: entries.length })}
                 </span>
                 {query ? <span data-masonry-filter style={{ color: accentColor }}>{t('libraryTui.filter', { query })}</span> : null}
+                {batchConfig && selectedIds.size > 0 ? (
+                    <span data-masonry-selection style={{ color: accentColor }}>
+                        {t('libraryTui.homeSelection', { count: context.items.length, tracks: context.trackIds.length })}
+                    </span>
+                ) : null}
+                {batchConfig && context.items.length > 0 ? (
+                    <span className="flex items-center gap-x-3" data-masonry-batch-actions>
+                        <button type="button" disabled={!capabilities?.canUseTracks} onClick={() => runBatch('play')} className="opacity-70 hover:opacity-100 disabled:opacity-30">
+                            {t('playlist.playAll')}
+                        </button>
+                        <button type="button" disabled={!capabilities?.canUseTracks} onClick={() => runBatch('enqueue')} className="opacity-70 hover:opacity-100 disabled:opacity-30">
+                            {t('libraryTui.enqueue')}
+                        </button>
+                        <button type="button" disabled={!capabilities?.canUseTracks} onClick={() => { setPlaylistName(''); setCreatingPlaylist(true); }} className="opacity-70 hover:opacity-100 disabled:opacity-30">
+                            {t('localMusic.createPlaylist')}
+                        </button>
+                        <button type="button" disabled={!capabilities?.canUseTracks} onClick={() => setConfirmingRemove('selection')} className="opacity-70 hover:opacity-100 disabled:opacity-30">
+                            {t('localMusic.delete')}
+                        </button>
+                    </span>
+                ) : null}
+                {batchConfig && selectedIds.size > 0 ? (
+                    <button type="button" onClick={() => replaceSelection([])} className="opacity-60 hover:opacity-100" data-masonry-clear-selection>
+                        {t('libraryTui.clearSelection')}
+                    </button>
+                ) : null}
+                {pending ? <span className="opacity-60" data-masonry-busy>{t('libraryTui.homeBusy')}</span> : null}
+                {hasHideableItems && !isManaging ? (
+                    <button type="button" onClick={toggleManageHidden} className="opacity-60 hover:opacity-100" data-masonry-manage-hidden>
+                        {t('libraryTui.manageHidden')}
+                    </button>
+                ) : null}
+                {isManaging ? (
+                    <span className="flex items-center gap-x-2" data-masonry-manage-hidden={visibilityMode}>
+                        <span style={{ color: accentColor }}>{t('libraryTui.manageHidden')}:</span>
+                        <button type="button" aria-pressed={visibilityMode === 'manage'} onClick={() => setVisibilityMode('manage')} className={visibilityMode === 'manage' ? 'font-bold' : 'opacity-60 hover:opacity-100'}>
+                            {t('libraryTui.manageShowAll')}
+                        </button>
+                        <button type="button" aria-pressed={visibilityMode === 'manage-hidden-only'} onClick={() => setVisibilityMode('manage-hidden-only')} className={visibilityMode === 'manage-hidden-only' ? 'font-bold' : 'opacity-60 hover:opacity-100'}>
+                            {t('libraryTui.manageHiddenOnly')}
+                        </button>
+                        <button type="button" onClick={() => setVisibilityMode('browse')} className="opacity-60 hover:opacity-100">
+                            {t('libraryTui.manageDone')}
+                        </button>
+                    </span>
+                ) : null}
             </div>
+            {creatingPlaylist ? (
+                <div className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-current/10 px-4 py-1 text-[12px]" data-masonry-create-playlist>
+                    <input
+                        autoFocus
+                        value={playlistName}
+                        placeholder={t('libraryTui.createPlaylistPrompt')}
+                        onChange={event => setPlaylistName(event.target.value)}
+                        onKeyDown={event => {
+                            if (event.key === 'Enter' && playlistName.trim()) {
+                                void run('create-playlist', playlistName.trim()).then(result => {
+                                    if (result.ok) setCreatingPlaylist(false);
+                                });
+                            } else if (event.key === 'Escape') {
+                                setCreatingPlaylist(false);
+                            }
+                        }}
+                        className="rounded border border-current/20 bg-transparent px-2 py-0.5 outline-none"
+                        aria-label={t('libraryTui.createPlaylistPrompt')}
+                    />
+                    <button
+                        type="button"
+                        disabled={!playlistName.trim()}
+                        onClick={() => {
+                            void run('create-playlist', playlistName.trim()).then(result => {
+                                if (result.ok) setCreatingPlaylist(false);
+                            });
+                        }}
+                        className="opacity-70 hover:opacity-100 disabled:opacity-30"
+                    >
+                        {t('libraryTui.confirm')}
+                    </button>
+                    <button type="button" onClick={() => setCreatingPlaylist(false)} className="opacity-70 hover:opacity-100">
+                        {t('libraryTui.cancel')}
+                    </button>
+                </div>
+            ) : null}
             <div ref={scrollRegionRef} role="listbox" aria-label={directoryKey} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3">
                 {displayItems.length === 0 ? (
                     <div className="py-6 text-[13px] opacity-50" data-masonry-empty>{emptyText}</div>
@@ -202,6 +438,9 @@ const LibraryMasonryDirectory: React.FC<LibraryMasonryDirectoryProps> = ({
                                 : card.albumArtist
                                     ? [card.albumArtist, card.albumYear ? String(card.albumYear) : null].filter(Boolean).join(' · ')
                                     : card.description ?? card.summary ?? '';
+                            const isSelected = batchConfig ? selectedIds.has(String(item.id)) : false;
+                            const isHidden = hiddenIds.has(String(item.id));
+                            const isHideable = isHideableDirectoryItem(item);
                             return (
                                 <div
                                     key={String(item.id)}
@@ -227,16 +466,49 @@ const LibraryMasonryDirectory: React.FC<LibraryMasonryDirectoryProps> = ({
                                                 <TypeIcon size={32} />
                                             </span>
                                         )}
+                                        {batchConfig ? (
+                                            <button
+                                                type="button"
+                                                role="checkbox"
+                                                aria-checked={isSelected}
+                                                aria-label={item.name}
+                                                data-masonry-select={String(item.id)}
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    toggleSelected(String(item.id));
+                                                }}
+                                                className="absolute left-2 top-2 flex h-5 w-5 items-center justify-center rounded border border-white/70 bg-black/40 text-white opacity-90 hover:opacity-100"
+                                                style={isSelected ? { backgroundColor: accentColor, borderColor: accentColor } : undefined}
+                                            >
+                                                {isSelected ? <Check size={13} /> : null}
+                                            </button>
+                                        ) : null}
                                     </span>
                                     <span className="block px-2.5 pb-2.5 pt-2">
                                         <span className="block truncate text-[13px] font-medium leading-5" style={isFocused ? { color: accentColor } : undefined}>
                                             {item.name}
+                                            {isHidden ? <span className="ml-2 text-[11px] font-normal opacity-60">{t('libraryTui.hiddenMark')}</span> : null}
                                         </span>
                                         <span className="block truncate text-[11px] leading-4 opacity-55">
                                             {[typeLabel(item.type), meta].filter(Boolean).join(' · ')}
                                         </span>
-                                        <span className="mt-0.5 block tabular-nums text-[11px] leading-4 opacity-55">
-                                            {[item.trackCount !== undefined ? String(item.trackCount) : '', card.albumDuration ? formatTime(card.albumDuration) : ''].filter(Boolean).join(' · ') || '\u00a0'}
+                                        <span className="mt-0.5 flex items-center gap-x-2 tabular-nums text-[11px] leading-4 opacity-55">
+                                            <span>{[item.trackCount !== undefined ? String(item.trackCount) : '', card.albumDuration ? formatTime(card.albumDuration) : ''].filter(Boolean).join(' · ') || ' '}</span>
+                                            {isManaging && isHideable ? (
+                                                <button
+                                                    type="button"
+                                                    title={isHidden ? t('libraryTui.unhide') : t('libraryTui.hide')}
+                                                    aria-label={isHidden ? t('libraryTui.unhide') : t('libraryTui.hide')}
+                                                    data-masonry-toggle-hidden={String(item.id)}
+                                                    onClick={(event) => {
+                                                        event.stopPropagation();
+                                                        toggleHidden(item);
+                                                    }}
+                                                    className="opacity-70 hover:opacity-100"
+                                                >
+                                                    {isHidden ? <Eye size={13} /> : <EyeOff size={13} />}
+                                                </button>
+                                            ) : null}
                                         </span>
                                     </span>
                                 </div>
@@ -245,6 +517,20 @@ const LibraryMasonryDirectory: React.FC<LibraryMasonryDirectoryProps> = ({
                     </div>
                 )}
             </div>
+            <ConfirmDialog
+                isOpen={confirmingRemove !== null}
+                isDaylight={isDaylight}
+                title={confirmingRemove === 'selection'
+                    ? t('libraryTui.confirmRemoveSelection', { count: context.trackIds.length })
+                    : t('libraryTui.confirmRemoveRoot', { path: confirmingRemove ?? '' })}
+                onConfirm={() => {
+                    const target = confirmingRemove;
+                    setConfirmingRemove(null);
+                    if (target === 'selection') runBatch('remove');
+                    else if (target) runBatch('remove-root', target);
+                }}
+                onClose={() => setConfirmingRemove(null)}
+            />
         </div>
     );
 };

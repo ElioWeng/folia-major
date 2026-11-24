@@ -11,6 +11,8 @@ import { hifiCommands } from './hifiCommands';
 import { navigationCommands } from './navigationCommands';
 import { panelCommands } from './panelCommands';
 import { scratchpadCommands } from './scratchpadCommands';
+import { playbackHistoryCommands } from './playbackHistoryCommands';
+import { songNoteCommands } from './songNoteCommands';
 import { modsCommands } from './modsCommands';
 import { visualizerCommands } from './visualizerCommands';
 
@@ -89,6 +91,8 @@ export const ALL_COMMAND_PALETTE_COMMANDS: CommandPaletteCommand[] = assertExecu
     ...navigationCommands,
     ...panelCommands,
     ...scratchpadCommands,
+    ...playbackHistoryCommands,
+    ...songNoteCommands,
     ...modsCommands,
     ...visualizerCommands,
 ])));

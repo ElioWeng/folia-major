@@ -5,7 +5,7 @@ import { LyricParserFactory } from '../../../../utils/lyrics/LyricParserFactory'
 import { getFromCacheWithMigration, getLocalSong, getLocalSongs, removeFromCache, saveLocalSong, saveToCache } from '../../../../services/db';
 import { getCachedCoverUrl, loadCachedOrFetchCover } from '../../../../services/coverCache';
 import { ensureLocalSongCoverAsset } from '../../../../services/localMusicService';
-import { addSongsToLocalPlaylist, buildCanonicalLocalSongIdIndex, createLocalPlaylist, getLocalPlaylists, setLocalSongFavorite } from '../../../../services/localPlaylistService';
+import { addSongsToLocalPlaylist, buildCanonicalLocalSongIdIndex, createLocalPlaylist, getLocalPlaylists, setLocalSongFavorite, subscribeLocalPlaylists } from '../../../../services/localPlaylistService';
 import { applyLocalLibraryEntityDisplay, buildLocalQueue, buildNavidromeQueue, buildUnifiedLocalSong, buildUnifiedNavidromeSong, resolveLocalSongMetadata } from '../../../../services/playbackAdapters';
 import { getPrefetchedData, prefetchNearbySongs } from '../../../../services/prefetchService';
 import { retireBlobUrl } from '../../../../services/playbackBlobUrls';
@@ -327,6 +327,12 @@ export function useLibraryPlaybackController({
             console.error('Failed to load local playlists:', error);
         }
     }, []);
+
+    // 别的窗口改了歌单：重读这一份。本窗口自己的写后面已经显式重读过，只听 remote 的，
+    // 免得一次本地改动读两遍全表；听到的改动只读不写，不会再往别的窗口发。
+    useEffect(() => subscribeLocalPlaylists(change => {
+        if (change.remote) void loadLocalPlaylists();
+    }), [loadLocalPlaylists]);
 
     const onRefreshLocalSongs = useCallback(async () => {
         const [songs, catalog] = await Promise.all([

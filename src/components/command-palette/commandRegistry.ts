@@ -45,6 +45,28 @@ export const setSuiteChromeCommands = (commands: readonly CommandPaletteCommand[
     installedSuiteChromeCommands = [...commands];
 };
 
+// The song-note tag slice currently in the list (see setSongNoteTagCommands).
+let installedSongNoteTagCommands: readonly CommandPaletteCommand[] = [];
+
+/**
+ * Puts the #tag commands (one per song-note tag, songNoteTagCommandsInstaller.ts) into the list, replacing the ones an
+ * earlier call put there. Installed again whenever the tags change, with the same checks.
+ */
+export const setSongNoteTagCommands = (commands: readonly CommandPaletteCommand[]) => {
+    const rest = COMMAND_PALETTE_COMMANDS.filter(command => !installedSongNoteTagCommands.includes(command));
+    const taken = new Set(rest.map(command => command.id));
+    commands.forEach(command => {
+        if (taken.has(command.id)) {
+            throw new Error(`[CommandPalette] Duplicate command id "${command.id}"`);
+        }
+        taken.add(command.id);
+    });
+    assertExecuteShortcutsArePrefixFree([...rest, ...commands]);
+
+    COMMAND_PALETTE_COMMANDS.splice(0, COMMAND_PALETTE_COMMANDS.length, ...rest, ...commands);
+    installedSongNoteTagCommands = [...commands];
+};
+
 // Availability is declared on each command: `platform` gates the environment, `scope` gates the
 // surroundings, `isAvailable` gates the current state, and `hidden` keeps mode-carrier commands out
 // of every listing. `hidden` is about listing only, so key-driven entry points check enablement

@@ -3,8 +3,10 @@ import {
     buildCanonicalLocalSongIdIndex,
     getLocalPlaylists,
     setLocalSongFavorite,
+    updateLocalPlaylist,
 } from '@/services/localPlaylistService';
 import { getFromCache, getLocalSongs, saveToCache } from '@/services/db';
+import { announceLocalPlaylistsChange } from '@/services/localPlaylistBroadcast';
 import type { LocalPlaylist, LocalSong } from '@/types';
 
 // test/unit/services/localPlaylistService.test.ts
@@ -14,6 +16,11 @@ vi.mock('@/services/db', () => ({
     getFromCache: vi.fn(),
     getLocalSongs: vi.fn(),
     saveToCache: vi.fn(),
+}));
+
+vi.mock('@/services/localPlaylistBroadcast', () => ({
+    announceLocalPlaylistsChange: vi.fn(),
+    listenLocalPlaylistsBroadcast: vi.fn(() => () => {}),
 }));
 
 const createSong = (patch: Partial<LocalSong> & Pick<LocalSong, 'id' | 'filePath' | 'folderName'>): LocalSong => {
@@ -168,5 +175,47 @@ describe('localPlaylistService', () => {
         expect(index.get('duplicate')).toBe('original');
         expect(index.has('original')).toBe(false);
         expect(index.has('sole')).toBe(false);
+    });
+
+    it('does not write or broadcast when an update changes nothing', async () => {
+        const song = createSong({ id: 's1', filePath: 'Library/Track 01.mp3', folderName: 'Library' });
+        const cacheState = new Map<string, unknown>([['local_playlists', [
+            { id: 'favorite', name: 'Liked Songs', songIds: [], createdAt: 1, updatedAt: 1, isFavorite: true },
+            { id: 'playlist', name: 'P', songIds: ['s1'], createdAt: 1, updatedAt: 1 },
+        ]]]);
+        vi.mocked(getFromCache).mockImplementation(async key => (cacheState.get(key) ?? null) as never);
+        vi.mocked(saveToCache).mockImplementation(async (key, data) => { cacheState.set(key, data); });
+        vi.mocked(getLocalSongs).mockResolvedValue([song]);
+        vi.mocked(announceLocalPlaylistsChange).mockClear();
+
+        // Same content back, and an updater that only bumps updatedAt: neither writes nor announces.
+        const same = await updateLocalPlaylist('playlist', playlist => ({ ...playlist }));
+        expect(same?.updatedAt).toBe(1);
+        const onlyStamp = await updateLocalPlaylist('playlist', playlist => ({ ...playlist, updatedAt: 9999 }));
+        expect(onlyStamp?.updatedAt).toBe(1);
+        expect(saveToCache).not.toHaveBeenCalled();
+        expect(announceLocalPlaylistsChange).not.toHaveBeenCalled();
+    });
+
+    it('writes and broadcasts when an update changes content', async () => {
+        const song = createSong({ id: 's1', filePath: 'Library/Track 01.mp3', folderName: 'Library' });
+        const other = createSong({ id: 's2', filePath: 'Library/Track 02.mp3', folderName: 'Library' });
+        const cacheState = new Map<string, unknown>([['local_playlists', [
+            { id: 'favorite', name: 'Liked Songs', songIds: [], createdAt: 1, updatedAt: 1, isFavorite: true },
+            { id: 'playlist', name: 'P', songIds: ['s1'], createdAt: 1, updatedAt: 1 },
+        ]]]);
+        vi.mocked(getFromCache).mockImplementation(async key => (cacheState.get(key) ?? null) as never);
+        vi.mocked(saveToCache).mockImplementation(async (key, data) => { cacheState.set(key, data); });
+        vi.mocked(getLocalSongs).mockResolvedValue([song, other]);
+        vi.mocked(announceLocalPlaylistsChange).mockClear();
+
+        const updated = await updateLocalPlaylist('playlist', playlist => ({ ...playlist, songIds: ['s1', 's2'] }));
+        expect(updated?.songIds).toEqual(['s1', 's2']);
+        expect(updated?.updatedAt).toBeGreaterThan(1);
+        expect(saveToCache).toHaveBeenCalledWith('local_playlists', expect.arrayContaining([
+            expect.objectContaining({ id: 'playlist', songIds: ['s1', 's2'] }),
+        ]));
+        expect(announceLocalPlaylistsChange).toHaveBeenCalledTimes(1);
+        expect(announceLocalPlaylistsChange).toHaveBeenCalledWith({ playlistIds: ['playlist'], list: false });
     });
 });

@@ -2448,6 +2448,8 @@ A mod's mod.json as the main entry sees it in `api.manifest`: every field there,
 | `readonly embedOrigins` | `readonly string[]` | The https origins `folium.ui.embed` may load. |
 | `readonly folia` | `string \| null` | The Folia versions the mod needs (e.g. `>=0.7.0 <0.8.0`), or null. |
 | `readonly preview` | `string \| null` | The introduction image's path in the mod folder, or null. |
+| `readonly repository?` | `string \| null` | The https link of the mod's source repository, or null. |
+| `readonly bugs?` | `string \| null` | The https link where users report the mod's problems, or null. |
 
 ### FoliumMainStorage
 

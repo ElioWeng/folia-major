@@ -7,6 +7,8 @@ import VisualizerRenderer from './components/visualizer/VisualizerRenderer';
 import CommandPalette from './components/command-palette/CommandPalette';
 import AddToPlaylistHost from './components/app/AddToPlaylistHost';
 import ScratchpadHost from './components/app/scratchpad/ScratchpadHost';
+import PlaybackHistoryHost from './components/playback-history/PlaybackHistoryHost';
+import { SongNotePinHost } from './components/song-notes/SongNoteProgress';
 import { useScratchpadPlayback, useScratchpadQueuePort } from './components/app/scratchpad/useScratchpadPlayback';
 import { useCommandPalette } from './components/command-palette/useCommandPalette';
 import { useCommandPaletteContext } from './hooks/useCommandPaletteContext';
@@ -2230,7 +2232,7 @@ export default function App() {
         onPopCollectionTo: popCollectionTo,
         onBackCollection: backCollection,
     });
-    const scratchpadPlayback = useScratchpadPlayback(homeModel.surfaceProps, handleQueueAddAndPlay);
+    const scratchpadPlayback = useScratchpadPlayback(homeModel.surfaceProps, handleQueueAddAndPlay, seekMainAudio);
     const scratchpadQueue = useScratchpadQueuePort(playSong, setQueueOrder, shuffleQueue);
     const playerDisplayCatalogIndex = useMemo(() => buildLocalLibraryIndex(
         localLibraryCatalog.entities,
@@ -2944,6 +2946,15 @@ export default function App() {
                 queue={scratchpadQueue}
                 isHandleHidden={currentView === 'player' && isPlayerChromeHidden}
             />
+
+            {/* 全局「最近播放」页：和速记簿一样三个视图里都在，开着时盖一扇工作窗。 */}
+            <PlaybackHistoryHost
+                isDaylight={isDaylight}
+                playback={scratchpadPlayback}
+            />
+
+            {/* 胶囊槽位「记下这个时刻」弹出的小框：全局一份，钉在点下的那个按钮上方。 */}
+            <SongNotePinHost />
 
             <CommandPalette
                 activeIndex={commandPalette.activeIndex}

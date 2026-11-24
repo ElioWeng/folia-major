@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { LocalLibraryGroup, LocalPlaylist, LocalSong } from '../../../types';
 import type { LibraryAccountController } from '../../core/account/account.contract';
 import type { LibraryCollectionDescriptor } from '../../core/collection/collection.contract';
-import type { LibraryHiddenScope } from '../../core/directory/directory.contract';
+import type { LibraryDirectoryBatchController, LibraryHiddenScope } from '../../core/directory/directory.contract';
 import type { LibraryLocalCatalogSnapshot } from '../../core/home/home.contract';
 import type {
     LibraryHomeActionsController,
@@ -18,7 +18,7 @@ import type { LibraryDeclaredActions, LibraryHomeActionId } from '../../core/sui
 import { resolveLocalHomeActions, type LocalHomeRow } from '../../core/home/localHomeModel';
 import { isNavidromeHomeSection, resolveNavidromeCollectionType } from '../../core/home/navidrome/navidromeHomeModel';
 import type { LibraryHomeOnlineList } from '../../core/home/online/useLibraryHomeOnline';
-import { useLibraryHomeLocal, useLocalDirectoryTrees } from '../../core/home/useLibraryHomeLocal';
+import { useLibraryHomeLocal, useLocalDirectoryTrees, useLocalHomeBatchConfig } from '../../core/home/useLibraryHomeLocal';
 import { useLibraryHomeNavidrome } from '../../core/home/navidrome/useLibraryHomeNavidrome';
 import { useLibraryHomeActions } from '../../core/home/useLibraryHomeActions';
 import { useLibraryHomeListRegistration } from '../../core/home/useLibraryHomeSurfaceRegistration';
@@ -32,7 +32,8 @@ import LibraryMasonryAccountList from './LibraryMasonryAccountList';
 // 每个来源把自己的列表交给首页 surface 句柄（useLibraryHomeListRegistration），行为探针与以后的命令面板读它。
 // 在线账户未登录时在线页签是平台列表（LibraryMasonryAccountList：选平台登录 / 切换），已登录时 F2 打开同一个列表；
 // 无账户、Navidrome 未配置、本地曲库为空时只显示原因文字。
-// v1 不做批量选择与隐藏管理：注册的 batchSelectionType 是 null，目录 surface 也不注册。
+// v1 不做文件夹树展开；P8 起做批量选择与隐藏管理：注册的 batchSelectionType 是本地 section 的批量类型，
+// 目录 surface 由 LibraryMasonryDirectory 注册（命令面板的目录动作因此在瀑布流套件里出现）。
 // 与列表套件的 LibraryListHomeLists 同一条结构（各 suite 自己一份，见 layerBoundaries：suites 之间互不依赖），
 // 差别只在渲染：行列表换成瀑布流卡片墙。
 
@@ -163,6 +164,7 @@ export const LibraryMasonryLocalList: React.FC<LibraryMasonryCommonProps & {
     activeRow: number;
     setActiveRow: (row: LocalHomeRow) => void;
     treesResource: LibraryLocalDirectoryTreesResource;
+    directoryActions?: LibraryDirectoryBatchController;
 }> = ({
     localSongs,
     localPlaylists,
@@ -170,6 +172,7 @@ export const LibraryMasonryLocalList: React.FC<LibraryMasonryCommonProps & {
     activeRow,
     setActiveRow,
     treesResource,
+    directoryActions,
     homeActions,
     onOpenGridView,
     directoryKey,
@@ -181,6 +184,13 @@ export const LibraryMasonryLocalList: React.FC<LibraryMasonryCommonProps & {
     const directoryTrees = useLocalDirectoryTrees(treesResource, localSongs);
     const local = useLibraryHomeLocal({ localSongs, localPlaylists, catalog, activeRow });
     const { snapshot: actionState, importBusy } = useLibraryHomeActions(homeActions);
+    const batchConfig = useLocalHomeBatchConfig({
+        controller: directoryActions,
+        selectionType: local.batchSelectionType,
+        trees: directoryTrees.trees,
+        reloadTrees: directoryTrees.reload,
+        reloadAllTrees: directoryTrees.reloadAll,
+    });
     const activeSection = local.activeSection;
 
     // 三个导入动作都不需要网格的界面：导入文件夹与刷新直接交给首页动作控制器，歌单文件用一个隐藏的文件选择框。
@@ -203,7 +213,8 @@ export const LibraryMasonryLocalList: React.FC<LibraryMasonryCommonProps & {
             items: activeSection.cards,
             isLoading: false,
             actions: localActions.map(action => ({ id: action.id, label: t(action.labelKey), disabled: action.disabled })),
-            batchSelectionType: null,
+            batchSelectionType: batchConfig ? batchConfig.selectionType : null,
+            ...(activeSection.key === 'folders' ? { directoryTrees: directoryTrees.trees } : {}),
         }),
         setSection: id => {
             const section = local.sections.find(candidate => candidate.key === id);
@@ -270,6 +281,8 @@ export const LibraryMasonryLocalList: React.FC<LibraryMasonryCommonProps & {
                 items={activeSection.cards}
                 isLoading={false}
                 emptyMessage={activeSection.emptyMessage}
+                batchConfig={batchConfig}
+                directoryTrees={activeSection.key === 'folders' ? directoryTrees.trees : undefined}
                 onOpen={card => homeActions.openLocalGroup(card.raw as LocalLibraryGroup, onOpenGridView)}
             />
         </>

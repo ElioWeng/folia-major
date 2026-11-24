@@ -62,6 +62,9 @@ export interface ModSignatureInfo {
     signedAt: string | null;
 }
 
+/** Where a mod came from: the user mods folder, the source tree (dev builds), or packaged with the app. */
+export type ModTier = 'builtin' | 'override' | 'user' | 'repo' | 'resources';
+
 export interface ModRuntimeInfo {
     id: string;
     name: string;
@@ -101,6 +104,16 @@ export interface ModRuntimeInfo {
      * Folium 2 removes, one line each, e.g. "api.storage.data: removed in Folium 2, use api.storage".
      */
     warnings?: string[];
+    /** Where the mod came from: 'user' (the user mods folder), 'repo' (the source tree's mods/, dev builds), 'resources' (packaged with the app). A list from an older main process has none of it. */
+    tier?: ModTier;
+    /** The mod's source repository (manifest `repository`), or null. */
+    repository?: string | null;
+    /** Where to report the mod's problems (manifest `bugs`), or null. */
+    bugs?: string | null;
+    /** Its `folia` range ran out above, and the user let it load anyway (bound to these files). */
+    rangeOverridden?: boolean;
+    /** It sits in the user mods folder, so the panel can uninstall it (a list from an older main process has no such field). */
+    uninstallable?: boolean;
 }
 
 /*
@@ -240,4 +253,99 @@ export interface ModRuntimeSnapshot {
     capturedAt: number;
     public: FoliumPlaybackSnapshot;
     internal: ModExportHostState;
+}
+
+// ---- The mod market (electron/modSystem/market.cjs): the catalog as the main process normalized it. ----
+
+export interface ModMarketOwner {
+    login: string;
+    /** The owner's page (https), or null. */
+    url: string | null;
+}
+
+export interface ModMarketEntry {
+    id: string;
+    name: string;
+    version: string;
+    author: string | null;
+    description: string | null;
+    origin: 'official' | 'community';
+    channel: 'release' | 'beta';
+    kind: 'standard' | 'source';
+    category: string | null;
+    tags: string[];
+    permissions: string[];
+    experimental: string[];
+    embedOrigins: string[];
+    depends: string[];
+    folia: string | null;
+    hasMain: boolean;
+    owners: ModMarketOwner[];
+    source: string | null;
+    repository: string | null;
+    bugs: string | null;
+    readmeUrl: string | null;
+    keyLabel: string | null;
+    keyId: string | null;
+    signedAt: string | null;
+    addedAt: string | null;
+    updatedAt: string | null;
+    digest: string;
+    download: { url: string; sha256: string; size: number | null };
+    preview: { url: string; width: number | null; height: number | null } | null;
+    /** The mod's page on the market site. */
+    page: string;
+    /** How its `folia` range reads on this Folia (the main process's classifyHostRange). */
+    hostRange: ModHostRangeState;
+    /** The community mods switch is off and keeps this one out. Folium 1.8 has no such switch: the main
+     * process always reports false here (modSystem.cjs), so this only ever reads true on an upstream host. */
+    communityBlocked: boolean;
+}
+
+export type ModHostRangeState = 'ok' | 'too-old' | 'expired' | 'invalid';
+
+export type ModAwesomeKind = 'source' | 'plugin' | 'app' | 'tool' | 'other';
+
+/** An Awesome-Folia entry: a work kept elsewhere, offered as a link only. */
+export interface ModAwesomeEntry {
+    id: string;
+    name: string;
+    kind: ModAwesomeKind;
+    category: string | null;
+    description: string | null;
+    url: string;
+    homepage: string | null;
+    bugs: string | null;
+    owners: ModMarketOwner[];
+    tags: string[];
+    addedAt: string | null;
+    updatedAt: string | null;
+}
+
+export interface ModMarketCategory {
+    id: string;
+    label: { 'zh-CN': string; en: string };
+}
+
+export interface ModMarketCatalog {
+    version: number | null;
+    commit: string | null;
+    origin: string;
+    categories: ModMarketCategory[];
+    mods: ModMarketEntry[];
+    awesome: ModAwesomeEntry[];
+}
+
+export type ModMarketCatalogResult =
+    | { ok: true; catalog: ModMarketCatalog; fetchedAt: number | null; stale: boolean; error?: string; hostVersion?: string | null }
+    | { ok: false; error: string };
+
+export type ModMarketInstallPhase = 'download' | 'verify' | 'install' | 'done' | 'error';
+
+export interface ModMarketProgress {
+    id: string;
+    phase: ModMarketInstallPhase;
+    received?: number;
+    total?: number | null;
+    error?: string;
 }

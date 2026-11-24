@@ -43,6 +43,9 @@
         "remoteActions": "remote.actions",
         "platformRaw": "platform.raw"
     },
+    "market": {
+        "origin": "https://folium-compound.cielaniska.top"
+    },
     "channels": {
         "list": "folia-mods:list",
         "setEnabled": "folia-mods:set-enabled",
@@ -64,10 +67,17 @@
         "callStats": "folia-mods:call-stats",
         "startSettled": "folia-mods:start-settled",
         "startAlive": "folia-mods:start-alive",
+        "uninstall": "folia-mods:uninstall",
+        "allowExpiredRange": "folia-mods:allow-expired-range",
+        "revokeExpiredRange": "folia-mods:revoke-expired-range",
+        "marketCatalog": "folia-mods:market-catalog",
+        "marketReadme": "folia-mods:market-readme",
+        "marketInstall": "folia-mods:market-install",
         "fStateChanged": "folia-mods:state-changed",
         "fExportProgress": "folia-mods:export-progress",
         "fLog": "folia-mods:log",
         "fRpcMessage": "folia-mods:rpc-message",
-        "fSecretChanged": "folia-mods:secret-changed"
+        "fSecretChanged": "folia-mods:secret-changed",
+        "fMarketProgress": "folia-mods:market-progress"
     }
 }

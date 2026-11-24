@@ -16,8 +16,8 @@ Folium 模组系统在窗口里的一半：契约（`folium/contract.ts` 是 cli
 | `src/App.tsx` | `useFoliumHostActions`（`runtime/hostActions.ts`） | 把应用自己的播放、点赞、提示等动作交给 `folium.playback` 和 `folium.ui` |
 | `src/App.tsx` | `FoliumStageLayerSlot`（`folium/registries/stageLayers.tsx`），`app.overlay` | 盖在整个应用上面的模组图层 |
 | `src/bootstrap.tsx` | `startFoliumForMainWindow`、`noteFoliumFirstScreenMounted`（`runtime/mainWindowStart.ts`） | 主窗口在第一屏之前启动模组的 client，最多等一段固定的时间：用户存下的模组歌词动画或背景，要等模组登记了才画得出来 |
-| `src/components/modal/settings/pages/ModsPage.tsx` | `ModManager`、`ModManagerClasses`（`manager/`） | 设置里的模组页 |
-| `src/components/command-palette/surfaces/modsSurface.ts` | 用到时才加载 `manager/ModsPanelTab.tsx` | 命令面板里打开的模组面板 |
+| `src/components/modal/settings/pages/ModsPage.tsx` | `useModMarketStore` 的 `updateCount`（`market/`） | 设置里的模组页：模组系统开关，和打开模组窗口的一行（带可更新数） |
+| `src/components/modal/SettingsModal.tsx` | 用到时才加载 `market/ModsWindow.tsx` | 模组窗口：设置窗口的工作窗口之一，已安装与模组市场合一的视图（仿 VS Code 扩展视图），Esc 与返回关掉它。去掉模组系统时连同 `modsWindow` 子视图一起删 |
 | `src/components/command-palette/globalShortcuts/useGlobalShortcuts.ts`、`src/components/modal/settings/pages/GlobalShortcutsGroup.tsx` | `useFoliumGlobalShortcutCommandIds`、`getFoliumGlobalShortcutCommandIds`、`useFoliumGlobalShortcutCommands`（`folium/registries/globalShortcutCommands.ts`） | 系统级全局快捷键里模组提供的命令（Folium 1.7 `globalShortcut`）：注册键的 hook 只注册此刻登记着的模组命令，设置页把它们列在播放命令后面，并说明绑着的模组命令为什么现在不起作用。按下时走命令面板里同一条命令（`commandPaletteSync.ts` 放进去的），所以执行不另接；去掉模组系统时这两处回到只有宿主播放命令 |
 | `src/components/ProgressBar.tsx` | `FoliumProgressButtons`、`FoliumProgressLayers`、`useFoliumProgressContext`（`folium/registries/progress.tsx`） | 进度条两边的模组按钮和叠在轨道上的模组图层 |
 | `src/components/UnifiedPanel.tsx` | `useFoliumPanelTabs`、`FoliumPanelTabBody`、`FOLIUM_PANEL_TAB_PREFIX`（`folium/registries/playerPanelTabs.tsx`） | 播放器面板里模组的标签页 |
@@ -28,6 +28,7 @@ Folium 模组系统在窗口里的一半：契约（`folium/contract.ts` 是 cli
 | `src/vite-env.d.ts` | `src/mods/types.ts` 里的类型 | `window.electron.mods` 这座桥的类型 |
 | `src/services/wholeQueueWrites.ts` | `noteWholeQueueWrite` / `wholeQueueWritesSoFar`：不引用 `src/mods`；`runtime/queue/` 的替换与撤销往里计数，队列控制器、库控制器与几处恢复读它。`reportYieldedQueue` / `setYieldedQueueListener`：会话恢复与窗口交接为整表写入让路时报告没写进去的那份队列，`runtime/queue/queueReplaceUndo.ts` 听它 | 整表写入（Folium 1.7 `replaceQueue` 和它的撤销）之后，等待中的播放、失败后的延后动作、FM 补歌、舞台编辑、会话恢复与窗口交接不把它盖回去；让路的恢复报告的队列是用户原本的队列，撤销替换时放回它，而不是替换那一刻 store 里的（启动时是空的）。去掉模组系统时可以留着：没有写入者时计数不变、报告没人听，宿主行为不变 |
 | `src/stores/usePlaybackStore.ts` | `replacePlayQueue` | 替换与撤销一次写队列和私人 FM，订阅者只看到一次变化（Folium 1.7 `replaceQueue`） |
+| `src/components/command-palette/commands/modsCommands.ts` | `useModMarketStore`（`market/useModMarketStore.ts`，按需加载） | 命令面板里的「模组」「打开模组市场」「检查模组更新」：都打开模组窗口，最后一条带上 `@updates` 并强制重读目录。去掉模组系统时删这两条命令 |
 | `src/components/command-palette/commands/playbackCommands.ts` | `useFoliumQueueUndoStore`、`undoFoliumQueueReplace`（`runtime/queue/queueReplaceUndo.ts`） | 命令面板里的「撤销模组替换的队列」：提示条会被别的提示顶掉，这里是持久的入口。去掉模组系统时删这条命令 |
 | `src/services/hostExtensionHooks.ts` | 不引用 `src/mods`；`runtime/hostEvents.ts` 和 `folium/experimental.ts` 往里装钩子 | 应用在歌词进来、一首歌开始放的地方调它；没装钩子时原样通过，应用不需要知道有模组。`folium.omni` 的读取绕过钩子（见下一行的 `extensionHooks`） |
 | `src/services/onlineMusic/omni.ts` 的 `getRawRequestInfo`、`describeRawEndpoint`、`requestProviderRaw`，它剥凭据用的 `rawResponse.ts`；`src/types/onlineMusic.ts` 的 `OnlineRawRequestProvider`；平台的 `raw`（网易云：`netease/neteaseRaw.ts` 和 `netease.ts` 的 `requestNeteaseRoute`） | 不引用 `src/mods`；`folium/platformRaw.ts` 调 omni 的这三个方法 | 实验接口 `platform.raw`（Folium 1.7）：以登录的账号调平台后端原始接口的后备通道，只有它用。会话由平台的 provider 补上，哪些接口能调由平台自己的分类表定；去掉模组系统时这几处一起删 |

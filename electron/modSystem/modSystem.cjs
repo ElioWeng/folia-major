@@ -32,12 +32,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { dialog, ipcMain, protocol, safeStorage, shell } = require('electron');
+const electron = require('electron');
+const { dialog, ipcMain, protocol, safeStorage, shell } = electron;
 const Store = require('electron-store').default || require('electron-store');
 
-const { FOLIUM_VERSION, resolveLoadPlan, satisfiesHostRange, parseDependency, permissionGuarding } = require('./manifest.cjs');
+const { FOLIUM_VERSION, resolveLoadPlan, satisfiesHostRange, classifyHostRange, parseDependency, permissionGuarding } = require('./manifest.cjs');
 const { computeModDigest, shortDigest } = require('./modDigest.cjs');
 const { verifyModSignature } = require('./modSignature.cjs');
+const { createModMarket, feedbackUrlOf, resolveMarketOrigin } = require('./market.cjs');
 const { clearDirectoryContents, isBrokenDirectory, measureDirectoryBytes, resolveModStorageDirs } = require('./modFiles.cjs');
 const { createFileGrantStore } = require('./fileGrants.cjs');
 const { resolveFfmpeg, MODS_RUNTIME_DIR } = require('../ffmpeg.cjs');
@@ -212,7 +214,10 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
 
     // Whether a mod may run: the stored approval, bound to the mod's files, and the native
     // dialog that asks for it (approval.cjs).
-    const { writeTrust, isDevSourceMod, resolveTrust, confirmEnableMod } = createModApproval({
+    const {
+        writeTrust, isDevSourceMod, resolveTrust, confirmEnableMod,
+        isRangeOverrideConfirmed, writeRangeOverride, confirmRangeOverride, confirmUninstall,
+    } = createModApproval({
         app, store, enabledKey, getMainWindowSafe, getLocaleKey,
     });
 
@@ -224,6 +229,17 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
             ? `folia-mod://${runtime.manifest.id}/${runtime.manifest.client}?v=${shortDigest(runtime.digest)}`
             : null
     );
+
+    // A mod `uninstallMod` removes: one folder directly in the user mods folder (a zip or market install).
+    // Built-in mods, the source tree and resources/ stay. Its folder there, or null.
+    const userModsFolderOf = (runtime) => {
+        if (!runtime?.dirPath || runtime.tier !== 'user') return null;
+        const userDir = path.resolve(getUserModsDirectory());
+        const relative = path.relative(userDir, path.resolve(runtime.dirPath));
+        const topFolder = relative.split(path.sep)[0];
+        if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative) || !topFolder || topFolder.startsWith('.')) return null;
+        return path.join(userDir, topFolder);
+    };
 
     const publicModState = (runtime) => {
         const entry = mods.get(runtime.manifest.id);
@@ -240,7 +256,16 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
             experimental: entry.manifest.experimental ?? [],
             embedOrigins: entry.manifest.embedOrigins ?? [],
             folia: entry.manifest.folia ?? null,
+            // Where the mod came from (discovery.cjs): 'user', 'repo' or 'resources'.
+            tier: entry.tier ?? null,
+            // Where to take the mod's problems (the panel falls back to the market catalog).
+            repository: entry.manifest.repository ?? null,
+            bugs: entry.manifest.bugs ?? null,
             hasMain: Boolean(entry.manifest.main),
+            // Its `folia` range ran out above and it runs because the user let it through (classifyHostRange 'expired').
+            rangeOverridden: Boolean(entry.rangeOverridden),
+            // What the panel offers to uninstall: the same rule uninstallMod applies.
+            uninstallable: userModsFolderOf(entry) !== null,
             // Client entries are only exposed for mods that are enabled and
             // loaded; the protocol handler enforces the same rule per request.
             clientUrl: entry.status === 'loaded' ? clientUrl(entry) : null,
@@ -313,6 +338,7 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
                 devSource,
                 enabled: trust.enabled,
                 trustStale: trust.trustStale,
+                tier: discovery.tier ?? null,
             });
         });
 
@@ -359,6 +385,7 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
             digest: entry.digest,
             signature: entry.signature,
             devSource: entry.devSource,
+            tier: entry.tier ?? null,
             status,
             error,
             enabled: entry.enabled,
@@ -399,14 +426,20 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
                 nextMods.set(modId, runtime);
                 return;
             }
-            // A mod that names the Folia versions it needs (manifest "folia")
-            // never runs on a host outside that range.
+            // A mod that names the Folia versions it needs (manifest "folia") does not run on a host
+            // outside that range, with one exception: a range that only ran out above ('expired', a
+            // `<0.8.0` written before 0.8.0 shipped) runs when the user let these files through.
             const range = runtime.manifest.folia;
             if (range && !satisfiesHostRange(hostVersion, range)) {
-                runtime.status = 'error';
-                runtime.error = 'host-version-mismatch';
-                nextMods.set(modId, runtime);
-                return;
+                const rangeState = classifyHostRange(hostVersion, range);
+                if (rangeState === 'expired' && isRangeOverrideConfirmed(modId, runtime.digest)) {
+                    runtime.rangeOverridden = true;
+                } else {
+                    runtime.status = 'error';
+                    runtime.error = rangeState === 'expired' ? 'host-range-expired' : 'host-version-mismatch';
+                    nextMods.set(modId, runtime);
+                    return;
+                }
             }
             try {
                 runtime.load((error) => {
@@ -452,6 +485,7 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
                 manifest: brokenManifest(key, discovery),
                 // Its key and placeholder id are a directory name, not a validated id (requireDiscoveredMod).
                 broken: true,
+                tier: discovery.tier ?? null,
                 dirPath: discovery.dirPath,
                 digest: null,
                 status: 'error',
@@ -492,11 +526,17 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
         }
         // Same moment as the digest: the label must describe the bytes being approved.
         const signature = verifyModSignature(runtime.dirPath, runtime.manifest);
-        const confirmed = await confirmEnableMod(runtime, digest, signature);
+        // A `folia` range that only ran out above: the one confirmation says so and lets it load anyway.
+        const hostVersion = typeof app.getVersion === 'function' ? app.getVersion() : null;
+        const rangeExpired = runtime.manifest.folia && classifyHostRange(hostVersion, runtime.manifest.folia) === 'expired'
+            ? { range: runtime.manifest.folia, hostVersion, feedbackUrl: feedbackUrlOf(runtime.manifest) }
+            : null;
+        const confirmed = await confirmEnableMod(runtime, digest, signature, { rangeExpired });
         if (!confirmed) {
             return { ok: false, error: 'enable-declined', mods: listMods() };
         }
         writeTrust(modId, true, digest);
+        if (rangeExpired) writeRangeOverride(modId, digest);
         return { ok: true, mods: loadAll() };
     };
 
@@ -650,6 +690,103 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
         }
     };
 
+    // The mod market (market.cjs): its catalog, README files and installs, all from the market origin.
+    const market = createModMarket({
+        origin: resolveMarketOrigin({ isPackaged: app.isPackaged }),
+        cacheDir: path.join(app.getPath('userData'), 'mod-market'),
+        fetchImpl: (url, init) => electron.net.fetch(url, init),
+        installModFromZip,
+        onProgress: (progress) => sendToRenderer(IPC.fMarketProgress, progress),
+    });
+
+    /*
+     * Loads mods whose `folia` range only ran out above (status 'host-range-expired') after one native
+     * confirmation for all of them; bound to the files of each, so an update asks again.
+     */
+    const allowExpiredRange = async (modIds) => {
+        const hostVersion = typeof app.getVersion === 'function' ? app.getVersion() : null;
+        const targets = (Array.isArray(modIds) ? modIds : [modIds])
+            .map((modId) => (typeof modId === 'string' ? mods.get(modId) : undefined))
+            .filter((runtime) => runtime && runtime.error === 'host-range-expired' && runtime.dirPath)
+            .map((runtime) => ({ runtime, digest: computeModDigest(runtime.dirPath) }))
+            .filter(({ digest }) => Boolean(digest));
+        if (targets.length === 0) {
+            return { ok: false, error: 'no-expired-range', mods: listMods() };
+        }
+        const confirmed = await confirmRangeOverride(targets.map(({ runtime }) => ({
+            name: runtime.manifest.name,
+            id: runtime.manifest.id,
+            range: runtime.manifest.folia,
+            feedbackUrl: feedbackUrlOf(runtime.manifest),
+        })), hostVersion ?? '-');
+        if (!confirmed) {
+            return { ok: false, error: 'range-override-declined', mods: listMods() };
+        }
+        targets.forEach(({ runtime, digest }) => writeRangeOverride(runtime.manifest.id, digest));
+        console.info(`[Mods] loading ${targets.length} mod(s) past their declared Folia range: ${targets.map(({ runtime }) => runtime.manifest.id).join(', ')}`);
+        return { ok: true, mods: loadAll() };
+    };
+
+    // Takes that back: the mod stops and shows its expired range again.
+    const revokeExpiredRange = async (modId) => {
+        if (typeof modId !== 'string') return { ok: false, error: 'mod-not-found', mods: listMods() };
+        writeRangeOverride(modId, null);
+        return { ok: true, mods: loadAll() };
+    };
+
+    /*
+     * Uninstalls a mod from the user mods folder: after a native confirmation its folder goes to the trash
+     * (never deleted outright), its approvals are dropped and its data stays. Mods elsewhere (built in,
+     * the source tree, resources/) are not removed here.
+     */
+    const uninstallMod = async (modId) => {
+        const runtime = typeof modId === 'string' ? mods.get(modId) : undefined;
+        if (!runtime?.dirPath) {
+            return { ok: false, error: 'mod-not-found', mods: listMods() };
+        }
+        const folder = userModsFolderOf(runtime);
+        if (!folder) {
+            return { ok: false, error: 'uninstall-not-user-mod', mods: listMods() };
+        }
+        if (!(await confirmUninstall(runtime, { restoresBuiltin: false }))) {
+            return { ok: false, error: 'uninstall-declined', mods: listMods() };
+        }
+        writeTrust(modId, false, null);
+        writeRangeOverride(modId, null);
+        // Stop it first, so nothing of it holds its files.
+        loadAll();
+        try {
+            await shell.trashItem(folder);
+        } catch (error) {
+            console.warn(`[Mods] ${modId}: could not move its folder to the trash`, error);
+            return { ok: false, error: 'uninstall-trash-failed', mods: loadAll() };
+        }
+        console.info(`[Mods] ${modId}: uninstalled, its folder moved to the trash`);
+        return { ok: true, mods: loadAll() };
+    };
+
+    /*
+     * The catalog as the window shows it: each mod also says how its `folia` range reads on this Folia
+     * (classifyHostRange; 'ok' without one). Folium 1.8 has no community-mods switch, so nothing keeps
+     * a listed mod out (`communityBlocked` is always false).
+     */
+    const describeMarketCatalog = (result) => {
+        if (!result?.ok) return result;
+        const hostVersion = typeof app.getVersion === 'function' ? app.getVersion() : null;
+        return {
+            ...result,
+            hostVersion,
+            catalog: {
+                ...result.catalog,
+                mods: result.catalog.mods.map((entry) => ({
+                    ...entry,
+                    hostRange: entry.folia ? classifyHostRange(hostVersion, entry.folia) : 'ok',
+                    communityBlocked: false,
+                })),
+            },
+        };
+    };
+
     const notifyStateChanged = () => sendToRenderer(IPC.fStateChanged, listMods());
     // Folium 1.6 only: a running mod used an old name, so its row has a new warning (deprecated.cjs).
     const stopOldNameWarnings = onOldNameWarning(notifyStateChanged);
@@ -729,6 +866,14 @@ const createModSystem = ({ app, BrowserWindow, getMainWindow, getLocaleKey, isFe
         handle(IPC.ffmpegStatus, async () => ({ ffmpeg: await probeFfmpeg() }));
         handle(IPC.openDirectory, () => openModsDirectory());
         handle(IPC.installZip, (_event, zipPath) => installModFromZip(zipPath));
+        // The mods panel: uninstall a mod from the user folder, and load mods past an expired `folia` range.
+        handle(IPC.uninstall, (_event, modId) => uninstallMod(modId));
+        handle(IPC.allowExpiredRange, (_event, modIds) => allowExpiredRange(modIds));
+        handle(IPC.revokeExpiredRange, (_event, modId) => revokeExpiredRange(modId));
+        // The mod market: the window names a mod id; every URL and path is the market's own.
+        handle(IPC.marketCatalog, async (_event, options) => describeMarketCatalog(await market.getCatalog({ force: Boolean(options?.force) })));
+        handle(IPC.marketReadme, (_event, url) => market.getReadme(url));
+        handle(IPC.marketInstall, (_event, modId) => market.install(modId));
         handle(IPC.storageUsage, (_event, modId) => getModStorageUsage(modId));
         handle(IPC.clearCache, (_event, modId) => clearModCache(modId));
         // What the gate counted for each mod's Node entry, for the mod's row in Settings.

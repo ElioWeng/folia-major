@@ -35,17 +35,16 @@ describe('library suite registry', () => {
         expect(getLibrarySuite('masonry')?.labelKey).toBe('libraryTui.rendererMasonry');
     });
 
-    it('renders the list and masonry homes themselves and falls back to grid for collection, artist and account', () => {
-        // 两套新 suite v1 只实现首页：集合页、歌手页与账户 surface 都不声明，整体回退网格。
+    it('renders the list and masonry surfaces themselves: home, collection, artist and account (P8)', () => {
+        // P8 起两套新 suite 四个 surface 都声明，不再回退网格。
         for (const suiteId of ['list', 'masonry'] as const) {
-            expect(resolveLibrarySurface('home', suiteId)).toMatchObject({ suiteId, isFallback: false });
-            expect(resolveLibrarySurface('home', suiteId).component)
-                .not.toBe(resolveLibrarySurface('home', 'grid').component);
-            for (const surface of ['collection', 'artist', 'account'] as const) {
+            for (const surface of ['home', 'collection', 'artist', 'account'] as const) {
                 const resolved = resolveLibrarySurface(surface, suiteId);
-                expect(resolved).toMatchObject({ suiteId: 'grid', isFallback: true });
-                expect(resolved.component).toBe(resolveLibrarySurface(surface, 'grid').component);
+                expect(resolved).toMatchObject({ suiteId, isFallback: false });
+                expect(resolved.component).not.toBe(resolveLibrarySurface(surface, 'grid').component);
             }
+            expect([...resolveLibrarySurfaceActions('account', suiteId).actions].sort())
+                .toEqual([...LIBRARY_ACCOUNT_ACTION_IDS].sort());
         }
     });
 
@@ -159,6 +158,24 @@ describe('library suite registry', () => {
         expect([...resolveLibrarySurfaceActions('home', 'grid').actions].sort()).toEqual(homeWithoutExploreCards);
         expect([...resolveLibrarySurfaceActions('home', 'tui').actions].sort()).toEqual(homeWithoutExploreCards);
         expect([...resolveLibrarySurfaceActions('home', 'bravais').actions].sort()).toEqual([...LIBRARY_HOME_ACTION_IDS].sort());
+        // P8：列表与瀑布流的集合页是 TUI 那一套减去每日推荐日期（没有日期选择器），歌手页是全部 11 个动作
+        // （含 TUI 没有的「全部歌曲」）；首页是探索页卡片那一对之外的全部首页动作。
+        for (const suiteId of ['list', 'masonry'] as const) {
+            expect(resolveLibrarySurfaceActions('collection', suiteId)).toEqual({
+                actions: [
+                    'play', 'enqueue', 'play-scope', 'enqueue-scope', 'filter', 'sort', 'reload', 'resume-sync',
+                    'remove-entry', 'subscribe', 'rename', 'delete-collection', 'resync-folder', 'resync-all-folders',
+                    'export-playlist', 'edit-entity', 'organize-song-info', 'match-song',
+                    'open-album', 'open-artist',
+                ],
+                extraActions: [],
+            });
+            expect(LIBRARY_ACTION_IDS.filter(action => !resolveLibrarySurfaceActions('collection', suiteId).actions.includes(action)))
+                .toEqual(['collect', 'collect-scope', 'save-to-playlist', 'set-cover', 'add-to-playlist', 'create-playlist', 'daily-date']);
+            expect([...resolveLibrarySurfaceActions('artist', suiteId).actions].sort()).toEqual([...LIBRARY_ARTIST_ACTION_IDS].sort());
+            expect([...resolveLibrarySurfaceActions('home', suiteId).actions].sort()).toEqual(homeWithoutExploreCards);
+            expect([...resolveLibrarySurfaceActions('account', suiteId).actions].sort()).toEqual([...LIBRARY_ACCOUNT_ACTION_IDS].sort());
+        }
         // 账户（A5 / A6）：两套都实现全部 7 个账户动作（TUI 的诊断只复制报告，后端重启是 Enter）。
         expect(resolveLibrarySurface('account', 'grid').declaredActions).toEqual({ actions: LIBRARY_ACCOUNT_ACTION_IDS, extraActions: [] });
         expect([...resolveLibrarySurfaceActions('account', 'tui').actions].sort()).toEqual([...LIBRARY_ACCOUNT_ACTION_IDS].sort());

@@ -30,6 +30,7 @@ import { FOLIUM_PANEL_TAB_PREFIX, FoliumPanelTabBody, useFoliumPanelTabs } from 
 import { countRender } from '../dev/renderCount';
 import { useAppViewStore } from '../stores/useAppViewStore';
 import { openScratchpadQueueCanvas } from '../stores/useScratchpadStore';
+import { openPlaybackHistory } from './playback-history/playbackHistoryStore';
 
 // src/components/UnifiedPanel.tsx
 // The playing page's panel: which tabs there are for the playing song, and what each one is given.
@@ -438,6 +439,11 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                         // 在速记簿里展开队列：面板收起来，让开给展开的速记簿画布。
                         onOpenScratchpadQueue={() => {
                             openScratchpadQueueCanvas();
+                            onToggle();
+                        }}
+                        // 打开全局「最近播放」页：面板收起来，让开给那扇窗。
+                        onOpenPlaybackHistory={() => {
+                            openPlaybackHistory();
                             onToggle();
                         }}
                         // TODO: Define cross-source playlist export before enabling playlist creation for mixed queues.

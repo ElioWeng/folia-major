@@ -92,6 +92,11 @@ const parseVersion = (version) => {
     return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
 };
 
+// The running app's own version. A Cielo or release-candidate build is `0.7.27-alpha.1795177495`: it has the
+// interfaces of 0.7.27, so a mod's `folia` range is checked against that base version (and a build suffix
+// after `+` is dropped the same way). Mod versions themselves stay plain x.y.z.
+const parseHostVersion = (version) => parseVersion(String(version ?? '').trim().replace(/^([0-9]+\.[0-9]+\.[0-9]+)[-+][0-9A-Za-z.+-]+$/, '$1'));
+
 const compareVersions = (left, right) => {
     if (left.major !== right.major) return left.major - right.major;
     if (left.minor !== right.minor) return left.minor - right.minor;
@@ -148,7 +153,7 @@ const parseHostRange = (range) => {
 
 const satisfiesHostRange = (version, range) => {
     const comparators = parseHostRange(range);
-    const parsed = parseVersion(version);
+    const parsed = parseHostVersion(version);
     if (!comparators || !parsed) {
         return false;
     }
@@ -163,6 +168,44 @@ const satisfiesHostRange = (version, range) => {
             default: return order === 0;
         }
     });
+};
+
+/*
+ * Why a host version is outside a `folia` range, so the loader can tell a mod the host is too old for from
+ * one whose declared range merely ran out above (a `<0.8.0` written before 0.8.0 shipped):
+ *   'ok'       the version satisfies the range;
+ *   'too-old'  some lower bound fails, or an exact version (`=1.2.3`, or a bare `1.2.3`) does not match:
+ *              the mod needs interfaces this host does not have, or pins a different host version;
+ *   'expired'  every lower bound holds and only upper bounds (`<`, `<=`, the major of `^`) fail: the user
+ *              may load it anyway;
+ *   'invalid'  the range or the version does not parse.
+ */
+const classifyHostRange = (version, range) => {
+    const comparators = parseHostRange(range);
+    const parsed = parseHostVersion(version);
+    if (!comparators || !parsed) {
+        return 'invalid';
+    }
+    let expired = false;
+    for (const { operator, version: bound } of comparators) {
+        const order = compareVersions(parsed, bound);
+        switch (operator) {
+            case '>=': if (order < 0) return 'too-old'; break;
+            case '>': if (order <= 0) return 'too-old'; break;
+            case '<=': if (order > 0) expired = true; break;
+            case '<': if (order >= 0) expired = true; break;
+            case '^':
+                if (order < 0) return 'too-old';
+                if (parsed.major !== bound.major) expired = true;
+                break;
+            default:
+                // An exact version (`=1.2.3`, or a bare `1.2.3`): any host that is not exactly that
+                // version fails a hard requirement, not an upper bound that ran out. A newer host is
+                // not a mod the user may load anyway, but one built for a different host version.
+                if (order !== 0) return 'too-old';
+        }
+    }
+    return expired ? 'expired' : 'ok';
 };
 
 // A relative path inside the mod directory: no traversal, no backslashes, no absolute paths.
@@ -184,6 +227,20 @@ const isHttpsOrigin = (value) => {
     try {
         const url = new URL(value);
         return url.protocol === 'https:' && url.origin === value;
+    } catch {
+        return false;
+    }
+};
+
+/*
+ * `repository` and `bugs` are full https links (the source repository and where to report
+ * problems), shown in the mods panel so a user takes a mod's problem to its author. No credentials in them.
+ */
+const isHttpsLink = (value) => {
+    if (typeof value !== 'string' || value.length > 512) return false;
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' && url.username === '' && url.password === '';
     } catch {
         return false;
     }
@@ -211,6 +268,9 @@ const validateManifest = (raw) => {
         embedOrigins: Array.isArray(raw.embedOrigins) ? raw.embedOrigins : [],
         folia: raw.folia ?? null,
         preview: raw.preview ?? null,
+        // Links for the mods panel (isHttpsLink).
+        repository: raw.repository ?? null,
+        bugs: raw.bugs ?? null,
     };
     // Folium 1.6 only (deprecated.cjs): an old permission id is read as its new one, and a field
     // mod.json does not have is a warning, not the error below.
@@ -305,6 +365,11 @@ const validateManifest = (raw) => {
 
     if (manifest.folia !== null && !parseHostRange(manifest.folia)) {
         errors.push(`mod.folia ${JSON.stringify(manifest.folia)} is not a supported version range (e.g. ">=0.7.0 <0.8.0")`);
+    }
+    for (const field of ['repository', 'bugs']) {
+        if (manifest[field] !== null && !isHttpsLink(manifest[field])) {
+            errors.push(`mod.${field} must be an https link like "https://github.com/me/my-mod"`);
+        }
     }
 
     return errors.length > 0 ? fail(errors) : ok(manifest);
@@ -435,6 +500,7 @@ module.exports = {
     parseDependency,
     satisfiesRange,
     satisfiesHostRange,
+    classifyHostRange,
     parseHostRange,
     validateManifest,
     resolveLoadOrder,
