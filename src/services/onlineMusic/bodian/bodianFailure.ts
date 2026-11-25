@@ -1,6 +1,6 @@
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import type { OnlineFailureDetail, OnlineFailureOperation } from '../../../types/onlineMusic';
-import { BODIAN_BRIDGE_FAILED, BODIAN_NEEDS_DESKTOP } from './bodianTransport';
+import { BODIAN_API_BASE_MISSING, BODIAN_BRIDGE_FAILED } from './bodianTransport';
 
 // src/services/onlineMusic/bodian/bodianFailure.ts
 // What a Bodian request for a song's audio or a collection's tracks that failed hands to the shared
@@ -16,8 +16,8 @@ const PREVIEW_UNAVAILABLE = 'Bodian preview is unavailable';
 
 export const describeBodianFailure = (_operation: OnlineFailureOperation, error: unknown): OnlineFailureDetail | null => {
     if (!(error instanceof OnlineProviderError) || error.providerId !== 'bodian') return null;
-    // This page has no desktop bridge (the web build): Bodian cannot be used here at all.
-    if (error.message === BODIAN_NEEDS_DESKTOP) return { case: 'not-configured' };
+    // The Web build has no Bodian backend configured: the same "not configured" case.
+    if (error.code === 'unavailable' && error.message === BODIAN_API_BASE_MISSING) return { case: 'not-configured' };
     // The bridge itself failed (the main process threw): the local service, not the network.
     if (error.message === BODIAN_BRIDGE_FAILED) return { case: 'local-service-stopped' };
     // Without a session the package answers a right it was not given with auth-required: nobody is signed in.
@@ -27,7 +27,9 @@ export const describeBodianFailure = (_operation: OnlineFailureOperation, error:
     // Signed in, the account lacks the right (status 7); Bodian does not say whether a membership or a purchase.
     if (error.code === 'not-playable' && error.message === ADDITIONAL_RIGHTS) return { case: 'entitlement-required' };
     if (error.code === 'not-playable' && error.message === PREVIEW_UNAVAILABLE) return { case: 'preview-only' };
-    // A status outside 2xx: "Bodian HTTP 503".
+    // A status outside 2xx. The Web backend puts the status on the error itself; the desktop
+    // bridge only has the sentence ("Bodian HTTP 503"), so read the field first, then the sentence.
+    if (typeof error.httpStatus === 'number') return { httpStatus: error.httpStatus };
     const status = /^Bodian HTTP (\d{3})$/.exec(error.message)?.[1];
     if (status) return { httpStatus: Number(status) };
     // Bodian answered with a code other than 200: "Bodian rejected the request (code 20018)". 20018

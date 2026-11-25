@@ -2054,7 +2054,7 @@ export default {
     "foliaSectionTags": "Tags",
     "foliaTagsEmpty": "No tags yet. Tag songs on the scratchpad’s Moments page and they show up here.",
     "foliaTagDescription": "Tag",
-    "welcome": "Welcome to Music",
+    "welcome": "Welcome to Folia",
     "lattice": "Queue collage",
     "latticeLabel": "Queue collage",
     "latticeExplore": "Explore collage",

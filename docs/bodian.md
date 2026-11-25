@@ -1,9 +1,29 @@
-# 波点音乐桌面接入
+# 波点音乐桌面与网页接入
 
-波点使用独立的 `bodian` provider。普通在线操作经过 Omni；renderer 通过受限 IPC 调用主进程，
+波点使用独立的 `bodian` provider。普通在线操作经过 Omni；桌面端 renderer 通过受限 IPC 调用主进程，
 主进程使用固定版本的 [`bodian-music-api@0.1.2`](https://www.npmjs.com/package/bodian-music-api)。
 协议代码、请求签名、接口参数、分页游标和专用歌词解码在
-[独立仓库](https://github.com/Mintcolour/bodian-music-api) 维护。
+[独立仓库](https://github.com/Mintcolour/bodian-music-api) 维护。网页版走同源的 Vercel Serverless
+包装器（`api-ts/bodian.ts`，见下“网页版”一节），不经主进程。
+
+## 网页版
+
+- 入口：`api-ts/bodian.ts` 编成入库的 `api/bodian.js`（Node Runtime），`vercel.json` 把
+  `/api/bodian/:path*` rewrite 到扁平入口；前端 `VITE_BODIAN_API_BASE` 填 `/api/bodian`，
+  没填时波点在网页版显示未配置（与酷狗、QQ 同款）。
+- 会话不在服务端留存：前端每次 POST 都在 body 里带上 `{ uid, token, user }` 全套，包装器按
+  请求建内存 store 种子给包用；应答信封回当前会话，包清掉它时回 null，前端跟着清掉存着的
+  会话。token 不进 URL、不写日志。
+- 扫码四个操作（key/create/check/cancel）走 handler 内单例：码存在包实例的内存 Map 里，
+  轮询要打到同一暖容器；冷启动或换实例时轮询看到 expired，前端重取码即可。确认登录后
+  会话立刻读进信封并清空单例里的会话，不留在容器内存里；扫码调用超时或抛错时也清空。
+  扫码四个操作只认 POST，key 不进 GET 的 URL（不进访问日志）。
+- 超时：上游调用默认 8 秒，`audio` 一次操作连调两次、单独给 20 秒（`BODIAN_API_TIMEOUT_MS`
+  可覆盖默认值，`audio` 不低于 20 秒）；没答上话回 502/504。写操作（喜欢/歌单增删）超时后
+  前端不自动重试——超时只表示没等到答复，服务端可能已生效，重试会重复写入。
+- 实测（2026-11-25，见 `~/workspace/folia-bodian-worklog.md`）：匿名搜索通；匿名免费曲能拿
+  整首播放地址（该地址 Range 请求回 HTTP 206、真实字节）；VIP 曲匿名只给 29 秒试听片段，要整首须
+  扫码登录——扫码由用户自己做。个别免费曲 `audioUrl` 回空 data，属上游按曲目而异的行为。
 
 ## 仓库边界
 

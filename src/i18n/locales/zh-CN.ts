@@ -2054,7 +2054,7 @@ export default {
     "foliaSectionTags": "标签",
     "foliaTagsEmpty": "还没有标签。在速记簿「时刻」页给歌打上标签，这里就会出现。",
     "foliaTagDescription": "标签",
-    "welcome": "欢迎使用 Music",
+    "welcome": "欢迎使用 Folia",
     "lattice": "队列拼贴",
     "latticeLabel": "队列拼贴",
     "latticeExplore": "探索拼贴",

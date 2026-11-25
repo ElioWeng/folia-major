@@ -53,13 +53,15 @@
   - 升级改根目录和 `deploy/docker/qq-api/` 两处，再按 `npm run build:vercel-api` 重新生成 `api/qq.js`。
   - 按数字 songid 查歌不走后端：3.3.3 的 `/getSongInfo` 把 songid 当字符串交给 QQ，QQ 只认数字（2026-10-21 实测），serverless 的这条路由 songmid 必填。上游修好后也不改回来：用户自己部署的后端版本跟不上。QQ 改了 musicu 的协议或子请求上限时，用 `node test/manual/qq_musicu_song_detail_probe.mjs` 复查（加 `--relay <网页部署的源>` 查中转出口）。
 
-## 波点（`bodian`，仅桌面端）
+## 波点（`bodian`，桌面端 + 网页版）
 
 - **上游**：库 `bodian-music-api`（仓库 Mintcolour/bodian-music-api），请求签名、扫码、目录、播放、曲库、写入和歌词解码都在包里。
-- **版本**：0.1.2，钉死在根目录 `package.json`。网页版没有波点，Docker 里也没有。
-- **怎么用**：主进程直接调包，不起服务也不开端口（`electron/bodian/bodianApiBridge.cjs`）；IPC 只放行包导出的 `BODIAN_OPERATIONS` 里的操作。会话存在 `electron/bodian/session.cjs`，音频和封面的跨域在 `electron/bodian/mediaCors.cjs`。
+- **版本**：0.1.2，钉死在根目录 `package.json`。Docker 里没有波点。
+- **怎么用**：
+  - 桌面端：主进程直接调包，不起服务也不开端口（`electron/bodian/bodianApiBridge.cjs`）；IPC 只放行包导出的 `BODIAN_OPERATIONS` 里的操作。会话存在 `electron/bodian/session.cjs`，音频和封面的跨域在 `electron/bodian/mediaCors.cjs`。
+  - 网页版：Vercel Serverless 包装器 `api-ts/bodian.ts`（`npm run build:vercel-api` 编成入库的 `api/bodian.js`，Node Runtime，`vercel.json` 把 `/api/bodian/:path*` rewrite 到扁平入口），`VITE_BODIAN_API_BASE` 填 `/api/bodian`。包装层只暴露 transport 的 28 个操作（操作表与 transport 的 `BODIAN_OPERATIONS` 双向核对）；会话不在服务端留存，前端每次 POST 都在 body 里带上 `{ uid, token, user }` 全套，包装器按请求建内存 store 种子，应答信封 `{ status, body, session }` 回当前会话，包清掉会话时回 null，前端跟着清；扫码四个操作走 handler 内单例（码存在包实例的内存 Map 里，轮询要打到同一暖容器，与酷狗“设备身份容器内只生成一次”同一假设）；设备标识容器内只生成一次（32 位小写 hex，`BODIAN_DEVICE_ID` 可覆盖）；上游调用默认 8 秒超时（`BODIAN_API_TIMEOUT_MS` 可覆盖），`audio` 一次操作连调两次上游、单独给 20 秒；写操作（喜欢/歌单增删）超时后前端不自动重试（调用可能已在服务端生效，重试会重复写入）；包答了话的失败 HTTP 200 透传 `{ error: { code, message } }`，没答上话才回结构化 502/504；上游限流被包折成 200 + `{ error: { code: 'network' } }`，包装器不回 429，transport 的 429/`Retry-After` 分支只防中间层（CDN/代理自己回 429）。包体积约 1.7MB（包 112K + `qrcode` 888K + 其子依赖 656K），远小于 50MB 上限。
 - **我们改了什么**：不改包。协议上的问题在包的仓库里修好、发新版本，Folia 再升级依赖。
-- **上游变了怎么跟**：规则和验收步骤见 [`docs/bodian.md`](../../../docs/bodian.md) 的“会话”“验证”两节（版本必须钉死，锁文件只用 npm 上的版本）。测试里 `test/unit/onlineMusic/bodianAlbumPaging.test.ts`、`test/unit/gridView/bodianCollectionPaging.test.ts`、`test/unit/onlineMusic/loginFailurePlatforms.test.ts` 用真的 `createBodianApi`，只把发请求的那一层换成测试里写好的答复：包的接口或翻页规则变了，这几条会失败。`test/unit/electron/bodianApiBridge.test.ts` 管 IPC 和会话。
+- **上游变了怎么跟**：规则和验收步骤见 [`docs/bodian.md`](../../../docs/bodian.md) 的“会话”“验证”两节（版本必须钉死，锁文件只用 npm 上的版本）。测试里 `test/unit/onlineMusic/bodianAlbumPaging.test.ts`、`test/unit/gridView/bodianCollectionPaging.test.ts`、`test/unit/onlineMusic/loginFailurePlatforms.test.ts` 用真的 `createBodianApi`，只把发请求的那一层换成测试里写好的答复：包的接口或翻页规则变了，这几条会失败。`test/unit/electron/bodianApiBridge.test.ts` 管 IPC 和会话。网页版包装层单测 `test/unit/onlineMusic/bodianServerless.test.ts` 用替身代替包，守路径映射、会话随请求走、扫码单例、超时和错误分类，另有一组用真包 + 测试里写好的 HTTP 答复跑扫码全程；同样抓不到上游改了答复。匿名搜索、匿名免费曲整首播放地址与 VIP 试听的实测见工作日志 `~/workspace/folia-bodian-worklog.md`（2026-11-25）。
 
 ## YouTube Music（`ytm`，仅桌面端）
 

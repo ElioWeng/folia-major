@@ -33,6 +33,11 @@ export const CREDENTIAL_WRITERS = {
         // 会话值的存取原语本身：键由调用方给，调用方受这张表约束
         writeProviderSessionValue: ['*'],
     },
+    'src/services/onlineMusic/bodian/bodianTransport.ts': {
+        // 确认的扫码登录带来的会话：token 与 userid 整对写入，公开资料同行；
+        // 包清掉会话（鉴权被拒）时整组清除。只在会话真的变了时写。
+        rememberWebSession: ['token', 'userid'],
+    },
     'src/services/onlineMusic/kugou/kugouTransport.ts': {
         // 确认的扫码登录（status 4）带来的 cookie 和账号，token 与 userid 整对写入
         rememberConfirmedSignIn: ['token', 'userid', 'cookie'],
