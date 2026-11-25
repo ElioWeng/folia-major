@@ -92,6 +92,30 @@ const normalizeArtists = (raw: any): Artist[] => {
 
 // Accepts the upstream `item_song` payload, the SongResult shape produced by the existing QQ search,
 // and a previously normalized song, so cached songs survive a round trip through this normalizer.
+/**
+ * 歌曲 `action.switch` 的 bit 27（`0x8000000`）：官方各端都放不了的歌（下架，多数只剩 MV）才有，可播的歌都没有
+ * （qq-music-api 3.3.9 起据此给 `playback.maybe-taken-down`）。只认这一位，不推论别的位。
+ */
+const QQ_TAKEN_DOWN_SWITCH_BIT = 0x8000000;
+
+const fieldOf = (value: unknown, key: string): unknown => (
+    value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined
+);
+
+const hasQqTakenDownBit = (action: unknown): boolean => {
+    const value = Number(fieldOf(action, 'switch'));
+    return Number.isSafeInteger(value) && value >= 0 && Math.floor(value / QQ_TAKEN_DOWN_SWITCH_BIT) % 2 === 1;
+};
+
+/** A normalized QQ song's mid: its own qqMid, else the one its sourceRef kept. */
+export const qqSongMidOf = (song: SongResult): string => {
+    const sourceRef = song.sourceRef?.kind === 'online' && song.sourceRef.providerId === 'qq'
+        ? song.sourceRef
+        : undefined;
+    const keptMid = typeof sourceRef?.providerData?.songMid === 'string' ? sourceRef.providerData.songMid : undefined;
+    return (song.qqMid || keptMid || sourceRef?.mediaId || '').trim();
+};
+
 export const normalizeQqSong = (raw: unknown): UnifiedSong => {
     const item = record(raw);
     const sourceRef = item.sourceRef?.kind === 'online' && item.sourceRef.providerId === 'qq'
@@ -112,7 +136,9 @@ export const normalizeQqSong = (raw: unknown): UnifiedSong => {
         ?? pick(item, 'albummid', 'albumMid')
         ?? pick(providerData, 'albumMid'),
     ) || catalogRefMid(album, 'album');
-    const albumRef = qqCatalogRef('album', albumMid);
+    // 这里做过的歌（缓存、队列回填）照记下的读；上游条目看它自己的 action。
+    const takenDown = sourceRef ? fieldOf(providerData, 'takenDown') === true : hasQqTakenDownBit(fieldOf(item, 'action'));
+    const albumRef: ProviderCatalogRef | undefined = qqCatalogRef('album', albumMid);
     const mediaMid = text(
         pick(file, 'media_mid', 'mediaMid')
         ?? pick(item, 'mediaMid')
@@ -157,6 +183,7 @@ export const normalizeQqSong = (raw: unknown): UnifiedSong => {
                 ['albumMid', albumMid],
                 ['mediaMid', mediaMid],
                 ['originalName', originalName && originalName !== name ? originalName : undefined],
+                ['takenDown', takenDown ? true : undefined],
             ]),
         },
     };

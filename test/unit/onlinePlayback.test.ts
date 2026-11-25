@@ -434,6 +434,22 @@ describe('online QQ lyric candidate plumbing', () => {
         expect(saveLyricsStateMock).not.toHaveBeenCalled();
     });
 
+    // With the best-lyric search on, the lyrics are fetched for the search anyway: an entry saved before chorus origins
+    // (#1333) is not fetched a second time ahead of the audio.
+    it('asks the source for the lyrics once when the cached entry predates chorus origins', async () => {
+        const stale = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'line', words: [], isChorus: true, chorusEffect: 'bars' as const }],
+            isWordByWord: false,
+        };
+        songCacheMock.mockResolvedValue(stale);
+        lyricsMock.mockResolvedValue({ lyrics: null, isPureMusic: false });
+        autoMatchMock.mockResolvedValue(null);
+
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics: vi.fn(), onDone: vi.fn() });
+
+        expect(lyricsMock).toHaveBeenCalledOnce();
+    });
+
     it('lets auto-match ask the song\'s provider for the artist\'s other name', async () => {
         const ytmSong: SongResult = { ...song, sourceRef: { kind: 'online', providerId: 'ytm', mediaId: 'online-song' } };
         lyricsMock.mockResolvedValue({ lyrics: null, isPureMusic: false });

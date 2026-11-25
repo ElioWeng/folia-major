@@ -365,9 +365,7 @@ async function matchUnderArtist(
         if (!hasRenderableLyrics(processed.lyrics)) return null;
 
         const match: AutoMatchBestLyricMatch = {
-            lyrics: access.marksChorusOnFetch
-                ? processed.lyrics
-                : await resolveMatchedLyrics(processed.lyrics, processed, source, song),
+            lyrics: await resolveMatchedLyrics(processed.lyrics, processed, source, song),
             source,
             id: song.id,
             qqMid: song.qqMid,

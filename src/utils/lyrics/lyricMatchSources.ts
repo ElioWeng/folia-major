@@ -57,8 +57,6 @@ export interface LyricSourceAccess {
     knownById?(songId: number | string): number | string | null;
     /** True when the chorus ranges it gives are kept, to be lent to a fetch that marks the chorus itself. */
     sharesChorusRanges?: boolean;
-    /** True when its fetch has marked the chorus already, from the ranges lent to it or from its own text. */
-    marksChorusOnFetch?: boolean;
 }
 
 // A source that needs an account is a source only while one is signed in.
@@ -148,7 +146,6 @@ const OWN_ACCESS: Partial<Record<LyricProviderSource, Partial<LyricSourceAccess>
         search: (query, limit) => searchQQLyrics(query, 1, Math.min(limit, QQ_SEARCH_PAGE_MAX)),
         fetch: async (song, lent) => ({ lyrics: await fetchQQLyrics(song, lent) ?? null, isPureMusic: false }),
         songKey: song => String(song.qqMid ?? song.id),
-        marksChorusOnFetch: true,
     },
     kugou: {
         songKey: song => String(song.kgHash ?? song.id).toUpperCase(),

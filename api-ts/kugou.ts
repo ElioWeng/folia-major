@@ -49,6 +49,7 @@ export const KUGOU_PATH_TO_MODULE: Record<string, string> = {
     '/audio': 'audio',
     '/krm/audio': 'krm_audio',
     '/song/url': 'song_url',
+    '/song/url/new': 'song_url_new',
     '/song/climax': 'song_climax',
     '/search/lyric': 'search_lyric',
     '/lyric': 'lyric',
