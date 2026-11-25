@@ -16,8 +16,9 @@ import { Buffer } from 'node:buffer';
  * Token：`POST https://account.kkbox.com/oauth2/token`，`grant_type=client_credentials`，
  * HTTP Basic Auth。Token 放本处理器的闭包内存变量里缓存（函数容器内有效，冷启动即丢，不落盘、
  * 不进日志）；`expires_in` 以真实响应为准、不硬编码——但它的语义未确认（Python SDK 说是 unix
- * 时间戳，Go SDK 当作秒数，Phase 0 U3），所以 `resolveTokenExpiryMs` 按数值大小双向解释：
- * 大到像 unix 秒时间戳（>= 1e9）就当绝对过期时刻，否则当作从现在起的秒数；读不到合法值就不缓存，
+ * 时间戳，Go SDK 当作秒数，Phase 0 U3），所以 `resolveTokenExpiryMs` 按数值大小三向解释：
+ * 大到像 unix 毫秒时间戳（>= 1e12）已是毫秒、不再换算，大到像 unix 秒时间戳（>= 1e9）就当
+ * 绝对过期时刻，否则当作从现在起的秒数；读不到合法值就不缓存，
  * 下次请求重新换。另扣 60 秒安全余量：依据是避免 token 在临近过期时因时钟偏差或在途请求被上游
  * 拒收；401 重取重试是第二道防线。并发只发一次换 Token 请求（单飞）；上游 401 时丢弃缓存 Token、
  * 重取后重试一次，第二次仍 401 就报 502。

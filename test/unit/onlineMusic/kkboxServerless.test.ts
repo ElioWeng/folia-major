@@ -228,7 +228,7 @@ describe('KKBOX Vercel wrapper', () => {
     });
 
     it('accepts a unix-timestamp-style expires_in as a real expiry and caches the token', () => {
-        // 双向解释的另一支：数值大到像 unix 秒时间戳时当绝对时刻；这里只验证换算函数本身。
+        // 三向解释的秒时间戳一支：数值大到像 unix 秒时间戳时当绝对时刻；这里只验证换算函数本身。
         const now = Date.now();
         const futureEpochSeconds = Math.floor(now / 1000) + 3600;
         const expiry = resolveTokenExpiryMs(futureEpochSeconds, now);
