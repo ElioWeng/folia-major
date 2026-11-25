@@ -28,6 +28,7 @@ const OPERATION_MODULES = {
   audio: ['audio'],
   krm_audio: ['krm_audio'],
   song_url: ['song_url'],
+  song_url_new: ['song_url_new'],
   song_climax: ['song_climax'],
   search_lyric: ['search_lyric'],
   lyric: ['lyric'],
