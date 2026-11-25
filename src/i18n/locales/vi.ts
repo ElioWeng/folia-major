@@ -2135,6 +2135,7 @@ export default {
     "spotify": "Spotify",
     "qishui": "Qishui",
     "fnmusic": "fnOS",
+    "kkbox": "KKBOX",
   },
   "globalLyricOffset": {
     "title": "Độ lệch thời gian toàn cục",

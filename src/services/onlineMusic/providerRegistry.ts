@@ -12,6 +12,7 @@ import { qishuiProvider } from './qishui/qishuiProvider';
 import { appleMusicProvider } from './appleMusic/appleMusicProvider';
 import { fnmusicProvider } from './fnmusic/fnmusicProvider';
 import { spotifyWebProvider } from './spotifyWeb/spotifyWebProvider';
+import { kkboxProvider } from './kkbox/kkboxProvider';
 
 // src/services/onlineMusic/providerRegistry.ts
 
@@ -127,3 +128,4 @@ registerOnlineMusicProvider(qishuiProvider);
 registerOnlineMusicProvider(appleMusicProvider);
 registerOnlineMusicProvider(fnmusicProvider);
 registerOnlineMusicProvider(spotifyWebProvider);
+registerOnlineMusicProvider(kkboxProvider);

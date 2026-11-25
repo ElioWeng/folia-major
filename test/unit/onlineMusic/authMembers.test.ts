@@ -56,11 +56,14 @@ const AUTH_MEMBERS: Record<string, string[]> = {
     fnmusic: [
         'checkLogin', 'describeLoginFailure', 'getLoginForm', 'getLoginStatus', 'getLoginTexts', 'logout', 'startLogin', 'submitLoginForm',
     ],
+    // No user sign-in at all: the app-level token lives in the server-side middle layer,
+    // so there is no `auth` member to list.
+    kkbox: [],
 };
 
 describe('the sign-in members of each built-in platform', () => {
     it.each(Object.entries(AUTH_MEMBERS))('%s has exactly these', (providerId, members) => {
-        expect(Object.keys(getOnlineMusicProvider(providerId)!.auth!).sort()).toEqual(members);
+        expect(Object.keys(getOnlineMusicProvider(providerId)?.auth ?? {}).sort()).toEqual(members);
     });
 
     it('has a row for every built-in platform', () => {
