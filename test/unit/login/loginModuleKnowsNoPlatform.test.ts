@@ -45,15 +45,18 @@ describe('what each platform declares for the sign-in window', () => {
             qishui: { letter: '汽', color: '#19a58c' },
             appleMusic: { letter: 'A', color: '#fa243c' },
             spotifyWeb: { letter: 'S', color: '#22c55e' },
+            kkbox: { letter: 'K', color: '#0284c7' },
         });
     });
 
     it('its title and note, as text keys', () => {
         // The second lines a platform declares for single cases are pinned in loginView.test.ts.
-        const texts = Object.fromEntries(listOnlineMusicProviders().map(provider => {
-            const { title, note } = omni.getLoginTexts(provider.id)!;
-            return [provider.id, { title, note }];
+        const texts = Object.fromEntries(listOnlineMusicProviders().flatMap(provider => {
+            const loginTexts = omni.getLoginTexts(provider.id);
+            return loginTexts ? [[provider.id, { title: loginTexts.title, note: loginTexts.note }]] : [];
         }));
+        // A platform with no sign-in declares no title or note.
+        expect(omni.getLoginTexts('kkbox')).toBeNull();
         expect(texts).toEqual({
             netease: { title: 'home.loginTitle', note: 'home.loginNote' },
             kugou: { title: 'home.loginTitleKugou', note: 'home.loginNoteKugou' },

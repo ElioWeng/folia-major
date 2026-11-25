@@ -2409,6 +2409,7 @@ export default {
     "spotify": "Spotify",
     "qishui": "汽水",
     "fnmusic": "飞牛",
+    "kkbox": "KKBOX",
   },
   "globalLyricOffset": {
     "title": "全局时间偏移",

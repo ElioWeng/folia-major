@@ -39,6 +39,7 @@ export const PLATFORM_NAMES = {
     appleMusic: /applemusic|apple music|苹果音乐/i,
     'spotifyWeb': /spotifyweb/i,
     fnmusic: /fnmusic|飞牛/i,
+    kkbox: /kkbox/i,
 } as const;
 
 export type CountedPlatform = keyof typeof PLATFORM_NAMES;

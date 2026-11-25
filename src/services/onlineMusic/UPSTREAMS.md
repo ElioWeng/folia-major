@@ -116,6 +116,15 @@
 - **前置条件（上线前）**：① Spotify 开发者应用与 Client ID（免费创建，`VITE_SPOTIFY_CLIENT_ID`，部署时在 Vercel 环境变量里设置）；② redirect URI 登记并指向部署域名根路径；③ 用户需 Spotify Premium 订阅才能播全曲，否则仅 30 秒试听。`VITE_SPOTIFY_WEB_API_BASE` 保持空着不用，不把桌面版的 librespot / partner 接口调用抠出来复用到 Web。
 - **测试**：`test/unit/spotifyWeb/` 覆盖归一化、能力边界、失败分类、PKCE 授权（假 Client ID + mock fetch，不发真实请求）、transport（401 续期重试、403 `PREMIUM_REQUIRED`、429 `Retry-After`）与外部播放 steering（假 `window.Spotify` 播放器）。
 
+## KKBOX（`kkbox`，窄版 Phase 1：元数据 + 跳官方播放）
+
+- **上游**：KKBOX Open API v1.1（`https://api.kkbox.com/v1.1/`，搜索 `/v1.1/search`、歌曲 `/v1.1/tracks/{id}`、歌手 `/v1.1/artists/{id}`、专辑 `/v1.1/albums/{id}`、排行榜 `/v1.1/charts`、精选歌单 `/v1.1/featured-playlists`、新歌歌单 `/v1.1/new-hits-playlists`、分享歌单 `/v1.1/shared-playlists/{id}`、曲风/心情电台 `/v1.1/genre-stations`、`/v1.1/mood-stations`）。官方 API 参考：https://docs-en.kkbox.codes/v1.1/reference；开发者站：https://developer.kkbox.com/；JS SDK 文档：https://kkbox.github.io/OpenAPI-JavaScript/。
+- **版本**：无 npm 包可钉：Open API 是 HTTP 接口，不带版本号。**不依赖任何 KKBOX SDK**（官方 SDK 均无播放/歌词类，且停更风险高）；前端只依赖上述端点路径与响应字段，见 `kkbox/kkboxTransport.ts` 的操作表与 `kkbox/kkboxNormalize.ts`。
+- **怎么用**：浏览器只调同源后端中间层 `VITE_KKBOX_API_BASE`（默认 `/api/kkbox`，`api-ts/kkbox.ts` 代理到 `api.kkbox.com` 并持有应用级 Token）。认证服务器不支持 CORS，Client Secret 绝不能进浏览器代码或 `VITE_` 环境变量；Client Credentials 只能访问公开数据，不能访问用户私人数据，不能播放。Token 有效期（`expires_in` 的语义）、限流/配额数字、MY 在马来西亚停服后是否仍有效，均须真实密钥/响应核实，不编数字。
+- **能力边界**：只开 `search`。`playback: false`（Open API 无音频 URL，Track 只有指向 KKBOX 网页的 `url`）、`externalPlayback: false`（无官方可 steering 的播放器）、`lyrics: false`（无歌词端点；歌词走 Folia 现有的跨源自动匹配，标注实际提供方，绝不写“KKBOX 歌词”）、`auth: false`（无用户登录）。曲目详情用 `Track.url` 提供“在 KKBOX 打开”跳转（方案 D），不承诺站内播放。**不做** `/recommendations`（无官方 SDK 佐证）。Territory：TW/HK/SG/MY/JP，默认 TW，无 CN；MY 以 JS/Go SDK 为准，Python SDK 的 MA 疑似笔误，须以官方参考或真实响应核实。
+- **上游变了怎么跟**：官方改了端点路径或响应字段，`kkboxTransport.ts` 的操作表与 `kkboxNormalize.ts` 的字段读取要跟着改；改之前先以真实密钥复核官方 API 参考（docs-en 站为 JS 渲染页，须人工在浏览器里核对端点正文）。`duration` 的单位官方未注明，前端按毫秒处理，须以真实响应核实。
+- **测试**：`test/unit/kkbox/` 覆盖归一化、翻页、失败分类与 Provider 能力边界（mock fetch，不发真实请求）；`test/unit/onlineMusic/omniArchitecture.test.ts` 认得 `kkboxTransport`；`test/unit/i18n/providerName.test.ts` 要求四份语言文件都有 `onlineProviderName.kkbox`。这些测试抓不到上游改了答复、Token 换取失败或中间层未部署：上线前须以真实 Client ID/Secret 在 Preview 上实测搜索、详情跳转与 401/429 行为。
+
 ## Navidrome（不是 Omni 的 provider）
 
 - **上游**：用户自己的 Navidrome 服务，走 Subsonic API（`/rest/<接口>`），入口是 `src/services/navidromeService.ts`。歌词等扩展先问 `getOpenSubsonicExtensions` 再决定用不用。
