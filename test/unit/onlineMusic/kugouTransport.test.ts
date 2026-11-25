@@ -103,6 +103,23 @@ describe('KuGou Web transport', () => {
         expect(vipUrl.searchParams.get('cookie')).toContain('vip_token=vip-secret');
     });
 
+    it('sends a preset VIP cookie with song_url_new', async () => {
+        // A stored cookie that already carries vip_token (e.g. written by login_token
+        // renewal) must reach song_url_new without another sign-in.
+        vi.stubGlobal('window', undefined);
+        storage.set('online_provider:kugou:cookie', 'token=web-token; userid=9; vip_token=vip-secret; vip_type=3');
+        const fetchMock = vi.fn().mockResolvedValue(Response.json({ status: 1, data: { url: ['https://example.test/vip.mp3'] } }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { hasKugouVipSession, requestKugou } = await import('@/services/onlineMusic/kugou/kugouTransport');
+
+        expect(hasKugouVipSession()).toBe(true);
+
+        await requestKugou('song_url_new', { hash: 'HASH' });
+        const vipUrl = new URL(fetchMock.mock.calls[0][0]);
+        expect(vipUrl.pathname).toBe('/song/url/new');
+        expect(vipUrl.searchParams.get('cookie')).toContain('vip_token=vip-secret');
+    });
+
     it('does not adopt a VIP credential from an answer that is not a confirmed sign-in', async () => {
         // Any other answer carries somebody else's fields (#1101): its data.vip_token is ignored.
         vi.stubGlobal('window', undefined);
