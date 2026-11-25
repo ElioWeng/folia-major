@@ -413,24 +413,78 @@ const clearWebDeviceIdentity = (): void => {
 const responsePayload = (response: any): any => response?.data || response?.body?.data || response?.body || response;
 
 /**
+ * Reads one field off an untyped answer without adding an unsafe access (D490): the record
+ * comes in as `unknown`, so the field is `unknown` until narrowed, never `any`.
+ */
+const fieldOf = (record: unknown, key: string): unknown => {
+    if (typeof record !== 'object' || record === null) return undefined;
+    return (record as Record<string, unknown>)[key];
+};
+
+/** A confirmed sign-in's VIP token, or undefined when the answer carries none or an empty one. */
+const vipTokenOf = (record: unknown): string | undefined => {
+    const value = fieldOf(record, 'vip_token');
+    return typeof value === 'string' && value ? value : undefined;
+};
+
+/** A confirmed sign-in's VIP type, or undefined when the answer carries none. */
+const vipTypeOf = (record: unknown): string | undefined => {
+    const value = fieldOf(record, 'vip_type');
+    if (typeof value === 'string') return value === '' ? undefined : value;
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    return undefined;
+};
+
+/**
  * The account a confirmed QR sign-in (status 4) brings, as a whole pair, or null. Other answers
  * carry the userid of whoever owns what was read (a public playlist's creator), not of who is
  * signed in, so they never change the account (#1101).
+ *
+ * The VIP credential rides along when the answer carries one: login_qr_check never puts
+ * vip_token in its cookie array (only the login/login_token modules copy it there), so it is
+ * read from the answer's data here, as the desktop bridge does
+ * (`data?.vip_token || responseCookies.vip_token`). Without it the Web build silently drops VIP
+ * and never takes the song_url_new path.
  */
-const confirmedSignIn = (operation: KugouOperation, response: any): { token?: string; userId: string } | null => {
+const confirmedSignIn = (operation: KugouOperation, response: any): {
+    token?: string; userId: string; vipToken?: string; vipType?: string;
+} | null => {
     if (operation !== 'login_qr_check') return null;
     const payload = responsePayload(response);
     if (Number(payload?.status) !== 4) return null;
     const userId = payload?.userid ?? payload?.user_id;
-    return userId ? { token: payload?.token ? String(payload.token) : undefined, userId: String(userId) } : null;
+    if (!userId) return null;
+    // The SDK writes an empty vip_token cookie for an account without one: an empty value is no credential.
+    const vipToken = vipTokenOf(payload);
+    const vipType = vipTypeOf(payload);
+    return {
+        token: payload?.token ? String(payload.token) : undefined,
+        userId: String(userId),
+        ...(vipToken ? { vipToken } : {}),
+        ...(vipType ? { vipType } : {}),
+    };
 };
 
 /**
  * The one place the web session's account is written (registered for Dedicatus D604): the cookies,
- * the token and the account id of a confirmed sign-in, the token and the id as a whole pair.
+ * the token and the account id of a confirmed sign-in, the token and the id as a whole pair, plus
+ * the VIP credential the sign-in's data carries (it rides inside the cookie value, where
+ * hasKugouVipSession reads it from).
  */
-const rememberConfirmedSignIn = (signIn: { token: string; userId: string }, cookieEntries: string[]): void => {
-    if (cookieEntries.length) writeProviderSessionValue('kugou', 'cookie', cookieEntries.join('; '));
+const rememberConfirmedSignIn = (signIn: { token: string; userId: string; vipToken?: string; vipType?: string }, cookieEntries: string[]): void => {
+    let entries = cookieEntries;
+    if (signIn.vipToken !== undefined || signIn.vipType !== undefined) {
+        // The data fields win over a same-name cookie entry (upstream bridge:
+        // data?.vip_token || responseCookies.vip_token); dropping the stale one keeps a single copy.
+        entries = entries.filter(entry => {
+            if (signIn.vipToken !== undefined && /^\s*vip_token=/i.test(entry)) return false;
+            if (signIn.vipType !== undefined && /^\s*vip_type=/i.test(entry)) return false;
+            return true;
+        });
+        if (signIn.vipToken !== undefined) entries.push(`vip_token=${signIn.vipToken}`);
+        if (signIn.vipType !== undefined) entries.push(`vip_type=${signIn.vipType}`);
+    }
+    if (entries.length) writeProviderSessionValue('kugou', 'cookie', entries.join('; '));
     writeProviderSessionValue('kugou', 'token', signIn.token);
     writeProviderSessionValue('kugou', 'userid', signIn.userId);
 };
@@ -463,7 +517,7 @@ const persistWebSession = (operation: KugouOperation, response: any): void => {
         .filter(Boolean);
     // Half of a pair is not taken: the other half would be the previous account's. Account cookies of
     // any other answer are left out, like its account fields.
-    if (signIn?.token) rememberConfirmedSignIn({ token: signIn.token, userId: signIn.userId }, cookieEntries);
+    if (signIn?.token) rememberConfirmedSignIn({ token: signIn.token, userId: signIn.userId, vipToken: signIn.vipToken, vipType: signIn.vipType }, cookieEntries);
     else rememberSessionCookies(cookieEntries);
     const dfid = responsePayload(response)?.dfid;
     if (dfid) writeProviderSessionValue('kugou', 'dfid', String(dfid));

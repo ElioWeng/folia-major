@@ -39,7 +39,9 @@ export const CREDENTIAL_WRITERS = {
         rememberWebSession: ['token', 'userid'],
     },
     'src/services/onlineMusic/kugou/kugouTransport.ts': {
-        // 确认的扫码登录（status 4）带来的 cookie 和账号，token 与 userid 整对写入
+        // 确认的扫码登录（status 4）带来的 cookie 和账号，token 与 userid 整对写入；
+        // 登录回包 data 里的 vip_token / vip_type 也随 cookie 值一起写（login_qr_check
+        // 不把它放进 cookie 数组，见 kugouTransport.ts 的 confirmedSignIn）
         rememberConfirmedSignIn: ['token', 'userid', 'cookie'],
         // 其他响应带回的 cookie：函数自己去掉账号项
         rememberSessionCookies: ['cookie'],

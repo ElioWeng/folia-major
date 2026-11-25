@@ -76,6 +76,66 @@ describe('KuGou Web transport', () => {
         );
     });
 
+    it('stores the VIP credential a confirmed sign-in carries in its data, and sends it with song_url_new', async () => {
+        // login_qr_check never puts vip_token in its cookie array (only login/login_token do):
+        // the credential rides in the answer's data, as the desktop bridge reads it
+        // (data?.vip_token || responseCookies.vip_token). Without it the Web build silently
+        // drops VIP and never takes the song_url_new path.
+        vi.stubGlobal('window', undefined);
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(Response.json({
+                data: { status: 4, token: 'web-token', userid: '9', vip_token: 'vip-secret', vip_type: 3 },
+                cookie: ['token=web-token', 'userid=9'],
+            }))
+            .mockResolvedValue(Response.json({ status: 1, data: { url: ['https://example.test/vip.mp3'] } }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { hasKugouVipSession, requestKugou } = await import('@/services/onlineMusic/kugou/kugouTransport');
+
+        await requestKugou('login_qr_check', { key: 'qr' });
+
+        expect(storage.get('online_provider:kugou:cookie')).toContain('vip_token=vip-secret');
+        expect(storage.get('online_provider:kugou:cookie')).toContain('vip_type=3');
+        expect(hasKugouVipSession()).toBe(true);
+
+        await requestKugou('song_url_new', { hash: 'HASH' });
+        const vipUrl = new URL(fetchMock.mock.calls[1][0]);
+        expect(vipUrl.pathname).toBe('/song/url/new');
+        expect(vipUrl.searchParams.get('cookie')).toContain('vip_token=vip-secret');
+    });
+
+    it('does not adopt a VIP credential from an answer that is not a confirmed sign-in', async () => {
+        // Any other answer carries somebody else's fields (#1101): its data.vip_token is ignored.
+        vi.stubGlobal('window', undefined);
+        const fetchMock = vi.fn().mockResolvedValue(Response.json({
+            data: { userid: 'user-b', vip_token: 'vip-other', vip_type: 1, name: 'B list' },
+            cookie: ['kg_mid=mid'],
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { hasKugouVipSession, requestKugou } = await import('@/services/onlineMusic/kugou/kugouTransport');
+
+        await requestKugou('playlist_detail', { ids: 'list' });
+
+        expect(storage.get('online_provider:kugou:cookie')).toBe('kg_mid=mid');
+        expect(hasKugouVipSession()).toBe(false);
+    });
+
+    it('ignores an empty vip_token from a confirmed sign-in', async () => {
+        // The SDK writes an empty vip_token cookie for an account without one; an empty
+        // value must not make hasKugouVipSession true.
+        vi.stubGlobal('window', undefined);
+        const fetchMock = vi.fn().mockResolvedValue(Response.json({
+            data: { status: 4, token: 'web-token', userid: '9', vip_token: '', vip_type: 0 },
+            cookie: ['token=web-token', 'userid=9'],
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { hasKugouVipSession, requestKugou } = await import('@/services/onlineMusic/kugou/kugouTransport');
+
+        await requestKugou('login_qr_check', { key: 'qr' });
+
+        expect(storage.get('online_provider:kugou:cookie') ?? '').not.toContain('vip_token=');
+        expect(hasKugouVipSession()).toBe(false);
+    });
+
     it('keeps the Electron account hint when a public playlist answers with its creator\'s userid (#1101)', async () => {
         storage.set('online_provider:kugou:userid', 'user-a');
         const kugouRequest = vi.fn(async (operation: string) => (operation === 'user_detail'

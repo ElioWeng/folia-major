@@ -10,7 +10,7 @@ import {
     type FoliaFileSong,
 } from './songNotesFoliaFileSong';
 import { omni } from '../../services/onlineMusic/omni';
-import type { OmniRequestRunner } from '../../types/onlineMusic';
+import { OnlineProviderError, type OmniRequestRunner } from '../../types/onlineMusic';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { formatLocalDateTimeStamp } from '../../utils/downloadFileName';
 import {
@@ -211,7 +211,11 @@ const fillOnlineDetails = async (songs: SongNotesImportSong<SongResult>[], skip:
                 if (detail.status === 'found' && getPlaybackSongKey(detail.song) === getPlaybackSongKey(item.song)) item.song = detail.song;
             });
         } catch (error) {
-            console.warn('[SongNotes] Could not look up songs from', providerId, error);
+            // 没装的音源：getSongDetails 只在音源不存在时 reject（omni.ts），这是导入文件的常态，
+            // 不是故障，不记 warn；其他错误照常记。结果不变：两种情况都留最小快照。
+            if (!(error instanceof OnlineProviderError && error.code === 'unavailable' && error.providerId === providerId)) {
+                console.warn('[SongNotes] Could not look up songs from', providerId, error);
+            }
         }
     }
 };
