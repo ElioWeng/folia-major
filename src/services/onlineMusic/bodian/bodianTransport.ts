@@ -242,7 +242,7 @@ export async function requestBodian<T = unknown>(operation: BodianOperation, par
         const boundedParams = Number.isSafeInteger(params.limit) && Number(params.limit) > 100
             ? { ...params, limit: 100 } : params;
         let result: BodianBridgeResult;
-        try { result = await window.electron!.bodianRequest(operation, boundedParams); }
+        try { result = await window.electron.bodianRequest(operation, boundedParams); }
         catch (error) { throw new OnlineProviderError('network', BODIAN_BRIDGE_FAILED, 'bodian', error); }
         // The package's code and sentence go on as they are: bodianFailure.ts says what they mean.
         if (!result.ok) throw new OnlineProviderError(result.error.code, result.error.message, 'bodian');
