@@ -110,21 +110,42 @@ const retryAfterMs = (response: Response): number | undefined => {
     return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
 };
 
+// The middle layer's error bodies carry `{ error: { code, message } }` (api-ts/kkbox.ts):
+// that code is kept in the cause so a missing deployment credential
+// (`kkbox-credentials-missing` / `kkbox-credentials-rejected`) can be told apart from
+// the upstream being down. When the body was already read (the `{ status, body }`
+// envelope path), the caller passes the code in instead of reading it again.
+const errorCodeOf = (body: unknown): string | undefined => {
+    const code = record(record(body).error).code;
+    return typeof code === 'string' ? code : undefined;
+};
+
+const readErrorCode = async (response: Response): Promise<string | undefined> => {
+    if (typeof response.json !== 'function') return undefined;
+    try {
+        return errorCodeOf(await response.json());
+    } catch {
+        return undefined;
+    }
+};
+
 // Turns a non-2xx answer into an OnlineProviderError. 429 carries the wait the backend
 // asks for; 401/403 is the server-side app token being refused, not a user who has not
 // signed in (KKBOX has no user sign-in here), so neither becomes `auth-required`.
-const toKkboxHttpError = (response: Response): OnlineProviderError => {
+const toKkboxHttpError = async (response: Response, knownCode?: string): Promise<OnlineProviderError> => {
     const message = `KKBOX HTTP ${response.status}`;
+    const code = knownCode ?? (await readErrorCode(response));
+    const cause = code === undefined ? undefined : { errorCode: code };
     if (response.status === 429) {
-        return new OnlineProviderError('unavailable', message, 'kkbox', undefined, 429, retryAfterMs(response));
+        return new OnlineProviderError('unavailable', message, 'kkbox', cause, 429, retryAfterMs(response));
     }
     if (response.status === 401 || response.status === 403) {
-        return new OnlineProviderError('unavailable', message, 'kkbox', undefined, response.status);
+        return new OnlineProviderError('unavailable', message, 'kkbox', cause, response.status);
     }
     if (response.status >= 500) {
-        return new OnlineProviderError('network', message, 'kkbox', undefined, response.status);
+        return new OnlineProviderError('network', message, 'kkbox', cause, response.status);
     }
-    return new OnlineProviderError('invalid-response', message, 'kkbox', undefined, response.status);
+    return new OnlineProviderError('invalid-response', message, 'kkbox', cause, response.status);
 };
 
 const endpointPath = (operation: KkboxOperation, params: unknown): string => {
@@ -151,7 +172,7 @@ const fetchKkbox = async (operation: KkboxOperation, path: string, query: URLSea
     } finally {
         clearTimeout(timeout);
     }
-    if (!response.ok) throw toKkboxHttpError(response);
+    if (!response.ok) throw await toKkboxHttpError(response);
     let payload: unknown;
     try {
         payload = await response.json();
@@ -165,7 +186,10 @@ const fetchKkbox = async (operation: KkboxOperation, path: string, query: URLSea
     const envelope = record(payload);
     if (typeof envelope.status === 'number' && 'body' in envelope) {
         if (envelope.status >= 200 && envelope.status < 300) return envelope.body;
-        throw toKkboxHttpError({ status: envelope.status, headers: { get: () => null } } as unknown as Response);
+        throw await toKkboxHttpError(
+            { status: envelope.status, headers: { get: () => null } } as unknown as Response,
+            errorCodeOf(envelope.body),
+        );
     }
     return payload;
 };

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // 这里断言的是「中间层做了什么」，不是 KKBOX 上游行为 —— 上游一律用替身代替，绝不发真实请求，
 // 也没有真实 KKBOX 密钥；凭据用测试专用的假值，响应里绝不能出现它们。
 // expires_in 的语义未确认（Phase 0 U3：Python SDK 说是 unix 时间戳，Go SDK 当作秒数），
-// 测试只覆盖实现里写明的双向解释，不把任一语义硬编码成事实；限流数字同样不编。
+// 测试只覆盖实现里写明的三向解释，不把任一语义硬编码成事实；限流数字同样不编。
 
 import {
     DEFAULT_KKBOX_TIMEOUT_MS,
@@ -237,6 +237,15 @@ describe('KKBOX Vercel wrapper', () => {
         expect(resolveTokenExpiryMs(undefined, now)).toBeUndefined();
         expect(resolveTokenExpiryMs('not-a-number', now)).toBeUndefined();
         expect(resolveTokenExpiryMs(0, now)).toBeUndefined();
+    });
+
+    it('treats a millisecond-timestamp-style expires_in as an absolute millisecond expiry', () => {
+        // 三向解释的第三支：数值大到像 unix 毫秒时间戳（>= 1e12）时已是毫秒，不再乘 1000；
+        // 否则 1.7e12 会被算到约 5 万年后，Token 近乎永久缓存。
+        const now = Date.now();
+        const futureEpochMs = now + 3600 * 1000;
+        expect(resolveTokenExpiryMs(futureEpochMs, now)).toBe(futureEpochMs);
+        expect(resolveTokenExpiryMs(String(futureEpochMs), now)).toBe(futureEpochMs);
     });
 
     it('refreshes only once for concurrent requests (single-flight)', async () => {

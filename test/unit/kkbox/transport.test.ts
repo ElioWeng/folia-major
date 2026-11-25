@@ -118,6 +118,38 @@ describe('KKBOX transport', () => {
             .rejects.toMatchObject({ code: 'invalid-response', providerId: 'kkbox' });
     });
 
+    // R1-L4: the middle layer's 502 carries `{ error: { code } }` (api-ts/kkbox.ts);
+    // the transport keeps that code in the cause so a missing deployment credential
+    // can be told apart from the upstream being down.
+    it('keeps the backend error code on a 502, direct and inside an envelope', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+            jsonResponse(502, { error: { code: 'kkbox-credentials-missing', message: 'KKBOX credentials are not configured' } }) as unknown as Response,
+        );
+        await expect(requestKkbox('search', { query: 'test', limit: 20, offset: 0 }))
+            .rejects.toMatchObject({ code: 'network', providerId: 'kkbox', httpStatus: 502, cause: { errorCode: 'kkbox-credentials-missing' } });
+
+        vi.mocked(fetch).mockResolvedValueOnce(
+            envelopeResponse({ error: { code: 'kkbox-credentials-rejected', message: 'KKBOX credentials were rejected' } }, 502) as unknown as Response,
+        );
+        await expect(requestKkbox('search', { query: 'test', limit: 20, offset: 0 }))
+            .rejects.toMatchObject({ code: 'network', providerId: 'kkbox', httpStatus: 502, cause: { errorCode: 'kkbox-credentials-rejected' } });
+    });
+
+    it('leaves the cause empty on a 502 without a readable code', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+            jsonResponse(502, { error: { message: 'no code here' } }) as unknown as Response,
+        );
+        let threw = false;
+        try {
+            await requestKkbox('search', { query: 'test', limit: 20, offset: 0 });
+        } catch (error) {
+            threw = true;
+            expect(error).toMatchObject({ code: 'network', providerId: 'kkbox', httpStatus: 502 });
+            expect((error as { cause?: unknown }).cause).toBeUndefined();
+        }
+        expect(threw).toBe(true);
+    });
+
     // H1: the middle layer wraps every answered upstream status as HTTP 200 +
     // `{ status, body }` (api-ts/kkbox.ts); the transport must unwrap it.
     it('unwraps a backend {status, body} envelope on search', async () => {

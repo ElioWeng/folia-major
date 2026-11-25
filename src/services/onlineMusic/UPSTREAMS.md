@@ -5,7 +5,7 @@
 几条各平台通用的事实：
 
 - 版本以 `package-lock.json` 为准。`npm ci` 按锁文件装，`package.json` 里写的范围只在改依赖时起作用。
-- 网页版的三个平台（网易云、酷狗、QQ）要一个部署好的服务，地址写在环境变量里（`.env.example` 的 `VITE_NETEASE_API_BASE`、`VITE_KUGOU_API_BASE`、`VITE_QQ_API_BASE`）。Docker 部署的那份在 `deploy/docker/<平台>-api/package.json`，版本和根目录的分开钉，升级时两处都要改。
+- 网页版的五个平台（网易云、酷狗、QQ、波点、KKBOX）要一个部署好的服务，地址写在环境变量里（`.env.example` 的 `VITE_NETEASE_API_BASE`、`VITE_KUGOU_API_BASE`、`VITE_QQ_API_BASE`、`VITE_BODIAN_API_BASE`、`VITE_KKBOX_API_BASE`；波点与 KKBOX 是随站部署的同源 Serverless 包装器，地址填 `/api/bodian` 与 `/api/kkbox`）。Docker 部署的那份在 `deploy/docker/<平台>-api/package.json`，版本和根目录的分开钉，升级时两处都要改。
 - `deploy/docker/**` 有改动时，CI 的 `docker-stack-check` 会构建镜像，并用 `deploy/docker/scripts/smoke-test.sh` 请求一次 `/netease/`、`/kugou/`、`/qq/login/status`。
 - 下面“哪些测试能抓到”只算单元测试。大多数测试用替身代替上游的包，上游换了答复的样子它们照样通过；这种情况写明“抓不到”，升级后要在应用里用真账号试。
 
@@ -59,7 +59,7 @@
 - **版本**：0.1.2，钉死在根目录 `package.json`。Docker 里没有波点。
 - **怎么用**：
   - 桌面端：主进程直接调包，不起服务也不开端口（`electron/bodian/bodianApiBridge.cjs`）；IPC 只放行包导出的 `BODIAN_OPERATIONS` 里的操作。会话存在 `electron/bodian/session.cjs`，音频和封面的跨域在 `electron/bodian/mediaCors.cjs`。
-  - 网页版：Vercel Serverless 包装器 `api-ts/bodian.ts`（`npm run build:vercel-api` 编成入库的 `api/bodian.js`，Node Runtime，`vercel.json` 把 `/api/bodian/:path*` rewrite 到扁平入口），`VITE_BODIAN_API_BASE` 填 `/api/bodian`。包装层只暴露 transport 的 28 个操作（操作表与 transport 的 `BODIAN_OPERATIONS` 双向核对）；会话不在服务端留存，前端每次 POST 都在 body 里带上 `{ uid, token, user }` 全套，包装器按请求建内存 store 种子，应答信封 `{ status, body, session }` 回当前会话，包清掉会话时回 null，前端跟着清；扫码四个操作走 handler 内单例（码存在包实例的内存 Map 里，轮询要打到同一暖容器，与酷狗“设备身份容器内只生成一次”同一假设）；设备标识容器内只生成一次（32 位小写 hex，`BODIAN_DEVICE_ID` 可覆盖）；上游调用默认 8 秒超时（`BODIAN_API_TIMEOUT_MS` 可覆盖），`audio` 一次操作连调两次上游、单独给 20 秒；写操作（喜欢/歌单增删）超时后前端不自动重试（调用可能已在服务端生效，重试会重复写入）；包答了话的失败 HTTP 200 透传 `{ error: { code, message } }`，没答上话才回结构化 502/504；上游限流被包折成 200 + `{ error: { code: 'network' } }`，包装器不回 429，transport 的 429/`Retry-After` 分支只防中间层（CDN/代理自己回 429）。包体积约 1.7MB（包 112K + `qrcode` 888K + 其子依赖 656K），远小于 50MB 上限。
+  - 网页版：Vercel Serverless 包装器 `api-ts/bodian.ts`（`npm run build:vercel-api` 编成入库的 `api/bodian.js`，Node Runtime，`vercel.json` 把 `/api/bodian/:path*` rewrite 到扁平入口），`VITE_BODIAN_API_BASE` 填 `/api/bodian`。包装层只暴露 transport 的 27 个操作（操作表与 transport 的 `BODIAN_OPERATIONS` 双向核对）；会话不在服务端留存，前端每次 POST 都在 body 里带上 `{ uid, token, user }` 全套，包装器按请求建内存 store 种子，应答信封 `{ status, body, session }` 回当前会话，包清掉会话时回 null，前端跟着清；扫码四个操作走 handler 内单例（码存在包实例的内存 Map 里，轮询要打到同一暖容器，与酷狗“设备身份容器内只生成一次”同一假设；单例只假设单用户使用——同一暖容器上多人同时确认扫码，理论上可能读到对方刚写入的会话，本应用是 Ma 单人使用，不追）；设备标识容器内只生成一次（32 位小写 hex，`BODIAN_DEVICE_ID` 可覆盖）；上游调用默认 8 秒超时（`BODIAN_API_TIMEOUT_MS` 可覆盖），`audio` 一次操作连调两次上游、单独给 20 秒；写操作（喜欢/歌单增删）超时后前端不自动重试（调用可能已在服务端生效，重试会重复写入）；包答了话的失败 HTTP 200 透传 `{ error: { code, message } }`，没答上话才回结构化 502/504；上游限流被包折成 200 + `{ error: { code: 'network' } }`，包装器不回 429，transport 的 429/`Retry-After` 分支只防中间层（CDN/代理自己回 429）。包体积约 1.7MB（包 112K + `qrcode` 888K + 其子依赖 656K），远小于 50MB 上限。
 - **我们改了什么**：不改包。协议上的问题在包的仓库里修好、发新版本，Folia 再升级依赖。
 - **上游变了怎么跟**：规则和验收步骤见 [`docs/bodian.md`](../../../docs/bodian.md) 的“会话”“验证”两节（版本必须钉死，锁文件只用 npm 上的版本）。测试里 `test/unit/onlineMusic/bodianAlbumPaging.test.ts`、`test/unit/gridView/bodianCollectionPaging.test.ts`、`test/unit/onlineMusic/loginFailurePlatforms.test.ts` 用真的 `createBodianApi`，只把发请求的那一层换成测试里写好的答复：包的接口或翻页规则变了，这几条会失败。`test/unit/electron/bodianApiBridge.test.ts` 管 IPC 和会话。网页版包装层单测 `test/unit/onlineMusic/bodianServerless.test.ts` 用替身代替包，守路径映射、会话随请求走、扫码单例、超时和错误分类，另有一组用真包 + 测试里写好的 HTTP 答复跑扫码全程；同样抓不到上游改了答复。匿名搜索、匿名免费曲整首播放地址与 VIP 试听的实测见工作日志 `~/workspace/folia-bodian-worklog.md`（2026-11-25）。
 

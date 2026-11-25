@@ -176,14 +176,16 @@ class CredentialsRejectedError extends Error {
 /**
  * 把 `expires_in` 换算成过期时刻（毫秒时间戳）；读不到合法值时返回 undefined（调用方不缓存）。
  * 语义未确认（Phase 0 U3）：Python SDK 说是 unix 时间戳，Go SDK 当作秒数——数值大到像 unix 秒
- * 时间戳（>= 1e9，约 2001 年之后）就当绝对时刻，否则当作从现在起的秒数；任何 plausible 的
- * 秒数时长（< 1e9 秒，约 31 年）都不会误判进时间戳分支。
+ * 时间戳（>= 1e9，约 2001 年之后）就当绝对时刻，否则当作从现在起的秒数；大到像 unix 毫秒
+ * 时间戳（>= 1e12）就已是毫秒，不再乘 1000。任何 plausible 的秒数时长（< 1e9 秒，约 31 年）
+ * 都不会误判进时间戳分支。
  */
 export const resolveTokenExpiryMs = (expiresIn: unknown, nowMs: number): number | undefined => {
     const parsed = typeof expiresIn === 'number'
         ? expiresIn
         : typeof expiresIn === 'string' && expiresIn.trim() !== '' ? Number(expiresIn.trim()) : Number.NaN;
     if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
+    if (parsed >= 1_000_000_000_000) return parsed;
     if (parsed >= 1_000_000_000) return parsed * 1000;
     return nowMs + parsed * 1000;
 };

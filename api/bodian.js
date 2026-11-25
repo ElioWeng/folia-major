@@ -6,7 +6,7 @@ import { createBodianApi } from 'bodian-music-api';
  *
  * 扁平入口：`vercel.json` 先把 `/api/bodian/search` rewrite 成 `/api/bodian?path=/search`，再由本文件
  * 从 `path` 里还原出后端路径（照抄 `api-ts/kugou.ts` 的先例）。只暴露 `BODIAN_PATH_TO_OPERATION`
- * 里登记的操作，不把包的 28 个操作无差别全暴露——表本身就是全部 28 个，但多一个操作要先在这里
+ * 里登记的操作，不把包的 27 个操作无差别全暴露——表本身就是全部 27 个，但多一个操作要先在这里
  * 登记，前端 transport 的操作表也要同步（serverless 测试双向核对）。
  *
  * Node Runtime：包用 `node:https`、包内 `qrcode`，Edge 跑不了。
