@@ -43,10 +43,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        /* 星云微光：中央一小片冷色渐晕，其余纯黑。 */
-        background:
-          radial-gradient(ellipse 62% 46% at 50% 42%, rgba(126, 148, 255, 0.12), transparent 70%),
-          #09090b;
+        background-color: #09090b;
         font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
         transition: opacity 320ms ease;
       }
@@ -56,41 +53,7 @@
         pointer-events: none;
       }
 
-      /* 星空层：铺满整个遮罩，盖在背景上、标题下。 */
-      #app-splash .app-splash-stars {
-        position: absolute;
-        inset: 0;
-        overflow: hidden;
-      }
-
-      /* 每颗星只做 opacity / transform 动画，合成器线程执行，不占主线程。
-         --size / --tw / --delay / --alpha / --glow 由下面的内联脚本逐颗随机化；
-         这里的默认值是脚本失败时的静态兜底（仍有星星，只是不闪）。 */
-      #app-splash .app-splash-star {
-        position: absolute;
-        width: var(--size, 2px);
-        height: var(--size, 2px);
-        border-radius: 50%;
-        background-color: rgba(255, 255, 255, var(--alpha, 0.8));
-        box-shadow: 0 0 var(--glow, 6px) rgba(255, 255, 255, 0.5);
-        animation: app-splash-twinkle var(--tw, 3.2s) ease-in-out var(--delay, 0s) infinite alternate;
-      }
-
-      /* 流星：一条细长的光带，横着划过上半区；大部分时间不可见，偶尔一划。 */
-      #app-splash .app-splash-shooting {
-        position: absolute;
-        top: 22%;
-        left: -12%;
-        width: 90px;
-        height: 2px;
-        border-radius: 2px;
-        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.9));
-        opacity: 0;
-        animation: app-splash-shoot 9s ease-in-out 2s infinite;
-      }
-
       #app-splash .app-splash-inner {
-        position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -100,15 +63,60 @@
         animation: app-splash-in 420ms ease 180ms forwards;
       }
 
-      #app-splash .app-splash-title {
-        /* 细体、大字距的 Music，盖在星空中央。 */
-        font-size: clamp(34px, 8vw, 64px);
-        font-weight: 300;
-        line-height: 1;
-        letter-spacing: 0.52em;
-        text-indent: 0.52em;
-        color: #ffffff;
-        text-shadow: 0 0 12px rgba(255, 255, 255, 0.45), 0 0 42px rgba(160, 175, 255, 0.35);
+      /* 四块色块拼成的 F（版型同 public/icon.svg，配色同上游 build/icon-color.svg，本仓无此文件）。
+         容器按 250:340 的比例定宽，色块用百分比定位，跟着视口缩放。
+         循环动画：色块从上到下一块接一块向右滑一格，整个 F 像履带一样往右爬；
+         容器同时匀速向左退同样的距离，所以 F 留在原地、色块一直单向滑动，不走回头路。 */
+      #app-splash .app-splash-blocks {
+        position: relative;
+        width: clamp(88px, 15vw, 150px);
+        aspect-ratio: 250 / 340;
+        animation: app-splash-drift 2400ms linear infinite;
+      }
+
+      /* 每块两个动画：位移一圈 2400ms，颜色四圈换完一轮（每滑一次换一个颜色）。 */
+      #app-splash .app-splash-blocks span {
+        position: absolute;
+        border-radius: clamp(4px, 0.6vw, 6px);
+        animation-duration: 2400ms, 9600ms;
+        animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+        animation-iteration-count: infinite;
+      }
+
+      #app-splash .app-splash-blocks .is-top {
+        left: 40%;
+        top: 0;
+        width: 60%;
+        height: 24.71%;
+        background-color: #f7c918;
+        animation-name: app-splash-top-slide, app-splash-top-color;
+      }
+
+      #app-splash .app-splash-blocks .is-stem {
+        left: 0;
+        top: 0;
+        width: 35.2%;
+        height: 45.88%;
+        background-color: #e3342a;
+        animation-name: app-splash-stem-slide, app-splash-stem-color;
+      }
+
+      #app-splash .app-splash-blocks .is-middle {
+        left: 0;
+        top: 49.41%;
+        width: 80%;
+        height: 23.53%;
+        background-color: #1f5bc6;
+        animation-name: app-splash-middle-slide, app-splash-middle-color;
+      }
+
+      #app-splash .app-splash-blocks .is-foot {
+        left: 0;
+        top: 76.47%;
+        width: 35.2%;
+        height: 23.53%;
+        background-color: #ffffff;
+        animation-name: app-splash-foot-slide, app-splash-foot-color;
       }
 
       @keyframes app-splash-in {
@@ -117,28 +125,175 @@
         }
       }
 
-      @keyframes app-splash-twinkle {
+      /* 一圈里四块各向右滑 100/250 = 40% 的容器宽度，容器就向左退 40%，首尾相接。 */
+      @keyframes app-splash-drift {
         from {
-          opacity: 0.25;
-          transform: scale(0.75);
+          transform: translateX(20%);
         }
         to {
-          opacity: 1;
-          transform: scale(1.15);
+          transform: translateX(-20%);
         }
       }
 
-      @keyframes app-splash-shoot {
-        0%, 82% {
-          opacity: 0;
-          transform: translate(0, 0);
+      /* 位移是色块自身宽度的百分比，都等于容器宽度的 40%。 */
+      @keyframes app-splash-top-slide {
+        0% {
+          transform: translateX(0);
         }
-        86% {
-          opacity: 0.9;
+        22%,
+        100% {
+          transform: translateX(66.67%);
         }
-        96%, 100% {
-          opacity: 0;
-          transform: translate(46vw, 12vh);
+      }
+
+      @keyframes app-splash-top-color {
+        0% {
+          background-color: #f7c918;
+        }
+        5.5% {
+          background-color: #1f5bc6;
+        }
+        25% {
+          background-color: #1f5bc6;
+        }
+        30.5% {
+          background-color: #ffffff;
+        }
+        50% {
+          background-color: #ffffff;
+        }
+        55.5% {
+          background-color: #e3342a;
+        }
+        75% {
+          background-color: #e3342a;
+        }
+        80.5%,
+        100% {
+          background-color: #f7c918;
+        }
+      }
+
+      /* 位移是色块自身宽度的百分比，都等于容器宽度的 40%。 */
+      @keyframes app-splash-stem-slide {
+        0%,
+        25% {
+          transform: translateX(0);
+        }
+        47%,
+        100% {
+          transform: translateX(113.64%);
+        }
+      }
+
+      @keyframes app-splash-stem-color {
+        0%,
+        6.25% {
+          background-color: #e3342a;
+        }
+        11.75% {
+          background-color: #f7c918;
+        }
+        31.25% {
+          background-color: #f7c918;
+        }
+        36.75% {
+          background-color: #1f5bc6;
+        }
+        56.25% {
+          background-color: #1f5bc6;
+        }
+        61.75% {
+          background-color: #ffffff;
+        }
+        81.25% {
+          background-color: #ffffff;
+        }
+        86.75%,
+        100% {
+          background-color: #e3342a;
+        }
+      }
+
+      /* 位移是色块自身宽度的百分比，都等于容器宽度的 40%。 */
+      @keyframes app-splash-middle-slide {
+        0%,
+        50% {
+          transform: translateX(0);
+        }
+        72%,
+        100% {
+          transform: translateX(50%);
+        }
+      }
+
+      @keyframes app-splash-middle-color {
+        0%,
+        12.5% {
+          background-color: #1f5bc6;
+        }
+        18% {
+          background-color: #ffffff;
+        }
+        37.5% {
+          background-color: #ffffff;
+        }
+        43% {
+          background-color: #e3342a;
+        }
+        62.5% {
+          background-color: #e3342a;
+        }
+        68% {
+          background-color: #f7c918;
+        }
+        87.5% {
+          background-color: #f7c918;
+        }
+        93%,
+        100% {
+          background-color: #1f5bc6;
+        }
+      }
+
+      /* 位移是色块自身宽度的百分比，都等于容器宽度的 40%。 */
+      @keyframes app-splash-foot-slide {
+        0%,
+        75% {
+          transform: translateX(0);
+        }
+        97%,
+        100% {
+          transform: translateX(113.64%);
+        }
+      }
+
+      @keyframes app-splash-foot-color {
+        0%,
+        18.75% {
+          background-color: #ffffff;
+        }
+        24.25% {
+          background-color: #e3342a;
+        }
+        43.75% {
+          background-color: #e3342a;
+        }
+        49.25% {
+          background-color: #f7c918;
+        }
+        68.75% {
+          background-color: #f7c918;
+        }
+        74.25% {
+          background-color: #1f5bc6;
+        }
+        93.75% {
+          background-color: #1f5bc6;
+        }
+        99.25%,
+        100% {
+          background-color: #ffffff;
         }
       }
 
@@ -148,41 +303,23 @@
           animation: none;
         }
 
-        #app-splash .app-splash-star {
-          /* 不闪，但保留随机位置与大小，静态星空仍然有形状。 */
+        /* 不动，保持拼好的 F。 */
+        #app-splash .app-splash-blocks,
+        #app-splash .app-splash-blocks span {
           animation: none;
-          opacity: 0.7;
-        }
-
-        #app-splash .app-splash-shooting {
-          display: none;
         }
       }
     </style>
 </head>
   <body>
     <div id="app-splash" role="status" aria-live="polite" aria-label="Loading Music">
-      <div class="app-splash-stars" aria-hidden="true">
-        <span class="app-splash-star" style="left: 8%; top: 12%;"></span>
-        <span class="app-splash-star" style="left: 22%; top: 28%;"></span>
-        <span class="app-splash-star" style="left: 15%; top: 64%;"></span>
-        <span class="app-splash-star" style="left: 31%; top: 8%;"></span>
-        <span class="app-splash-star" style="left: 44%; top: 18%;"></span>
-        <span class="app-splash-star" style="left: 52%; top: 74%;"></span>
-        <span class="app-splash-star" style="left: 63%; top: 10%;"></span>
-        <span class="app-splash-star" style="left: 71%; top: 32%;"></span>
-        <span class="app-splash-star" style="left: 68%; top: 68%;"></span>
-        <span class="app-splash-star" style="left: 79%; top: 52%;"></span>
-        <span class="app-splash-star" style="left: 86%; top: 22%;"></span>
-        <span class="app-splash-star" style="left: 90%; top: 78%;"></span>
-        <span class="app-splash-star" style="left: 38%; top: 86%;"></span>
-        <span class="app-splash-star" style="left: 58%; top: 90%;"></span>
-        <span class="app-splash-star" style="left: 5%; top: 44%;"></span>
-        <span class="app-splash-star" style="left: 94%; top: 44%;"></span>
-        <span class="app-splash-shooting"></span>
-      </div>
       <div class="app-splash-inner">
-        <div class="app-splash-title">Music</div>
+        <div class="app-splash-blocks" aria-hidden="true">
+          <span class="is-stem"></span>
+          <span class="is-top"></span>
+          <span class="is-middle"></span>
+          <span class="is-foot"></span>
+        </div>
       </div>
     </div>
     <script>
@@ -200,57 +337,6 @@
           }
         } catch (error) {
           // 探测失败时保留遮罩，React 挂载后仍会移除它。
-        }
-
-        // 星空粒子：逐颗随机化位置、大小、亮度、闪烁节奏与相位，每次加载的星空都不一样。
-        // 同步执行，在首帧绘制前完成；失败时 HTML 里预置的星星与 CSS 默认值兜底成一片静态星空。
-        try {
-          if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            return;
-          }
-          var rand = function (min, max) {
-            return min + Math.random() * (max - min);
-          };
-          // 手机上粒子减半。
-          var isMobile = window.innerWidth <= 640;
-          var target = isMobile ? 55 : 110;
-
-          var layer = document.querySelector('#app-splash .app-splash-stars');
-          if (!layer) {
-            return;
-          }
-          var randomizeStar = function (star) {
-            // 亮星少数：更大、更亮、光晕更散。
-            var bright = Math.random() < 0.12;
-            var size = bright ? rand(2.6, 3.4) : rand(1, 2.4);
-            star.style.setProperty('--size', size.toFixed(1) + 'px');
-            star.style.left = rand(0, 100).toFixed(1) + '%';
-            star.style.top = rand(0, 100).toFixed(1) + '%';
-            star.style.setProperty('--alpha', rand(0.4, 1).toFixed(2));
-            star.style.setProperty('--glow', Math.round(rand(3, bright ? 14 : 8)) + 'px');
-            star.style.setProperty('--tw', Math.round(rand(2000, 5200)) + 'ms');
-            star.style.setProperty('--delay', '-' + Math.round(rand(0, 5200)) + 'ms');
-          };
-          var stars = layer.querySelectorAll('.app-splash-star');
-          for (var i = 0; i < stars.length; i += 1) {
-            randomizeStar(stars[i]);
-          }
-          for (var j = stars.length; j < target; j += 1) {
-            var extra = document.createElement('span');
-            extra.className = 'app-splash-star';
-            randomizeStar(extra);
-            layer.appendChild(extra);
-          }
-
-          // 流星：高度与节奏每次随机，只有一条，克制。
-          var shooting = layer.querySelector('.app-splash-shooting');
-          if (shooting) {
-            shooting.style.top = Math.round(rand(8, 38)) + '%';
-            shooting.style.animationDuration = Math.round(rand(7000, 11000)) + 'ms';
-            shooting.style.animationDelay = Math.round(rand(1000, 4000)) + 'ms';
-          }
-        } catch (error) {
-          // 随机化失败无所谓，预置的星星与 CSS 默认值已经能跑一片静态星空。
         }
       })();
     </script>
