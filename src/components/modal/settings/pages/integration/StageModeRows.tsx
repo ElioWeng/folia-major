@@ -118,7 +118,7 @@ const NowPlayingRow: React.FC = () => {
     const connection = nowPlayingConnection(useSettingsPage().viewProps.integration.stage.nowPlayingConnectionStatus);
 
     return (
-        <Row sub label="Now Playing" hint={t('options.nowPlayingFixedConnectionDesc')}>
+        <Row sub label={t('options.nowPlayingSource')} hint={t('options.nowPlayingFixedConnectionDesc')}>
             <Status tone={connection.tone}>{t(connection.labelKey)}</Status>
         </Row>
     );

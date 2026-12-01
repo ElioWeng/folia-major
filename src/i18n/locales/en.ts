@@ -3173,6 +3173,7 @@ export default {
     "enableNowPlaying": "Enable Now Playing",
     "enableNowPlayingDesc": "When enabled, the home page shows a Stage entry point and connects via localhost to the now-playing service.",
     "nowPlayingFixedConnectionDesc": "Start now-playing on this machine first (ws://localhost:9863).",
+    "nowPlayingSource": "Now Playing",
     "enableStageModeDescWeb": "Adds a Stage entry to the home page, fed by a local service.",
     "playerCapAddress": "Nexus PlayerCap address",
     "playerCapAddressHint": "Leave blank for localhost:8765.",
@@ -5469,6 +5470,7 @@ export default {
     "noTopSongsToQueue": "No top songs available to queue",
     "allSongs": "All songs",
     "allSongsCollectionName": "All songs by {{artistName}}",
+    "biography": "Biography",
   },
   "obs": {
     "connecting": "Connecting to Folia",

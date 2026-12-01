@@ -3173,6 +3173,7 @@ export default {
     "enableNowPlaying": "Bật Now Playing",
     "enableNowPlayingDesc": "Khi bật, trang chủ hiển thị lối vào Stage và kết nối qua localhost tới dịch vụ now-playing.",
     "nowPlayingFixedConnectionDesc": "Kết nối cố định ws://localhost:9863/api/ws/lyric. Cần khởi chạy dịch vụ now-playing trên máy trước.",
+    "nowPlayingSource": "Now Playing",
     "enableStageModeDescWeb": "Khi bật, lối vào Stage sẽ xuất hiện ở trang chủ; chọn nguồn lời bài hát để kết nối tới dịch vụ nội bộ.",
     "playerCapAddress": "Địa chỉ Nexus PlayerCap",
     "playerCapAddressHint": "Để trống dùng mặc định localhost:8765; tự lưu và kết nối lại khi rời tiêu điểm.",
@@ -5469,6 +5470,7 @@ export default {
     "noTopSongsToQueue": "Không có bài hát nổi bật để thêm vào hàng đợi",
     "allSongs": "Tất cả bài hát",
     "allSongsCollectionName": "Tất cả bài hát của {{artistName}}",
+    "biography": "Tiểu sử",
   },
   "obs": {
     "connecting": "Đang kết nối Folia",

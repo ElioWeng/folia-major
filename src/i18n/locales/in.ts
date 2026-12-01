@@ -3173,6 +3173,7 @@ export default {
     "enableNowPlaying": "Aktifkan Now Playing",
     "enableNowPlayingDesc": "Saat diaktifkan, halaman beranda menampilkan titik masuk Stage dan terhubung via localhost ke layanan now-playing.",
     "nowPlayingFixedConnectionDesc": "Jalankan now-playing di mesin ini dulu (ws://localhost:9863).",
+    "nowPlayingSource": "Now Playing",
     "enableStageModeDescWeb": "Menambah entri Stage di beranda, diisi oleh layanan lokal.",
     "playerCapAddress": "Alamat Nexus PlayerCap",
     "playerCapAddressHint": "Kosongkan untuk localhost:8765.",
@@ -5469,6 +5470,7 @@ export default {
     "noTopSongsToQueue": "Tidak ada lagu teratas yang bisa diantrekan",
     "allSongs": "Semua lagu",
     "allSongsCollectionName": "Semua lagu {{artistName}}",
+    "biography": "Biografi",
   },
   "obs": {
     "connecting": "Menghubungkan ke Folia",

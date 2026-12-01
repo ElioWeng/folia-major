@@ -1555,7 +1555,7 @@ const ArtistGridView: React.FC<ArtistGridViewProps> = ({
                             </button>
 
                             <div className="mb-4">
-                                <span className="text-[10px] uppercase tracking-widest font-bold opacity-40">Biography</span>
+                                <span className="text-[10px] uppercase tracking-widest font-bold opacity-40">{t('artistGrid.biography')}</span>
                                 <h3 className="text-2xl font-bold mt-1" style={{ color: 'var(--text-primary)' }}>
                                     {artistInfo.name}
                                 </h3>

@@ -3173,6 +3173,7 @@ export default {
     "enableNowPlaying": "启用 Now Playing",
     "enableNowPlayingDesc": "开启后首页显示舞台入口，并通过本机 localhost 连接 now-playing 服务。",
     "nowPlayingFixedConnectionDesc": "请先在本机启动 now-playing（ws://localhost:9863）。",
+    "nowPlayingSource": "Now Playing",
     "enableStageModeDescWeb": "首页出现舞台入口，歌词来自本机服务。",
     "playerCapAddress": "Nexus PlayerCap 地址",
     "playerCapAddressHint": "留空用本机 localhost:8765。",
@@ -5469,6 +5470,7 @@ export default {
     "noTopSongsToQueue": "没有可加入队列的热门歌曲",
     "allSongs": "全部歌曲",
     "allSongsCollectionName": "{{artistName}} 的全部歌曲",
+    "biography": "简介",
   },
   "obs": {
     "connecting": "正在连接 Folia",
