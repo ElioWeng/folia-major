@@ -9,6 +9,7 @@
     { "source": "/api/qq/:path*", "destination": "/api/qq?path=/:path*" },
     { "source": "/api/kugou/:path*", "destination": "/api/kugou?path=/:path*" },
     { "source": "/api/bodian/:path*", "destination": "/api/bodian?path=/:path*" },
-    { "source": "/api/kkbox/:path*", "destination": "/api/kkbox?path=/:path*" }
+    { "source": "/api/kkbox/:path*", "destination": "/api/kkbox?path=/:path*" },
+    { "source": "/api/netease/:path*", "destination": "https://api-enhanced-pied-rho.vercel.app/:path*" }
   ]
 }
