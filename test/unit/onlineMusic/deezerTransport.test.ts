@@ -102,6 +102,32 @@ describe('Deezer transport', () => {
             .rejects.toMatchObject({ code: 'network', providerId: 'deezer', httpStatus: 503 });
     });
 
+    it('maps 401 and 403 to unavailable (platform refusal, not auth)', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(403, { error: 'forbidden' }) as unknown as Response);
+        await expect(requestDeezer('search', { query: 'test', limit: 20, offset: 0 }))
+            .rejects.toMatchObject({ code: 'unavailable', providerId: 'deezer', httpStatus: 403 });
+
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(401, { error: 'unauthorized' }) as unknown as Response);
+        await expect(requestDeezer('search', { query: 'test', limit: 20, offset: 0 }))
+            .rejects.toMatchObject({ code: 'unavailable', providerId: 'deezer', httpStatus: 401 });
+    });
+
+    it('maps a wrapped non-2xx envelope to the same failure as the bare status', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(envelopeResponse({ error: { code: 800, message: 'no data' } }, 403) as unknown as Response);
+        await expect(requestDeezer('search', { query: 'test', limit: 20, offset: 0 }))
+            .rejects.toMatchObject({ code: 'unavailable', providerId: 'deezer', httpStatus: 403 });
+    });
+
+    it('clamps the search limit to 1..50 before calling the backend', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(envelopeResponse(listResponse([track()], null, 1)) as unknown as Response);
+        await requestDeezer('search', { query: 'Adele', limit: 100, offset: 0 });
+        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/deezer/search?q=Adele&limit=50&index=0');
+
+        vi.mocked(fetch).mockResolvedValueOnce(envelopeResponse(listResponse([track()], null, 1)) as unknown as Response);
+        await requestDeezer('search', { query: 'Adele', limit: 0, offset: 0 });
+        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('/api/deezer/search?q=Adele&limit=1&index=0');
+    });
+
     it('maps a dropped connection to a network failure, and an unreadable body to invalid-response', async () => {
         vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
         await expect(requestDeezer('search', { query: 'test', limit: 20, offset: 0 }))

@@ -101,6 +101,12 @@ describe('Deezer provider', () => {
             .toEqual({ case: 'no-audio', likelyCause: 'region' });
     });
 
+    it('returns null from getAudioSource where Deezer has no such song', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { status: 200, body: missingIdResponse }) as unknown as Response);
+        const song = normalizeDeezerSong(track());
+        await expect(deezerProvider.playback!.getAudioSource(song, 'standard')).resolves.toBeNull();
+    });
+
     it('flags a not-readable song as unknown + restricted, never as taken down', () => {
         const unreadable = normalizeDeezerSong({ ...track(), readable: false });
         expect(deezerProvider.playback!.getAvailability?.(unreadable)).toEqual({ state: 'unknown', reason: 'restricted' });

@@ -5,7 +5,7 @@
 几条各平台通用的事实：
 
 - 版本以 `package-lock.json` 为准。`npm ci` 按锁文件装，`package.json` 里写的范围只在改依赖时起作用。
-- 网页版的五个平台（网易云、酷狗、QQ、波点、KKBOX）要一个部署好的服务，地址写在环境变量里（`.env.example` 的 `VITE_NETEASE_API_BASE`、`VITE_KUGOU_API_BASE`、`VITE_QQ_API_BASE`、`VITE_BODIAN_API_BASE`、`VITE_KKBOX_API_BASE`；波点与 KKBOX 是随站部署的同源 Serverless 包装器，地址填 `/api/bodian` 与 `/api/kkbox`）。Docker 部署的那份在 `deploy/docker/<平台>-api/package.json`，版本和根目录的分开钉，升级时两处都要改。
+- 网页版的六个平台（网易云、酷狗、QQ、波点、KKBOX、Deezer）要一个部署好的服务，地址写在环境变量里（`.env.example` 的 `VITE_NETEASE_API_BASE`、`VITE_KUGOU_API_BASE`、`VITE_QQ_API_BASE`、`VITE_BODIAN_API_BASE`、`VITE_KKBOX_API_BASE`、`VITE_DEEZER_API_BASE`；波点、KKBOX 与 Deezer 是随站部署的同源 Serverless 包装器，地址填 `/api/bodian`、`/api/kkbox` 与 `/api/deezer`）。Docker 部署的那份在 `deploy/docker/<平台>-api/package.json`，版本和根目录的分开钉，升级时两处都要改。
 - `deploy/docker/**` 有改动时，CI 的 `docker-stack-check` 会构建镜像，并用 `deploy/docker/scripts/smoke-test.sh` 请求一次 `/netease/`、`/kugou/`、`/qq/login/status`。
 - 下面“哪些测试能抓到”只算单元测试。大多数测试用替身代替上游的包，上游换了答复的样子它们照样通过；这种情况写明“抓不到”，升级后要在应用里用真账号试。
 
@@ -127,9 +127,9 @@
 
 ## Deezer（`deezer`：搜索 + 元数据 + 30 秒试听）
 
-- **上游**：Deezer 公开 API（`https://api.deezer.com/`，免 key、无需认证；搜索 `/search`、分类搜索 `/search/album`、`/search/artist`、`/search/playlist`、歌曲 `/track/{id}`、专辑 `/album/{id}` 及其曲目 `/album/{id}/tracks`、歌手 `/artist/{id}` 及其热门 `/artist/{id}/top` 与专辑 `/artist/{id}/albums`、歌单 `/playlist/{id}` 及其曲目 `/playlist/{id}/tracks`）。官方 API 参考：https://developers.deezer.com/api。
+- **上游**：Deezer 公开 API（`https://api.deezer.com/`，免 key、无需认证；搜索 `/search`、分类搜索 `/search/album`、`/search/playlist`、歌曲 `/track/{id}`、专辑 `/album/{id}` 及其曲目 `/album/{id}/tracks`、歌手 `/artist/{id}` 及其热门 `/artist/{id}/top` 与专辑 `/artist/{id}/albums`、歌单 `/playlist/{id}` 及其曲目 `/playlist/{id}/tracks`）。官方 API 参考：https://developers.deezer.com/api。
 - **版本**：无 npm 包可钉：公开 API 是 HTTP 接口，不带版本号。**不依赖任何 Deezer SDK**；前端只依赖上述端点路径与响应字段，见 `deezer/deezerTransport.ts` 的操作表与 `deezer/deezerNormalize.ts`。
-- **怎么用**：浏览器只调同源后端中间层 `VITE_DEEZER_API_BASE`（默认 `/api/deezer`，`api-ts/deezer.ts` 代理到 `api.deezer.com`）。必须走中间层：2026-12-01 实测 `api.deezer.com` 的响应头没有 `Access-Control-Allow-Origin`，浏览器跨域读不到响应；试听音频的 CDN（`cdnt-preview.dzcdn.net`）带 `Access-Control-Allow-Origin: *`，音频不走代理。没有任何凭据：公开端点不要 key，中间层不读密钥环境变量。
+- **怎么用**：浏览器只调同源后端中间层 `VITE_DEEZER_API_BASE`（`.env.example` 的值是 `/api/deezer`，须在 Vercel 环境变量里设置；未设置时 transport 报 not-configured，Deezer 不可用。`api-ts/deezer.ts` 代理到 `api.deezer.com`）。必须走中间层：2026-12-01 实测 `api.deezer.com` 的响应头没有 `Access-Control-Allow-Origin`，浏览器跨域读不到响应；试听音频的 CDN（`cdnt-preview.dzcdn.net`）带 `Access-Control-Allow-Origin: *`，音频不走代理。没有任何凭据：公开端点不要 key，中间层不读密钥环境变量。
 - **能力边界**：开 `search`、`playback`、`albums`、`artists`。`playback` 只有 30 秒试听：`preview` 是官方给的 30 秒 MP3（`ProviderAudioSource.preview: true`，只列 `standard` 一档），界面以 `status.deezerPreviewOnly` 明示“试听 30 秒”，全曲链接是 `link` 指向的 deezer.com 页面（需 Premium 在 Deezer 侧播放；官方指南明文禁止经 API 暴露全曲 URL，这里不编全曲地址）。`lyrics: false`（无官方歌词接口，绝不接第三方歌词；歌词走 Folia 现有的跨源自动匹配，标注实际提供方，绝不写“Deezer 歌词”）、`auth: false`（无用户登录）、`externalPlayback: false`（无官方可 steering 的播放器）。试听地址带签名过期参数（hdnea），播放时每次重新问详情拿新鲜地址，不缓存。地区：`available_countries` 213 个、无 CN——Deezer 不服务中国大陆，界面与文档都要明示；`readable: false` 的歌只报 `unknown` + `restricted`（从不是“下架”），无试听地址时报 `no-audio` 加“可能限地区”的提示，不用共享的 `region-restricted` 文案（那句写的是“仅限大陆”，与 Deezer 相反）。华语曲库薄：实测搜周杰伦 total=2（真实数据），Adele total=300。
 - **上游变了怎么跟**：官方改了端点路径或响应字段，`deezerTransport.ts` 的操作表与 `deezerNormalize.ts` 的字段读取要跟着改；改之前以真实响应复核官方 API 参考。速率限制官方未给明确数字：不编数字，前端 transport 把请求串行化，429 按 Retry-After 退避。
 - **测试**：`test/unit/onlineMusic/deezer*.test.ts` 覆盖归一化、翻页、失败分类、Provider 能力边界与中间层路由/入参/429/504（mock fetch，不发真实请求）；`test/unit/onlineMusic/omniArchitecture.test.ts` 认得 `deezerTransport`；`test/unit/i18n/providerName.test.ts` 要求四份语言文件都有 `onlineProviderName.deezer`。这些测试抓不到上游改了答复或中间层未部署：上线前须在 Preview 上实测搜索、详情、试听播放与 429 行为；大陆可访问性须真人实测（中间层在 Vercel，`readable` 反映的是服务器地区，不是听者地区）。

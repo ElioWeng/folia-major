@@ -125,6 +125,12 @@ describe('Deezer Vercel wrapper', () => {
         const unknown = await run(createFakeUpstream(), { method: 'GET', url: '/api/deezer?path=/charts' });
         expect(unknown.res.statusCode).toBe(404);
         expect(unknown.body.error.code).toBe('unknown-operation');
+
+        // The artist-search route was removed: no caller ever used it, and the
+        // transport has no search_artists operation, so it is unknown, not forwarded.
+        const deadRoute = await run(createFakeUpstream(), { method: 'GET', url: '/api/deezer?path=/search/artists&q=Adele' });
+        expect(deadRoute.res.statusCode).toBe(404);
+        expect(deadRoute.body.error.code).toBe('unknown-operation');
     });
 
     it('rejects a bad id, a missing query, an over-long query and a limit over the cap with 400', async () => {

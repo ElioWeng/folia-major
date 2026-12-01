@@ -1,6 +1,7 @@
 // src/services/onlineMusic/deezer/deezerTransport.ts
 // Deezer 公开 API 的原始请求：浏览器只调同源的后端中间层（VITE_DEEZER_API_BASE，
-// 默认 /api/deezer；另一端由 api-ts/deezer.ts 代理到 https://api.deezer.com/）。
+// .env.example 的值是 /api/deezer，须在 Vercel 环境变量里设置，未设置时不可用；
+// 另一端由 api-ts/deezer.ts 代理到 https://api.deezer.com/）。
 // 只有这个文件碰 Deezer 的原始接口，其余代码都走 omni。公开端点免 key、无需认证，
 // 这里不带任何密钥、不换 Token。浏览器不能直连 api.deezer.com：
 // 2026-12-01 实测响应头没有 Access-Control-Allow-Origin（见 api-ts/deezer.ts 的文件头注释）。
@@ -113,6 +114,11 @@ const toDeezerHttpError = async (response: Response, knownCode?: string): Promis
     const cause = code === undefined ? undefined : { errorCode: code };
     if (response.status === 429) {
         return new OnlineProviderError('unavailable', message, 'deezer', cause, 429, retryAfterMs(response));
+    }
+    // 401/403 is the platform refusing (no user sign-in exists on this public API,
+    // so neither becomes `auth-required`).
+    if (response.status === 401 || response.status === 403) {
+        return new OnlineProviderError('unavailable', message, 'deezer', cause, response.status);
     }
     if (response.status >= 500) {
         return new OnlineProviderError('network', message, 'deezer', cause, response.status);

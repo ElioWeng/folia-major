@@ -49,7 +49,6 @@ export const DEEZER_MAX_LIMIT = 50;
 export const DEEZER_PATHS = [
     '/search',
     '/search/albums',
-    '/search/artists',
     '/search/playlists',
     '/tracks/:id',
     '/albums/:id',
@@ -167,8 +166,8 @@ const matchRoute = (path: string): MatchedRoute | 'invalid-id' | undefined => {
     const [first, second, third] = segments;
     if (segments.length === 1 && first === 'search') return { kind: 'search', upstreamPath: '/search' };
     if (segments.length === 2 && first === 'search'
-        && (second === 'albums' || second === 'artists' || second === 'playlists')) {
-        return { kind: 'search', upstreamPath: `/search/${second === 'albums' ? 'album' : second === 'artists' ? 'artist' : 'playlist'}` };
+        && (second === 'albums' || second === 'playlists')) {
+        return { kind: 'search', upstreamPath: `/search/${second === 'albums' ? 'album' : 'playlist'}` };
     }
     if (segments.length === 2) {
         if (first === 'tracks' || first === 'albums' || first === 'artists' || first === 'playlists') {
