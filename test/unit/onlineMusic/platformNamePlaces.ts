@@ -21,7 +21,7 @@ export const PLACE_KINDS = {
 export type PlaceKind = keyof typeof PLACE_KINDS;
 
 export interface PlatformNamePlace {
-    n: Partial<Record<'netease' | 'qq' | 'kugou' | 'bodian' | 'ytm' | 'spotify' | 'qishui' | 'fnmusic' | 'appleMusic' | 'spotifyWeb' | 'kkbox', number>>;
+    n: Partial<Record<'netease' | 'qq' | 'kugou' | 'bodian' | 'ytm' | 'spotify' | 'qishui' | 'fnmusic' | 'appleMusic' | 'spotifyWeb' | 'kkbox' | 'deezer', number>>;
     // The kind of the file's lines of code; its comment lines are counted as comments.
     kind: PlaceKind;
     // What the lines are, where the kind alone does not say it.
@@ -30,11 +30,13 @@ export interface PlatformNamePlace {
 
 export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'api-ts/bodian.ts': { n: { kugou: 3, bodian: 65 }, kind: 'main', why: 'the serverless entry of the Bodian backend; the host finds it by path' },
+    'api-ts/deezer.ts': { n: { kkbox: 6, deezer: 53 }, kind: 'main', why: 'the serverless entry of the Deezer backend; the host finds it by path; kkbox lines name the wrapper it copies' },
     'api-ts/kugou.ts': { n: { qq: 1, kugou: 44 }, kind: 'main', why: 'the serverless entry of the KuGou backend; the host finds it by path' },
     'api-ts/kkbox.ts': { n: { qq: 1, kugou: 6, kkbox: 73 }, kind: 'main', why: 'the serverless entry of the KKBOX backend; the host finds it by path; kkbox +1 for the rejected-credentials code (2026-11-25)' },
     'api-ts/lyric-proxy.ts': { n: { qq: 2, kugou: 1 }, kind: 'main', why: 'the hosts the lyric relay may reach' },
     'api-ts/qq.ts': { n: { qq: 10 }, kind: 'main', why: 'the serverless entry of the QQ backend; the host finds it by path' },
     'api/bodian.js': { n: { kugou: 3, bodian: 35 }, kind: 'main', why: 'the built copy of api-ts/bodian.ts' },
+    'api/deezer.js': { n: { kkbox: 6, deezer: 37 }, kind: 'main', why: 'the built copy of api-ts/deezer.ts; kkbox lines name the wrapper it copies' },
     'api/kugou.js': { n: { qq: 1, kugou: 32 }, kind: 'main', why: 'the built copy of api-ts/kugou.ts' },
     'api/kkbox.js': { n: { qq: 1, kugou: 6, kkbox: 54 }, kind: 'main', why: 'the built copy of api-ts/kkbox.ts; kkbox +1 for the rejected-credentials code (2026-11-25)' },
     'api/lyric-proxy.js': { n: { qq: 2, kugou: 1 }, kind: 'main', why: 'the built copy of api-ts/lyric-proxy.ts' },
@@ -107,7 +109,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/services/onlineMusic/loginSelfCheck.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/omni.ts': { n: { netease: 5, kugou: 2 }, kind: 'doc' },
     'src/services/onlineMusic/providerAccountCache.ts': { n: { kugou: 1 }, kind: 'doc' },
-    'src/services/onlineMusic/providerRegistry.ts': { n: { netease: 2, qq: 2, kugou: 2, bodian: 2, ytm: 2, spotify: 4, qishui: 2, appleMusic: 2, spotifyWeb: 2, fnmusic: 2, kkbox: 2 }, kind: 'list', why: 'the list of platforms: where a platform is added; fnmusic registered with its provider and name' },
+    'src/services/onlineMusic/providerRegistry.ts': { n: { netease: 2, qq: 2, kugou: 2, bodian: 2, ytm: 2, spotify: 4, qishui: 2, appleMusic: 2, spotifyWeb: 2, fnmusic: 2, kkbox: 2, deezer: 2 }, kind: 'list', why: 'the list of platforms: where a platform is added; fnmusic registered with its provider and name' },
     'src/services/onlineMusic/qq/qqProvider.ts': { n: { kugou: 1 }, kind: 'doc' },
     'src/services/onlineMusic/qq/qqTransport.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/resourceCache.ts': { n: { netease: 2 }, kind: 'doc' },

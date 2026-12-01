@@ -742,6 +742,7 @@ export default {
     "syncFailed": "Đồng bộ thất bại",
     "loginExpired": "Phiên đăng nhập hết hạn. Đăng nhập lại",
     "songPreviewOnly": "Chỉ có thể nghe thử. Đăng nhập tài khoản có quyền phát toàn bộ bài hát.",
+    "deezerPreviewOnly": "Nghe thử 30 giây — nghe bản đầy đủ trên Deezer (cần Premium)",
     "songVipFullUnavailable": "Trình phát bên thứ ba tạm thời không thể lấy bản đầy đủ của bài hát VIP",
     "songSubscriptionRequired": "Cần tài khoản {{provider}} trả phí để phát",
     "songRegionRestricted": "Chỉ phát tại Trung Quốc đại lục. Kiểm tra kết nối mạng.",
@@ -2456,6 +2457,7 @@ export default {
     "qishui": "Qishui",
     "fnmusic": "fnOS",
     "kkbox": "KKBOX",
+    "deezer": "Deezer",
   },
   "globalLyricOffset": {
     "title": "Độ lệch thời gian toàn cục",

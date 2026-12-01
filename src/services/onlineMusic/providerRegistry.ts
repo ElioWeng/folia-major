@@ -13,6 +13,7 @@ import { appleMusicProvider } from './appleMusic/appleMusicProvider';
 import { fnmusicProvider } from './fnmusic/fnmusicProvider';
 import { spotifyWebProvider } from './spotifyWeb/spotifyWebProvider';
 import { kkboxProvider } from './kkbox/kkboxProvider';
+import { deezerProvider } from './deezer/deezerProvider';
 
 // src/services/onlineMusic/providerRegistry.ts
 
@@ -129,3 +130,4 @@ registerOnlineMusicProvider(appleMusicProvider);
 registerOnlineMusicProvider(fnmusicProvider);
 registerOnlineMusicProvider(spotifyWebProvider);
 registerOnlineMusicProvider(kkboxProvider);
+registerOnlineMusicProvider(deezerProvider);

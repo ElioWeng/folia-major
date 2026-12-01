@@ -46,6 +46,7 @@ describe('what each platform declares for the sign-in window', () => {
             appleMusic: { letter: 'A', color: '#fa243c' },
             spotifyWeb: { letter: 'S', color: '#22c55e' },
             kkbox: { letter: 'K', color: '#0284c7' },
+            deezer: { letter: 'D', color: '#a238ff' },
         });
     });
 

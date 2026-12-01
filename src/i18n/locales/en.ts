@@ -742,6 +742,7 @@ export default {
     "syncFailed": "Sync failed",
     "loginExpired": "Login expired. Please sign in again",
     "songPreviewOnly": "This account can only play a preview",
+    "deezerPreviewOnly": "30s preview — full track on Deezer (Premium required)",
     "songVipFullUnavailable": "Third-party players can't get full VIP songs for now",
     "songSubscriptionRequired": "Paid {{provider}} account required",
     "songRegionRestricted": "Plays on mainland China networks only",
@@ -2456,6 +2457,7 @@ export default {
     "qishui": "Qishui",
     "fnmusic": "fnOS",
     "kkbox": "KKBOX",
+    "deezer": "Deezer",
   },
   "globalLyricOffset": {
     "title": "Global Timing Offset",
