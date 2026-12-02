@@ -148,7 +148,7 @@ const NONE: SongResult[] = [];
 // What is read from a list of plays: the same lists for as long as the plays are the same ones.
 // (The songs played lately are fewer as time goes by: `recentCount` tells that they are. The
 // listenings that count are fewer from one day to the next: `replayedOn` is the day they were read on.)
-const listed = new WeakMap<Play[], { recentCount: number; recent: SongResult[]; replayedOn?: number; replayed?: SongResult[]; records?: Play[] }>();
+const listed = new WeakMap<Play[], { recentCount: number; recent: SongResult[]; replayedOn?: number; replayed?: SongResult[]; records?: Play[]; listeningOn?: number; listening?: ListeningRecord[] }>();
 // The plays of a scope that are still kept.
 const keptOf = (scope: string, now: number): Play[] | null => {
     const plays = recall()[scope];
@@ -184,6 +184,66 @@ export const resetRecentPlays = (): void => {
 export const watchRecentPlays = (watcher: () => void): (() => void) => {
     watchers.add(watcher);
     return () => { watchers.delete(watcher); };
+};
+
+/**
+ * A song's listenings on one listener's day (see `dayOf`): the day's number and how many
+ * listenings of the song it had.
+ */
+export type ListeningDayCount = { day: number; listenings: number };
+
+/**
+ * A song as it counts for listening statistics and recommendations: the song, when it was last
+ * played, how many listenings of it count in the kept thirty days, and those listenings by
+ * listener's day, newest day first.
+ */
+export type ListeningRecord = {
+    song: SongResult;
+    lastPlayedAt: number;
+    listenings: number;
+    days: readonly ListeningDayCount[];
+};
+const NO_RECORDS: readonly ListeningRecord[] = [];
+
+/** The number of the listener's day that a time falls in (see `dayOf`). */
+export const listenerDayOf = (at: number): number => dayOf(at);
+
+/**
+ * The local time a listener's day begins at (04:00, see `DAY_BEGINS_HOUR`): the inverse of
+ * `listenerDayOf` for labelling a day. Where the zone's offset changes inside the day the
+ * boundary may be off by that change; the date it labels is the day's own.
+ */
+export const listenerDayStart = (day: number): number => {
+    const approx = day * DAY_MS + DAY_BEGINS_HOUR * HOUR_MS;
+    return approx + new Date(approx).getTimezoneOffset() * 60 * 1000;
+};
+
+/**
+ * The songs of a scope (an online platform under an account, local files, a Navidrome user) as
+ * listening records: every song kept (thirty days since it was last played), with how many
+ * listenings of it count and on which listener's days. The same list until a play changes it or
+ * the day is another. A song played but never listened to counts with no listenings.
+ */
+export const listeningRecordsOf = (scope: PlayScope): readonly ListeningRecord[] => {
+    const now = Date.now();
+    const plays = keptOf(keyOfScope(scope), now);
+    if (!plays) return NO_RECORDS;
+    const today = dayOf(now);
+    const known = listed.get(plays) ?? { recentCount: -1, recent: NONE };
+    if (!known.listening || known.listeningOn !== today) {
+        known.listeningOn = today;
+        known.listening = plays.map(play => {
+            const days = countedOn(play.days, today);
+            return {
+                song: play.song,
+                lastPlayedAt: play.at,
+                listenings: listeningsIn(days),
+                days: days.map(([day, listenings]) => ({ day, listenings })),
+            };
+        });
+        listed.set(plays, known);
+    }
+    return known.listening;
 };
 
 /**
