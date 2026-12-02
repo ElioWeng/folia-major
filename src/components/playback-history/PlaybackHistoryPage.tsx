@@ -57,7 +57,10 @@ const HistoryRow: React.FC<HistoryRowProps> = memo(({ play, isPlaying, timeLabel
             tabIndex={0}
             onClick={() => playback.playNow(song)}
             onKeyDown={event => {
-                if (event.key === 'Enter' && event.target === event.currentTarget) playback.playNow(song);
+                if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
+                    event.preventDefault();
+                    playback.playNow(song);
+                }
             }}
             className={`st-t-fast group relative flex cursor-pointer items-center gap-3 rounded-lg py-1 pl-3 pr-1.5 transition-colors ${isPlaying ? 'bg-[var(--st-fill)]' : 'hover:bg-[var(--st-fill)] focus-visible:bg-[var(--st-fill)]'}`}
         >

@@ -163,6 +163,21 @@ describe('the playback history page', () => {
         place.remove();
     });
 
+    it('plays a history row on Space as well as on Enter, and on no other key', () => {
+        const play = playback();
+        draw(React.createElement(PlaybackHistoryPage, { playback: play, isDaylight: false, onClose: () => {} }));
+        const row = place.querySelector('[role="button"]') as HTMLElement;
+        const key = (keyName: string) => act(() => {
+            row.dispatchEvent(new KeyboardEvent('keydown', { key: keyName, bubbles: true }));
+        });
+        key(' ');
+        expect(play.playNow).toHaveBeenCalledTimes(1);
+        key('Enter');
+        expect(play.playNow).toHaveBeenCalledTimes(2);
+        key('a');
+        expect(play.playNow).toHaveBeenCalledTimes(2);
+    });
+
     it('shows the clear button on the stats and recommendations tabs too', () => {
         draw(React.createElement(PlaybackHistoryPage, { playback: playback(), isDaylight: false, onClose: () => {} }));
         // The history is the same one on every tab, and clearing it takes the stats and the
