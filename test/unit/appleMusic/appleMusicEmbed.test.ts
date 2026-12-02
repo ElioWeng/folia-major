@@ -63,6 +63,38 @@ describe('parseAppleMusicLink', () => {
         expect(result.target.embedUrl).toBe('https://embed.music.apple.com/cn/album/%E5%91%A8%E6%9D%B0%E4%BC%A6%E7%9A%84%E5%BA%8A%E8%BE%B9%E6%95%85%E4%BA%8B/123456789?i=123456790');
     });
 
+    it('tolerates an http:// link, normalizing it to https://', () => {
+        const result = parseAppleMusicLink('http://music.apple.com/us/album/blinding-lights/1499378108');
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.target.sourceUrl).toBe('https://music.apple.com/us/album/blinding-lights/1499378108');
+        expect(result.target.embedUrl).toBe('https://embed.music.apple.com/us/album/blinding-lights/1499378108');
+    });
+
+    it('tolerates the old iTunes id prefix on the id segment', () => {
+        const result = parseAppleMusicLink('https://itunes.apple.com/us/album/blinding-lights/id1499378108?i=1499378607');
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.target.id).toBe('1499378108');
+        expect(result.target.trackId).toBe('1499378607');
+        expect(result.target.embedUrl).toBe('https://embed.music.apple.com/us/album/blinding-lights/1499378108?i=1499378607');
+    });
+
+    it('treats an empty ?i= as missing instead of rejecting the link', () => {
+        const result = parseAppleMusicLink('https://music.apple.com/us/album/blinding-lights/1499378108?i=');
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.target.trackId).toBeUndefined();
+        expect(result.target.embedUrl).toBe('https://embed.music.apple.com/us/album/blinding-lights/1499378108');
+    });
+
+    it('treats a ?i= that decodes to only whitespace as a track id once trimmed', () => {
+        const result = parseAppleMusicLink('https://music.apple.com/us/album/blinding-lights/1499378108?i=+123');
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.target.trackId).toBe('123');
+    });
+
     it('tolerates a missing slug, a trailing slash, and surrounding whitespace', () => {
         const result = parseAppleMusicLink('  https://music.apple.com/us/album/1499378108/?i=1499378607  ');
         expect(result.ok).toBe(true);

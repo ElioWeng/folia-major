@@ -22,9 +22,11 @@ const AppleMusicEmbedPanel: React.FC = () => {
     const [input, setInput] = useState('');
     const [target, setTarget] = useState<AppleMusicEmbedTarget | null>(null);
     const [errorCode, setErrorCode] = useState<AppleMusicEmbedErrorCode | null>(null);
+    const [openFailed, setOpenFailed] = useState(false);
 
     const handleSubmit = useCallback((event: React.SyntheticEvent) => {
         event.preventDefault();
+        setOpenFailed(false);
         const result = parseAppleMusicLink(input);
         if (!result.ok) {
             setTarget(null);
@@ -38,6 +40,7 @@ const AppleMusicEmbedPanel: React.FC = () => {
     const handleClear = useCallback(() => {
         setTarget(null);
         setErrorCode(null);
+        setOpenFailed(false);
         setInput('');
     }, []);
 
@@ -45,8 +48,10 @@ const AppleMusicEmbedPanel: React.FC = () => {
         if (!target) return;
         try {
             await openOutsideLink(target.sourceUrl);
+            setOpenFailed(false);
         } catch (error) {
             console.warn('[AppleMusicEmbed] Could not open the Apple Music link', error);
+            setOpenFailed(true);
         }
     }, [target]);
 
@@ -110,6 +115,14 @@ const AppleMusicEmbedPanel: React.FC = () => {
                                     {t('appleMusicEmbed.clear')}
                                 </button>
                             </div>
+                            {openFailed && (
+                                <p role="alert" className="text-sm font-semibold opacity-80">
+                                    {t('appleMusicEmbed.openFailed')}
+                                </p>
+                            )}
+                            {/* The iframe is cross-origin, so a failed load cannot be detected
+                                reliably; this hint stays visible either way. */}
+                            <p className="text-xs opacity-60">{t('appleMusicEmbed.loadHint')}</p>
                         </div>
                     )}
                 </>

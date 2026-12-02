@@ -43,8 +43,8 @@ export const buildAppleMusicEmbedUrl = (target: Pick<AppleMusicEmbedTarget, 'kin
 /**
  * Parses a pasted Apple Music share link into an embed target. Tolerates the forms a share
  * produces: album and song links, any storefront, an album link picking one track (?i=),
- * extra tracking parameters, a missing slug, a trailing slash, the music:// scheme, a missing
- * scheme, and the legacy itunes.apple.com host. Anything else fails with a code the panel turns into a
+ * extra tracking parameters, a missing slug, a trailing slash, the music:// scheme, an http://
+ * scheme, a missing scheme, and the legacy itunes.apple.com host. Anything else fails with a code the panel turns into a
  * plain-language error; the input is never fetched, only read.
  */
 export const parseAppleMusicLink = (input: string): AppleMusicEmbedResult => {
@@ -54,7 +54,7 @@ export const parseAppleMusicLink = (input: string): AppleMusicEmbedResult => {
     try {
         // A pasted share link carries its scheme; tolerate one pasted without it.
         const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-        const normalized = withScheme.replace(/^music:\/\//i, 'https://');
+        const normalized = withScheme.replace(/^music:\/\//i, 'https://').replace(/^http:\/\//i, 'https://');
         url = new URL(normalized);
     } catch {
         return { ok: false, code: 'notAppleMusic' };
@@ -70,12 +70,17 @@ export const parseAppleMusicLink = (input: string): AppleMusicEmbedResult => {
     // /{storefront}/{kind}/{id} or /{storefront}/{kind}/{slug}/{id}; anything longer is not a
     // song or album link we can point the embed at.
     if (rest.length === 0 || rest.length > 2) return { ok: false, code: 'noId' };
-    const id = rest[rest.length - 1];
+    const rawId = rest[rest.length - 1];
+    // Old shares prefix the id with "id" (…/id1499378108); strip it before the numeric check.
+    const id = rawId.replace(/^id/i, '');
     const slug = rest.length === 2 ? rest[0] : undefined;
     if (!id || !NUMERIC_ID.test(id)) return { ok: false, code: 'noId' };
     const trackParam = url.searchParams.get('i');
-    if (trackParam !== null && !NUMERIC_ID.test(trackParam)) return { ok: false, code: 'noId' };
-    const trackId = kind === 'album' && trackParam ? trackParam : undefined;
+    // An empty ?i= carries no track: treat it as missing instead of rejecting the whole link.
+    // Whitespace around the value is trimmed first (?i=+123 decodes to " 123", so it reads as track 123).
+    const trackValue = trackParam === null ? null : trackParam.trim();
+    if (trackValue !== null && trackValue !== '' && !NUMERIC_ID.test(trackValue)) return { ok: false, code: 'noId' };
+    const trackId = kind === 'album' && trackValue ? trackValue : undefined;
     const base = {
         kind,
         storefront: storefront.toLowerCase(),

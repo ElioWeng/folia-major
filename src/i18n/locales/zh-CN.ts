@@ -11,6 +11,8 @@ export default {
     "previewLabel": "试听 · 未登录 Apple Music 会员时仅 30 秒",
     "previewHint": "想听完整歌曲，请在 Apple Music 打开。",
     "openInAppleMusic": "在 Apple Music 打开",
+    "openFailed": "没能打开 Apple Music，请再试一次，或把链接粘贴到浏览器里打开。",
+    "loadHint": "如果播放器加载不出来，请检查网络后重试。",
     "clear": "清除",
     "errorEmpty": "请先粘贴一条 Apple Music 链接。",
     "errorNotAppleMusic": "这不是 Apple Music 链接，请粘贴 music.apple.com 的歌曲或专辑链接。",

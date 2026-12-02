@@ -11,6 +11,8 @@ export default {
     "previewLabel": "Preview · 30 seconds without an Apple Music membership",
     "previewHint": "For the full song, open it in Apple Music.",
     "openInAppleMusic": "Open in Apple Music",
+    "openFailed": "Could not open Apple Music. Try again, or paste the link into your browser.",
+    "loadHint": "If the player does not load, check your network connection and try again.",
     "clear": "Clear",
     "errorEmpty": "Paste an Apple Music link first.",
     "errorNotAppleMusic": "That is not an Apple Music link. Paste a music.apple.com song or album link.",

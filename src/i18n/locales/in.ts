@@ -11,6 +11,8 @@ export default {
     "previewLabel": "Pratinjau · 30 detik tanpa keanggotaan Apple Music",
     "previewHint": "Untuk lagu lengkap, buka di Apple Music.",
     "openInAppleMusic": "Buka di Apple Music",
+    "openFailed": "Tidak dapat membuka Apple Music. Coba lagi, atau tempel tautan itu ke browser.",
+    "loadHint": "Jika pemutar tidak dimuat, periksa koneksi jaringan lalu coba lagi.",
     "clear": "Hapus",
     "errorEmpty": "Tempel tautan Apple Music terlebih dahulu.",
     "errorNotAppleMusic": "Itu bukan tautan Apple Music. Tempel tautan lagu atau album music.apple.com.",
