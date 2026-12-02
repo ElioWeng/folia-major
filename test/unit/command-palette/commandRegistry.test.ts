@@ -1094,11 +1094,35 @@ describe('personal FM withdraws the queue commands', () => {
         QUEUE_COMMAND_IDS.forEach(id => expect(ids).not.toContain(id));
     });
 
+    it('withdraws the shuffle-mode toggle while Personal FM is on air', () => {
+        expect(availableIds(false)).toContain('playback-shuffle-mode');
+        expect(availableIds(true)).not.toContain('playback-shuffle-mode');
+        // 没有 app 时（固定命令的选择器、契约测试）照旧列出来。
+        expect(COMMAND_PALETTE_COMMANDS.find(command => command.id === 'playback-shuffle-mode')?.isAvailable?.(undefined)).toBe(true);
+    });
+
     it('keeps the FM controls and the guarded Lattice entry reachable', () => {
         const ids = availableIds(true);
         expect(ids).toContain('playback-fm-mode');
         expect(ids).toContain('playback-next');
         expect(ids).toContain('navigate-lattice');
+    });
+});
+
+describe('HiFi route withdraws the web-only speed command', () => {
+    // mpv on the HiFi route has no speed wired up; the web decks are the only ones that bend.
+    const availableIds = (isHifiRoute: boolean) => getAvailableCommandPaletteCommands(createContext({
+        playback: { isHifiRoute: () => isHifiRoute },
+    })).map(command => command.id);
+
+    it('offers the speed cycle on the web route', () => {
+        expect(availableIds(false)).toContain('playback-speed');
+    });
+
+    it('withdraws it on the HiFi route', () => {
+        expect(availableIds(true)).not.toContain('playback-speed');
+        // 没有 app 时（固定命令的选择器、契约测试）照旧列出来。
+        expect(COMMAND_PALETTE_COMMANDS.find(command => command.id === 'playback-speed')?.isAvailable?.(undefined)).toBe(true);
     });
 });
 
