@@ -366,7 +366,42 @@ export default {
     "clear": "Clear",
     "confirmClear": "Click again to clear",
     "deleted_one": "Deleted {{count}} song from the play history",
-    "deleted_other": "Deleted {{count}} songs from the play history"
+    "deleted_other": "Deleted {{count}} songs from the play history",
+    "tabsHistory": "Recently played",
+    "tabsStats": "Listening stats",
+    "tabsRecommendations": "For you"
+  },
+  "listeningStats": {
+    "hint": "Stats computed from your listening history of the last 30 days.",
+    "empty": "No song listened to in the last 30 days yet — stats appear once you've listened to a song.",
+    "songsPlayed": "Songs played",
+    "listenings": "Listenings",
+    "artists": "Artists",
+    "listeningTime": "Listening time",
+    "listeningMinutes_one": "About {{count}} minute",
+    "listeningMinutes_other": "About {{count}} minutes",
+    "listeningMinutesNote_one": "Estimated from {{count}} song with a known length; songs without one are left out.",
+    "listeningMinutesNote_other": "Estimated from {{count}} songs with a known length; songs without one are left out.",
+    "topArtists": "Top artists",
+    "topSongs": "Top songs",
+    "dailyTitle": "Listenings per day",
+    "artistSongs_one": "{{count}} song",
+    "artistSongs_other": "{{count}} songs",
+    "listenCount_one": "{{count}} listening",
+    "listenCount_other": "{{count}} listenings"
+  },
+  "listeningRecommendations": {
+    "hint": "Recommendations from your last 30 days of listening — every reason traces back to your history.",
+    "empty": "Nothing to recommend yet: listen to a few more songs and recommendations will show up.",
+    "frequentTitle": "Frequently played lately",
+    "frequentHint": "An automatic playlist ranked by listenings in the last 30 days.",
+    "playAll": "Play all",
+    "enqueueAll": "Add to queue",
+    "recommendationsTitle": "Recommended for you",
+    "sameArtistReason": "Because you often listen to “{{song}}”",
+    "sameDayReason_one": "Often listened on the same day as “{{song}}” · {{count}} day",
+    "sameDayReason_other": "Often listened on the same day as “{{song}}” · {{count}} days",
+    "recommendationsEmpty": "No recommendations yet: a few more frequently played songs will bring them."
   },
   "libraryBravais": {
     "suiteName": "Bravais wall",

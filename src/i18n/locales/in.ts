@@ -366,7 +366,42 @@ export default {
     "clear": "Bersihkan",
     "confirmClear": "Klik lagi untuk membersihkan",
     "deleted_one": "{{count}} lagu dihapus dari riwayat putar",
-    "deleted_other": "{{count}} lagu dihapus dari riwayat putar"
+    "deleted_other": "{{count}} lagu dihapus dari riwayat putar",
+    "tabsHistory": "Baru diputar",
+    "tabsStats": "Statistik mendengarkan",
+    "tabsRecommendations": "Untukmu"
+  },
+  "listeningStats": {
+    "hint": "Statistik dari riwayat mendengarkan 30 hari terakhir.",
+    "empty": "Belum ada lagu yang didengar dalam 30 hari terakhir — statistik muncul setelah kamu mendengarkan lagu.",
+    "songsPlayed": "Lagu diputar",
+    "listenings": "Kali didengar",
+    "artists": "Artis",
+    "listeningTime": "Durasi mendengarkan",
+    "listeningMinutes_one": "Sekitar {{count}} menit",
+    "listeningMinutes_other": "Sekitar {{count}} menit",
+    "listeningMinutesNote_one": "Diperkirakan dari {{count}} lagu dengan durasi yang diketahui; lagu tanpa durasi tidak dihitung.",
+    "listeningMinutesNote_other": "Diperkirakan dari {{count}} lagu dengan durasi yang diketahui; lagu tanpa durasi tidak dihitung.",
+    "topArtists": "Artis yang sering didengar",
+    "topSongs": "Lagu yang sering didengar",
+    "dailyTitle": "Didengar per hari",
+    "artistSongs_one": "{{count}} lagu",
+    "artistSongs_other": "{{count}} lagu",
+    "listenCount_one": "{{count}} kali didengar",
+    "listenCount_other": "{{count}} kali didengar"
+  },
+  "listeningRecommendations": {
+    "hint": "Rekomendasi dari 30 hari mendengarkan terakhir — setiap alasan bisa ditelusuri ke riwayatmu.",
+    "empty": "Belum ada yang bisa direkomendasikan: dengarkan beberapa lagu lagi dan rekomendasi akan muncul.",
+    "frequentTitle": "Sering didengar terakhir",
+    "frequentHint": "Daftar putar otomatis berdasarkan kali didengar dalam 30 hari terakhir.",
+    "playAll": "Putar semua",
+    "enqueueAll": "Tambah ke antrean",
+    "recommendationsTitle": "Rekomendasi untukmu",
+    "sameArtistReason": "Karena kamu sering mendengar “{{song}}”",
+    "sameDayReason_one": "Sering didengar di hari yang sama dengan “{{song}}” · {{count}} hari",
+    "sameDayReason_other": "Sering didengar di hari yang sama dengan “{{song}}” · {{count}} hari",
+    "recommendationsEmpty": "Belum ada rekomendasi: dengarkan beberapa lagu lebih sering dan rekomendasi akan datang."
   },
   "libraryBravais": {
     "suiteName": "Dinding Bravais",

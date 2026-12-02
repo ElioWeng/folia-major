@@ -13,15 +13,18 @@ import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { setStatusMessage } from '../../stores/useStatusMessageStore';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
-import { Button } from '../modal/settings/kit';
+import { Button, Tabs } from '../modal/settings/kit';
 import { EmptyState } from '../panelTab/shell/EmptyState';
 import StudioWindow from '../shared/StudioWindow';
 import { historyDayLabel, historyTimeLabel } from './playbackHistoryModel';
+import { ListeningRecommendationsView } from './ListeningRecommendationsView';
+import { ListeningStatsView } from './ListeningStatsView';
+import { useListeningRecords } from './useListeningRecords';
 
 // src/components/playback-history/PlaybackHistoryPage.tsx
-// 全局「最近播放」页：一扇工作窗（StudioWindow），列出最近 7 天在这台设备上放过的歌——
-// 各在线平台（此刻登录的账户）、本地文件、此刻连着的 Navidrome 合在一起，新的在前，按天分段，
-// 和速记簿「播放历史」页读的是同一份记录（useScratchpadHistory）。点一行插进队列播放，
+// 全局「最近播放」页：一扇工作窗（StudioWindow），三个页签——最近 7 天放过的歌（一天一组，新的在前，
+// 和速记簿「播放历史」页读的是同一份记录）、听歌统计（最近 30 天的收听算出来的总数、常听歌手与歌曲、
+// 每日收听）、为你推荐（「最近常听」自动歌单与按收听记录算的同歌手、同日共听推荐）。点一行插进队列播放，
 // 悬停出加入队列与从历史删除；顶上能清空全部（点两下确认，和速记簿的清空一样）。
 
 /** 清空的第二下要在这么久之内点，过了就复原（和速记簿的清空一样）。 */
@@ -156,8 +159,12 @@ const HistoryDayGroup: React.FC<{
 export const PlaybackHistoryPage: React.FC<PlaybackHistoryPageProps> = ({ playback, isDaylight, onClose }) => {
     const { t, i18n } = useTranslation();
     const plays = useScratchpadHistory();
+    // 统计与推荐读的收听记录：和上面这份历史同一批来源（各平台此刻的账户、本地、Navidrome），
+    // 但看的是 30 天窗口与按日的收听次数。
+    const records = useListeningRecords();
     const currentSong = usePlaybackStore(state => state.currentSong);
     const [confirmingClear, setConfirmingClear] = useState(false);
+    const [tab, setTab] = useState<'history' | 'stats' | 'recommendations'>('history');
     const clearTimer = useRef<number | null>(null);
 
     useEffect(() => () => {
@@ -211,34 +218,63 @@ export const PlaybackHistoryPage: React.FC<PlaybackHistoryPageProps> = ({ playba
             isDaylight={isDaylight}
             slot={(
                 <span className="min-w-0 truncate text-[13px] leading-5 text-[color:var(--st-t3)]">
-                    {t('playbackHistory.hint')}
-                    {plays.length > 0 && (
+                    {tab === 'history' ? t('playbackHistory.hint')
+                        : tab === 'stats' ? t('listeningStats.hint')
+                            : t('listeningRecommendations.hint')}
+                    {tab === 'history' && plays.length > 0 && (
                         <span className="ml-2 text-[color:var(--st-t2)]">{t('playbackHistory.count', { count: plays.length })}</span>
                     )}
                 </span>
             )}
-            actions={plays.length > 0 ? (
+            actions={tab === 'history' && plays.length > 0 ? (
                 <Button variant="quiet" icon={Trash2} onClick={handleClear}>
                     {confirmingClear ? t('playbackHistory.confirmClear') : t('playbackHistory.clear')}
                 </Button>
             ) : undefined}
         >
-            <div className="st-scroll h-full overflow-y-auto px-4 pb-10 sm:px-6">
-                {days.length === 0 ? (
-                    <EmptyState icon={<History size={28} />}>{t('playbackHistory.empty')}</EmptyState>
+            <div className="flex h-full flex-col">
+                <Tabs
+                    tabs={[
+                        { id: 'history', label: t('playbackHistory.tabsHistory') },
+                        { id: 'stats', label: t('playbackHistory.tabsStats') },
+                        { id: 'recommendations', label: t('playbackHistory.tabsRecommendations') },
+                    ]}
+                    activeId={tab}
+                    onSelect={id => {
+                        if (id === 'stats' || id === 'recommendations') setTab(id);
+                        else setTab('history');
+                    }}
+                    contents
+                    label={t('playbackHistory.title')}
+                    className="px-4 sm:px-6"
+                />
+                {tab === 'history' ? (
+                    <div className="st-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-10 sm:px-6">
+                        {days.length === 0 ? (
+                            <EmptyState icon={<History size={28} />}>{t('playbackHistory.empty')}</EmptyState>
+                        ) : (
+                            days.map(day => (
+                                <HistoryDayGroup
+                                    key={day.start}
+                                    day={day}
+                                    title={historyDayLabel(day, t, i18n.language)}
+                                    currentSongKey={currentSongKey}
+                                    language={i18n.language}
+                                    labels={labels}
+                                    playback={playback}
+                                    onDelete={handleDelete}
+                                />
+                            ))
+                        )}
+                    </div>
+                ) : tab === 'stats' ? (
+                    <div className="st-scroll min-h-0 flex-1 overflow-y-auto">
+                        <ListeningStatsView records={records} playback={playback} />
+                    </div>
                 ) : (
-                    days.map(day => (
-                        <HistoryDayGroup
-                            key={day.start}
-                            day={day}
-                            title={historyDayLabel(day, t, i18n.language)}
-                            currentSongKey={currentSongKey}
-                            language={i18n.language}
-                            labels={labels}
-                            playback={playback}
-                            onDelete={handleDelete}
-                        />
-                    ))
+                    <div className="st-scroll min-h-0 flex-1 overflow-y-auto">
+                        <ListeningRecommendationsView records={records} playback={playback} />
+                    </div>
                 )}
             </div>
         </StudioWindow>

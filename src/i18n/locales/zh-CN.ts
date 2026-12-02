@@ -366,7 +366,42 @@ export default {
     "clear": "清空",
     "confirmClear": "再点一次清空",
     "deleted_one": "已从播放历史删除 {{count}} 首",
-    "deleted_other": "已从播放历史删除 {{count}} 首"
+    "deleted_other": "已从播放历史删除 {{count}} 首",
+    "tabsHistory": "最近播放",
+    "tabsStats": "听歌统计",
+    "tabsRecommendations": "为你推荐"
+  },
+  "listeningStats": {
+    "hint": "最近 30 天的收听记录算出来的统计。",
+    "empty": "最近 30 天还没听够一首歌：听过歌之后这里才有统计。",
+    "songsPlayed": "播放歌曲",
+    "listenings": "收听次数",
+    "artists": "歌手",
+    "listeningTime": "听歌时长",
+    "listeningMinutes_one": "约 {{count}} 分钟",
+    "listeningMinutes_other": "约 {{count}} 分钟",
+    "listeningMinutesNote_one": "按 {{count}} 首已知时长的歌估算，时长未知的歌不计入。",
+    "listeningMinutesNote_other": "按 {{count}} 首已知时长的歌估算，时长未知的歌不计入。",
+    "topArtists": "常听歌手",
+    "topSongs": "常听歌曲",
+    "dailyTitle": "每天收听",
+    "artistSongs_one": "{{count}} 首",
+    "artistSongs_other": "{{count}} 首",
+    "listenCount_one": "{{count}} 次收听",
+    "listenCount_other": "{{count}} 次收听"
+  },
+  "listeningRecommendations": {
+    "hint": "按最近 30 天的收听算的推荐，每条理由都能对上记录。",
+    "empty": "还没有能推荐的歌：多听几首，推荐就来了。",
+    "frequentTitle": "最近常听",
+    "frequentHint": "按最近 30 天收听次数排的自动歌单。",
+    "playAll": "播放全部",
+    "enqueueAll": "加入队列",
+    "recommendationsTitle": "为你推荐",
+    "sameArtistReason": "因为你常听《{{song}}》",
+    "sameDayReason_one": "常和《{{song}}》在同一天听 · 共 {{count}} 天",
+    "sameDayReason_other": "常和《{{song}}》在同一天听 · 共 {{count}} 天",
+    "recommendationsEmpty": "暂时没有推荐：常听的歌还不够多，再听几首就来。"
   },
   "libraryBravais": {
     "suiteName": "Bravais 墙面",

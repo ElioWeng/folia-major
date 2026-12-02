@@ -366,7 +366,42 @@ export default {
     "clear": "Xóa hết",
     "confirmClear": "Nhấn lại để xóa hết",
     "deleted_one": "Đã xóa {{count}} bài khỏi lịch sử phát",
-    "deleted_other": "Đã xóa {{count}} bài khỏi lịch sử phát"
+    "deleted_other": "Đã xóa {{count}} bài khỏi lịch sử phát",
+    "tabsHistory": "Đã phát gần đây",
+    "tabsStats": "Thống kê nghe nhạc",
+    "tabsRecommendations": "Gợi ý cho bạn"
+  },
+  "listeningStats": {
+    "hint": "Thống kê từ lịch sử nghe nhạc 30 ngày qua.",
+    "empty": "Chưa nghe hết bài nào trong 30 ngày qua — nghe nhạc xong thống kê sẽ hiện ở đây.",
+    "songsPlayed": "Bài hát đã phát",
+    "listenings": "Lượt nghe",
+    "artists": "Nghệ sĩ",
+    "listeningTime": "Thời lượng nghe",
+    "listeningMinutes_one": "Khoảng {{count}} phút",
+    "listeningMinutes_other": "Khoảng {{count}} phút",
+    "listeningMinutesNote_one": "Ước tính từ {{count}} bài có thời lượng đã biết; bài chưa biết thời lượng không được tính.",
+    "listeningMinutesNote_other": "Ước tính từ {{count}} bài có thời lượng đã biết; bài chưa biết thời lượng không được tính.",
+    "topArtists": "Nghệ sĩ nghe nhiều",
+    "topSongs": "Bài hát nghe nhiều",
+    "dailyTitle": "Lượt nghe mỗi ngày",
+    "artistSongs_one": "{{count}} bài hát",
+    "artistSongs_other": "{{count}} bài hát",
+    "listenCount_one": "{{count}} lượt nghe",
+    "listenCount_other": "{{count}} lượt nghe"
+  },
+  "listeningRecommendations": {
+    "hint": "Gợi ý từ 30 ngày nghe nhạc gần nhất — mọi lý do đều đối chiếu được với lịch sử của bạn.",
+    "empty": "Chưa có gì để gợi ý: nghe thêm vài bài nữa gợi ý sẽ xuất hiện.",
+    "frequentTitle": "Nghe nhiều gần đây",
+    "frequentHint": "Danh sách phát tự động xếp theo lượt nghe trong 30 ngày qua.",
+    "playAll": "Phát tất cả",
+    "enqueueAll": "Thêm vào hàng đợi",
+    "recommendationsTitle": "Gợi ý cho bạn",
+    "sameArtistReason": "Vì bạn thường nghe “{{song}}”",
+    "sameDayReason_one": "Thường nghe cùng ngày với “{{song}}” · {{count}} ngày",
+    "sameDayReason_other": "Thường nghe cùng ngày với “{{song}}” · {{count}} ngày",
+    "recommendationsEmpty": "Chưa có gợi ý: nghe thêm vài bài thường xuyên nữa gợi ý sẽ đến."
   },
   "libraryBravais": {
     "suiteName": "Không gian Bravais",
