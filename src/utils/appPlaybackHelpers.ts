@@ -31,7 +31,7 @@ export const findLatestActiveLineIndex = (lines: LyricData['lines'], time: numbe
     while (low <= high) {
         const mid = (low + high) >> 1;
         const line = lines[mid];
-        if (!line || line.startTime > time) {
+        if (line.startTime > time) {
             high = mid - 1;
         } else {
             candidate = mid;
@@ -40,9 +40,6 @@ export const findLatestActiveLineIndex = (lines: LyricData['lines'], time: numbe
     }
     for (let index = candidate; index >= 0; index -= 1) {
         const line = lines[index];
-        if (!line) {
-            continue;
-        }
         if (time <= (line.renderHints?.renderEndTime ?? line.endTime)) {
             return index;
         }
