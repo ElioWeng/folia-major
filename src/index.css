@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./components/app/liquidGlass/liquidGlass.css";
 
 /* Tailwind 自动扫描整个仓库找类名，而且在 dev 服务器的主线程上同步扫。dev/prototypes 里是独立的原型页面，
    不用 Tailwind，却可能放着几 MB 的单行数据文件（fog-write/strokes.js 一行 4.4 MB），类名提取器碰上
