@@ -9,12 +9,17 @@ export const opensThroughDesktopApp = (): boolean => Boolean(window.electron?.op
 /**
  * Opens `url` outside the app. For a button or a row; text that is a link uses the settings kit's Link.
  * The promise ends when the desktop app has taken the address (at once in the web build) and
- * rejects when the desktop app could not take it: a place that tells of that waits for it or catches it.
+ * rejects when the address could not be taken — the desktop app refused it, or the browser
+ * blocked the new tab: a place that tells of that waits for it or catches it.
  */
 export const openOutsideLink = async (url: string): Promise<void> => {
     if (window.electron?.openExternalUrl) {
         await window.electron.openExternalUrl(url);
         return;
     }
-    window.open(url, '_blank', 'noopener,noreferrer');
+    // window.open returns null when the browser blocks the popup, and throws nothing:
+    // without this the caller would never know the tab never opened.
+    if (!window.open(url, '_blank', 'noopener,noreferrer')) {
+        throw new Error('window.open returned null: the browser blocked the new tab');
+    }
 };

@@ -29,8 +29,16 @@ describe('openOutsideLink', () => {
 
     it('opens a new tab that cannot reach the app where there is no desktop app', async () => {
         const open = withWindow();
+        open.mockReturnValue({} as Window);
         expect(opensThroughDesktopApp()).toBe(false);
         await openOutsideLink(ADDRESS);
+        expect(open).toHaveBeenCalledWith(ADDRESS, '_blank', 'noopener,noreferrer');
+    });
+
+    it('rejects when the browser blocks the new tab, so the caller can say so', async () => {
+        const open = withWindow();
+        open.mockReturnValue(null);
+        await expect(openOutsideLink(ADDRESS)).rejects.toThrow('window.open returned null');
         expect(open).toHaveBeenCalledWith(ADDRESS, '_blank', 'noopener,noreferrer');
     });
 

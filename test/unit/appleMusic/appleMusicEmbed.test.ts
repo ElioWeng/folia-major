@@ -88,7 +88,7 @@ describe('parseAppleMusicLink', () => {
         expect(result.target.embedUrl).toBe('https://embed.music.apple.com/us/album/blinding-lights/1499378108');
     });
 
-    it('treats a ?i= that decodes to only whitespace as a track id once trimmed', () => {
+    it('treats a ?i= with leading whitespace as a track id once trimmed', () => {
         const result = parseAppleMusicLink('https://music.apple.com/us/album/blinding-lights/1499378108?i=+123');
         expect(result.ok).toBe(true);
         if (!result.ok) return;

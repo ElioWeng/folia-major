@@ -86,6 +86,7 @@ describe('Spotify Web browser-direct PKCE', () => {
 
     it('opens the authorize page for the login that was started, and not for another key', async () => {
         const open = vi.fn();
+        open.mockReturnValue({} as Window);
         window.open = open as unknown as typeof window.open;
         const { key } = await createSpotifyWebLogin();
         await openSpotifyWebLoginPage(key);

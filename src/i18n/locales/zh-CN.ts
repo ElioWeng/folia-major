@@ -8,7 +8,7 @@ export default {
     "placeholder": "粘贴 music.apple.com 的歌曲或专辑链接…",
     "load": "加载播放器",
     "playerTitle": "Apple Music 网页播放器",
-    "previewLabel": "试听 · 未登录 Apple Music 会员时仅 30 秒",
+    "previewLabel": "试听 · 无会员时仅 30 秒",
     "previewHint": "想听完整歌曲，请在 Apple Music 打开。",
     "openInAppleMusic": "在 Apple Music 打开",
     "openFailed": "没能打开 Apple Music，请再试一次，或把链接粘贴到浏览器里打开。",
