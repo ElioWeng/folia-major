@@ -163,15 +163,17 @@ const DETAIL_OPERATIONS: ReadonlySet<AudiusOperation> = new Set([
 // A detail answer is `{ data: <resource> }`; the playlist detail is the odd one out and
 // answers `{ data: [<resource>] }` (a one-element list, verified live 2026-12-02), so a
 // single-element list is unwrapped here. No `data`, or an empty list, is "no such song".
-// An unknown id is different upstream: HTTP 400 + `{ code: 400, error: 'invalid trackId' }`
-// (verified live 2026-12-02) — that is "no such song" too, not a failure, so the caller
-// gets null. A 400 here can only come from the id: detail calls carry no other param.
+// An unknown id is different upstream, and differs by resource: tracks and users
+// answer HTTP 400 + `{ code: 400, error: 'invalid trackId' }`, playlists answer
+// HTTP 404 + `{ code: 404, error: 'playlist not found' }` (both verified live
+// 2026-12-02) — either way that is "no such resource", not a failure, so the caller
+// gets null. A 400/404 here can only come from the id: detail calls carry no other param.
 const detailOf = async (operation: AudiusOperation, params: unknown): Promise<unknown> => {
     let payload: unknown;
     try {
         payload = await fetchAudius(operation, endpointPath(operation, params), new URLSearchParams());
     } catch (error) {
-        if (error instanceof OnlineProviderError && error.httpStatus === 400) return null;
+        if (error instanceof OnlineProviderError && (error.httpStatus === 400 || error.httpStatus === 404)) return null;
         throw error;
     }
     const data = record(payload).data;

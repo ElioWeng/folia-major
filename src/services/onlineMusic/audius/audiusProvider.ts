@@ -169,17 +169,28 @@ export const audiusProvider: OnlineMusicProvider = {
             let rawOffset = offset;
             let hasMore = false;
             for (let round = 0; round < 5 && collected.length < limit; round += 1) {
+                const pageStart = rawOffset;
                 const page = await requestAudius<ProviderPage<unknown>>(
                     'artist_albums', { id: String(id), limit: 20, offset: rawOffset },
                 );
                 rawOffset = page.nextOffset;
                 hasMore = page.hasMore;
+                // How far into this raw page the loop got: the next call must resume
+                // here, not at the page end — the page can hold albums past the point
+                // where `limit` was reached, and resuming at the page end would drop them.
+                let consumed = 0;
                 for (const item of page.items) {
+                    consumed += 1;
                     if (record(item).is_album !== true) continue;
                     try { collected.push(normalizeAudiusCollection(item, 'album')); } catch (error) {
                         console.warn('[AudiusProvider] Skipped an artist album without an id', error);
                     }
                     if (collected.length >= limit) break;
+                }
+                if (collected.length >= limit) {
+                    rawOffset = pageStart + consumed;
+                    hasMore = consumed < page.items.length || page.hasMore;
+                    break;
                 }
                 if (!page.hasMore) break;
             }

@@ -5,6 +5,7 @@ import { canResolveSongCatalogRef } from '../../../services/onlineMusic/catalogR
 import { getProviderSongMetadata, getProviderSongPageUrl } from '../../../services/onlineMusic/songMetadata';
 import { copyText } from '../../../utils/system/clipboard';
 import { openOutsideLink } from '../../../utils/system/outsideLink';
+import { getPlaybackSourceRef } from '../../../utils/appPlaybackGuards';
 import { isPrimaryModifierPressed } from '../../../utils/platform';
 
 // src/components/panelTab/shell/SongCredits.tsx
@@ -52,6 +53,13 @@ const SongCredits: React.FC<SongCreditsProps> = ({
         ? `${currentSong.name || ''} - ${displayArtistNames} - ${displayAlbumName}`
         : '';
     const songPageUrl = getProviderSongPageUrl(currentSong);
+    // The iTunes song's store page, shown as a visible link next to the playing song:
+    // Apple's Search API terms only allow sound samples to promote store content, with
+    // the sample proximate to a store badge. The 30-second preview notice itself is a
+    // text-only status toast with no action slot, so the store link lives here, where the
+    // preview actually plays. Only iTunes songs get it: other providers have their own terms.
+    const songSource = currentSong ? getPlaybackSourceRef(currentSong) : null;
+    const isItunesSong = songSource?.kind === 'online' && songSource.providerId === 'itunes';
     const copyPayload = copyTitleLine
         ? [copyTitleLine, songPageUrl || ''].filter(Boolean).join('\n')
         : '';
@@ -152,6 +160,13 @@ const SongCredits: React.FC<SongCreditsProps> = ({
                         }}
                     >
                         {displayAlbumName}
+                    </span>
+                </p>
+            )}
+            {isItunesSong && songPageUrl && (
+                <p className="mt-0.5 truncate text-xs leading-[18px]">
+                    <span className={LINK_CLASS} onClick={openProviderSongPage}>
+                        {t('ui.openItunesStoreFullTrack')}
                     </span>
                 </p>
             )}

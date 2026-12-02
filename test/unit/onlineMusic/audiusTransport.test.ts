@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AUDIUS_API_BASE_URL, AUDIUS_APP_NAME, requestAudius } from '@/services/onlineMusic/audius/audiusTransport';
-import { detailResponse, listResponse, missingIdResponse, playlistDetailResponse, track } from './audiusFixtures';
+import { detailResponse, listResponse, missingIdResponse, missingPlaylistResponse, playlistDetailResponse, track } from './audiusFixtures';
 
 // The transport against the public API directly (no middle layer): every call is a
 // mocked fetch, never a real request and never a real key (the public API needs none).
@@ -69,6 +69,11 @@ describe('Audius transport', () => {
     it('turns an unknown id (HTTP 400 upstream) into null, not a failure', async () => {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, missingIdResponse) as unknown as Response);
         await expect(requestAudius('track_detail', { id: 'ZZZZZZZ' })).resolves.toBeNull();
+    });
+
+    it('turns an unknown playlist id (HTTP 404 upstream) into null, not a failure', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(404, missingPlaylistResponse) as unknown as Response);
+        await expect(requestAudius('playlist_detail', { id: '999999999' })).resolves.toBeNull();
     });
 
     it('does not turn a 400 on a search into null: only a detail id can be unknown', async () => {

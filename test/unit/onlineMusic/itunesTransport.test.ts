@@ -79,12 +79,38 @@ describe('iTunes transport', () => {
         expect(tracks.items.map(item => item.trackId)).toEqual([1544491998, 1544491999]);
         expect(tracks.hasMore).toBe(false);
         expect(vi.mocked(fetch).mock.calls[0]?.[0])
-            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=21');
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20');
 
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([artist(), track()])) as unknown as Response);
         await requestItunes('artist_top_tracks', { id: '262836961', limit: 5, offset: 0 });
         expect(vi.mocked(fetch).mock.calls[1]?.[0])
-            .toBe('https://itunes.apple.com/lookup?id=262836961&entity=song&limit=6');
+            .toBe('https://itunes.apple.com/lookup?id=262836961&entity=song&limit=5');
+    });
+
+    it('counts a lookup limit over the associated items only: the header is extra, so a full page means more', async () => {
+        // 25 songs behind one header: the first page asks for 20 and gets the header + 20
+        // songs (the limit caps the answer), so hasMore is true; the second page asks for
+        // 40 and gets the header + all 25, of which the last 5 are the page.
+        const songs = Array.from({ length: 25 }, (_, i) => track(1544491998 + i));
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([album(), ...songs.slice(0, 20)])) as unknown as Response);
+        const first = await requestItunes<{ items: { trackId: number }[]; hasMore: boolean; nextOffset: number }>(
+            'album_tracks', { id: '1544491232', limit: 20, offset: 0 },
+        );
+        expect(first.items).toHaveLength(20);
+        expect(first.hasMore).toBe(true);
+        expect(first.nextOffset).toBe(20);
+        expect(vi.mocked(fetch).mock.calls[0]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20');
+
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([album(), ...songs])) as unknown as Response);
+        const second = await requestItunes<{ items: { trackId: number }[]; hasMore: boolean; nextOffset: number }>(
+            'album_tracks', { id: '1544491232', limit: 20, offset: 20 },
+        );
+        expect(second.items.map(item => item.trackId)).toEqual([1544491998 + 20, 1544491998 + 21, 1544491998 + 22, 1544491998 + 23, 1544491998 + 24]);
+        expect(second.hasMore).toBe(false);
+        expect(second.nextOffset).toBe(25);
+        expect(vi.mocked(fetch).mock.calls[1]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=40');
     });
 
     it('carries the Retry-After wait on a 429, and maps a 503 to a network failure', async () => {

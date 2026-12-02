@@ -70,5 +70,7 @@ export const detailResponse = (item: unknown) => ({ data: item });
 export const playlistDetailResponse = (item: unknown) => ({ data: [item] });
 
 // Audius answers an unknown id with HTTP 400 + `{ code: 400, error: 'invalid trackId' }`
-// (verified live 2026-12-02); the transport turns that into null, not a failure.
+// for tracks and users, and HTTP 404 + `{ code: 404, error: 'playlist not found' }` for
+// playlists (both verified live 2026-12-02); the transport turns either into null, not a failure.
 export const missingIdResponse = { code: 400, error: 'invalid trackId' };
+export const missingPlaylistResponse = { code: 404, error: 'playlist not found' };

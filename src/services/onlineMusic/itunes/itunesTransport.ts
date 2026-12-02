@@ -6,12 +6,13 @@
 //
 // 分页：搜索接口没有 offset 参数，这里按 `offset + limit` 多要、再切出本页（上限定 200，
 // 是接口单次最多返回的条数）。lookup 接口同样没有 offset，专辑曲目与歌手歌曲也按
-// 这个办法切。`hasMore` 按“要到的条数有没有到顶”认：恰好到顶时可能多报一页空页，
-// 不谎报总数。
+// 这个办法切；lookup 的 limit 只计关联项，被查的资源本身是额外附送的（实测 limit=1
+// 返回 2 条），所以 lookup 不用再 +1。`hasMore` 按“要到的条数有没有到顶”认：恰好到顶
+// 时可能多报一页空页，不谎报总数。
 //
-// 节流：官方文档未给明确的速率限制数字，这里不编数字。请求在 transport 里串行化
-// （一条 promise 链，一次只发一个），搜索框的防抖由调用搜索的界面层做；
-// 429 时按后端给的 Retry-After 退避，由失败分类交给共用规则。
+// 节流：官方文档写 Search API 约 20 次/分钟。这里不靠硬性间隔去卡这个约数：请求在
+// transport 里串行化（一条 promise 链，一次只发一个），搜索框的防抖由调用搜索的界面
+// 层做；超了限后端回 429 时按它给的 Retry-After 退避，由失败分类交给共用规则。
 
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import type { ProviderAvailability, ProviderPage } from '../../../types/onlineMusic';
@@ -50,8 +51,6 @@ const DETAIL_OPERATIONS: ReadonlySet<ItunesOperation> = new Set([
 const LIST_OPERATIONS: ReadonlySet<ItunesOperation> = new Set([
     'album_tracks', 'artist_top_tracks', 'artist_albums',
 ]);
-
-const getItunesApiBase = (): string => ITUNES_API_BASE_URL;
 
 const record = (value: unknown): Record<string, unknown> =>
     typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
@@ -100,7 +99,7 @@ const toItunesHttpError = async (response: Response): Promise<OnlineProviderErro
 };
 
 const fetchItunes = async (path: string, query: URLSearchParams): Promise<unknown> => {
-    const base = getItunesApiBase();
+    const base = ITUNES_API_BASE_URL;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     let response: Response;
@@ -159,12 +158,14 @@ const detailOf = async (operation: ItunesOperation, params: unknown): Promise<un
 };
 
 // 列表回答：`/lookup?id=<id>&entity=song|album` 的 `results` 第一条是被查的资源本身，
-// 其余才是列表；同样按 offset + limit 多要（+1 是留给第一条的）、再切出本页。
+// 其余才是列表；同样按 offset + limit 多要、再切出本页。limit 只计关联项，第一条不占
+// 限额（实测 limit=1 返回 2 条、limit=5 返回 6 条），所以这里不用 +1；多要 1 条反而
+// 让 `hasMore` 在还有下一页时恒不成立。
 const listOf = async (operation: ItunesOperation, params: unknown): Promise<ProviderPage<unknown>> => {
     const id = stringParam(params, 'id');
     const offset = numberParam(params, 'offset', 0);
     const limit = clampLimit(numberParam(params, 'limit', DEFAULT_LIMIT));
-    const fetchLimit = Math.min(MAX_LIMIT, offset + limit + 1);
+    const fetchLimit = Math.min(MAX_LIMIT, offset + limit);
     const searchParams = new URLSearchParams({
         id,
         entity: operation === 'artist_albums' ? 'album' : 'song',
@@ -181,9 +182,10 @@ const listOf = async (operation: ItunesOperation, params: unknown): Promise<Prov
     };
 };
 
-// Requests run one at a time (a promise chain): the public API publishes no rate-limit
-// number, so this side stays serial instead of guessing one. A rejected request does not
-// break the chain for the next one.
+// Requests run one at a time (a promise chain): the public API allows about 20 requests
+// a minute, and serial requests with the search box debounced stay under it in normal use
+// without a hard gap that would slow paging; a 429 still carries the wait the backend asks
+// for. A rejected request does not break the chain for the next one.
 let queue: Promise<void> = Promise.resolve();
 
 export async function requestItunes<T = unknown>(operation: ItunesOperation, params: ItunesParams = {}): Promise<T> {

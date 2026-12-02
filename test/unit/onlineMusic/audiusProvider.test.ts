@@ -3,7 +3,7 @@ import { audiusProvider } from '@/services/onlineMusic/audius/audiusProvider';
 import { normalizeAudiusSong } from '@/services/onlineMusic/audius/audiusNormalize';
 import { omni } from '@/services/onlineMusic/omni';
 import { getPlatformLyricSource } from '@/utils/lyrics/lyricSources';
-import { albumPlaylist, detailResponse, listResponse, missingIdResponse, playlist, playlistDetailResponse, track, user } from './audiusFixtures';
+import { albumPlaylist, detailResponse, listResponse, missingIdResponse, missingPlaylistResponse, playlist, playlistDetailResponse, track, user } from './audiusFixtures';
 
 // The Audius provider: search + metadata + full-track playback.
 // No lyrics of its own, no user sign-in, no preview-only playback.
@@ -126,6 +126,11 @@ describe('Audius provider', () => {
         expect(vi.mocked(fetch).mock.calls[2]?.[0]).toBe('https://api.audius.co/v1/playlists/63515?app_name=Folia');
     });
 
+    it('returns null for an unknown album id (HTTP 404 upstream) instead of failing', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(404, missingPlaylistResponse) as unknown as Response);
+        await expect(audiusProvider.catalog!.getAlbumDetail!('999999999')).resolves.toBeNull();
+    });
+
     it('reads an artist and their songs, and collects their albums across raw pages', async () => {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, detailResponse(user())) as unknown as Response);
         const artist = await audiusProvider.catalog!.getArtistDetail!('E7NM7');
@@ -146,6 +151,26 @@ describe('Audius provider', () => {
         expect(albums.hasMore).toBe(false);
         expect(vi.mocked(fetch).mock.calls[2]?.[0]).toBe('https://api.audius.co/v1/users/E7NM7/playlists?limit=20&offset=0&app_name=Folia');
         expect(vi.mocked(fetch).mock.calls[3]?.[0]).toBe('https://api.audius.co/v1/users/E7NM7/playlists?limit=20&offset=20&app_name=Folia');
+    });
+
+    it('resumes artist albums mid-page when the limit is reached inside a raw page', async () => {
+        // One raw page: album A, album B, then eighteen plain playlists. With limit 1 only
+        // A comes back, but the next offset must be 1 (B), not the page end (20).
+        const firstPage = [albumPlaylist(1), albumPlaylist(2), ...Array.from({ length: 18 }, (_, i) => playlist(100 + i))];
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, listResponse(firstPage)) as unknown as Response);
+        const first = await audiusProvider.catalog!.getArtistAlbums!('E7NM7', 1, 0);
+        expect(first.items.map(item => item.id)).toEqual(['1']);
+        expect(first.nextOffset).toBe(1);
+        expect(first.hasMore).toBe(true);
+        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('https://api.audius.co/v1/users/E7NM7/playlists?limit=20&offset=0&app_name=Folia');
+
+        // Resuming at raw offset 1 reaches B: it was never skipped.
+        const secondPage = [albumPlaylist(2), ...Array.from({ length: 18 }, (_, i) => playlist(200 + i))];
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, listResponse(secondPage)) as unknown as Response);
+        const second = await audiusProvider.catalog!.getArtistAlbums!('E7NM7', 1, 1);
+        expect(second.items.map(item => item.id)).toEqual(['2']);
+        expect(second.nextOffset).toBe(2);
+        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('https://api.audius.co/v1/users/E7NM7/playlists?limit=20&offset=1&app_name=Folia');
     });
 
     it('offers no account writes through Omni, and is not a lyric source', () => {
