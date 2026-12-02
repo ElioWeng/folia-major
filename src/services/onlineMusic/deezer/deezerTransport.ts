@@ -33,18 +33,22 @@ const REQUEST_TIMEOUT_MS = 15_000;
 /** Deezer 搜索默认每页 25 条；这里只做防滥用的上限，不冒充官方数字。 */
 const MAX_LIMIT = 50;
 
+// Deezer 资源路径是单数（/track/、/album/、/artist/、/playlist/）：复数形式上游直接
+// 拒掉（HTTP 200 + { error: { code: 600, message: 'Unknown path components : /Invalid class tracks' } }），
+// 2026-12-02 实测确认。搜索子路径是例外：前端仍发 /search/albums、/search/playlists，
+// 由 api-ts/deezer.ts 翻成上游的单数 /search/album、/search/playlist。
 const ENDPOINTS: Record<DeezerOperation, string> = {
     search: '/search',
     search_albums: '/search/albums',
     search_playlists: '/search/playlists',
-    track_detail: '/tracks/{id}',
-    album_detail: '/albums/{id}',
-    album_tracks: '/albums/{id}/tracks',
-    artist_detail: '/artists/{id}',
-    artist_top_tracks: '/artists/{id}/top',
-    artist_albums: '/artists/{id}/albums',
-    playlist_detail: '/playlists/{id}',
-    playlist_tracks: '/playlists/{id}/tracks',
+    track_detail: '/track/{id}',
+    album_detail: '/album/{id}',
+    album_tracks: '/album/{id}/tracks',
+    artist_detail: '/artist/{id}',
+    artist_top_tracks: '/artist/{id}/top',
+    artist_albums: '/artist/{id}/albums',
+    playlist_detail: '/playlist/{id}',
+    playlist_tracks: '/playlist/{id}/tracks',
 };
 
 const getDeezerApiBase = (): string => {

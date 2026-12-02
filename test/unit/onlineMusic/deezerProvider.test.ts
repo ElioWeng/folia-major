@@ -89,7 +89,31 @@ describe('Deezer provider', () => {
         });
         expect(typeof source?.fetchedAt).toBe('number');
         // The preview is re-read, not taken from the song's stored address.
-        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/deezer/tracks/3135556');
+        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/deezer/track/3135556');
+    });
+
+    it('plays the preview and lists album tracks for the ids that failed on Preview', async () => {
+        // 2026-12-02 Preview 实测：点《默 (Live)》报 "Deezer returned no audio"，专辑
+        // 283650232 显示 0 tracks。根本原因是详情/列表走了复数路径（/tracks/、/albums/），
+        // 上游拒掉（code 600）；单数路径才是真实端点，下面两行断言钉死它。
+        const liveTrack = {
+            ...track(1605182432),
+            title: '默 (Live)',
+            preview: 'https://cdnt-preview.dzcdn.net/api/1/1/0/1/1/0/011d1a393a9be706f650fe7cefacca3c.mp3',
+        };
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { status: 200, body: liveTrack }) as unknown as Response);
+        const song = normalizeDeezerSong(liveTrack);
+        const source = await deezerProvider.playback!.getAudioSource(song, 'standard');
+        expect(source?.url).toBe(liveTrack.preview);
+        expect(source?.preview).toBe(true);
+        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/deezer/track/1605182432');
+
+        const albumTracks = listResponse(Array.from({ length: 22 }, (_, i) => track(1605182432 + i)), null, 22);
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { status: 200, body: albumTracks }) as unknown as Response);
+        const tracks = await deezerProvider.catalog!.getAlbumTracks!('283650232', 20, 0);
+        expect(tracks.items).toHaveLength(20);
+        expect(tracks.total).toBe(22);
+        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('/api/deezer/album/283650232/tracks?limit=20&index=0');
     });
 
     it('has no audio where the track has no preview, and says region where it is not readable', async () => {

@@ -73,18 +73,18 @@ describe('Deezer transport', () => {
         vi.mocked(fetch).mockResolvedValueOnce(envelopeResponse(track()) as unknown as Response);
         const detail = await requestDeezer<{ id: number }>('track_detail', { id: '3135556' });
         expect(detail.id).toBe(3135556);
-        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('/api/deezer/tracks/3135556');
+        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('/api/deezer/track/3135556');
     });
 
     it('reads an album track list and an artist top list with the requested paging', async () => {
         vi.mocked(fetch).mockResolvedValueOnce(envelopeResponse(listResponse([track()], null, 14)) as unknown as Response);
         const tracks = await requestDeezer<{ items: unknown[] }>('album_tracks', { id: '302127', limit: 10, offset: 0 });
         expect(tracks.items).toHaveLength(1);
-        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/deezer/albums/302127/tracks?limit=10&index=0');
+        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('/api/deezer/album/302127/tracks?limit=10&index=0');
 
         vi.mocked(fetch).mockResolvedValueOnce(envelopeResponse(listResponse([track()], null, 5)) as unknown as Response);
         await requestDeezer('artist_top_tracks', { id: '75798', limit: 5, offset: 0 });
-        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('/api/deezer/artists/75798/top?limit=5&index=0');
+        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('/api/deezer/artist/75798/top?limit=5&index=0');
     });
 
     it('turns a missing id (HTTP 200 + error object) into null, not a failure', async () => {

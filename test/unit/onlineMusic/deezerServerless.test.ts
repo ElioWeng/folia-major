@@ -78,7 +78,8 @@ describe('Deezer Vercel wrapper', () => {
         expect(config).toEqual({ runtime: 'nodejs' });
         expect(DEEZER_API_BASE_URL).toBe('https://api.deezer.com');
         expect(DEEZER_PATHS).toContain('/search');
-        expect(DEEZER_PATHS).toContain('/tracks/:id');
+        expect(DEEZER_PATHS).toContain('/track/:id');
+        expect(DEEZER_PATHS).toContain('/album/:id/tracks');
         expect(DEFAULT_DEEZER_TIMEOUT_MS).toBe(8000);
         expect(DEEZER_MAX_LIMIT).toBe(50);
     });
@@ -96,19 +97,19 @@ describe('Deezer Vercel wrapper', () => {
         const fake = createFakeUpstream();
         await run(fake, { method: 'GET', url: '/api/deezer?path=/search/albums&q=Adele' });
         expect(fake.apiCalls[0]?.url).toBe('https://api.deezer.com/search/album?q=Adele');
-        await run(fake, { method: 'GET', url: '/api/deezer?path=/tracks/3135556' });
-        expect(fake.apiCalls[1]?.url).toBe('https://api.deezer.com/tracks/3135556');
-        await run(fake, { method: 'GET', url: '/api/deezer?path=/albums/302127/tracks&limit=10&index=0' });
-        expect(fake.apiCalls[2]?.url).toBe('https://api.deezer.com/albums/302127/tracks?limit=10&index=0');
-        await run(fake, { method: 'GET', url: '/api/deezer?path=/artists/75798/top&limit=5' });
-        expect(fake.apiCalls[3]?.url).toBe('https://api.deezer.com/artists/75798/top?limit=5');
+        await run(fake, { method: 'GET', url: '/api/deezer?path=/track/3135556' });
+        expect(fake.apiCalls[1]?.url).toBe('https://api.deezer.com/track/3135556');
+        await run(fake, { method: 'GET', url: '/api/deezer?path=/album/302127/tracks&limit=10&index=0' });
+        expect(fake.apiCalls[2]?.url).toBe('https://api.deezer.com/album/302127/tracks?limit=10&index=0');
+        await run(fake, { method: 'GET', url: '/api/deezer?path=/artist/75798/top&limit=5' });
+        expect(fake.apiCalls[3]?.url).toBe('https://api.deezer.com/artist/75798/top?limit=5');
     });
 
     it('passes an answered upstream error through as HTTP 200 + { status, body }', async () => {
         const fake = createFakeUpstream({
             apiBehavior: () => jsonResponse(200, { error: { type: 'DataException', message: 'no data', code: 800 } }),
         });
-        const { res, body } = await run(fake, { method: 'GET', url: '/api/deezer?path=/tracks/0' });
+        const { res, body } = await run(fake, { method: 'GET', url: '/api/deezer?path=/track/0' });
         expect(res.statusCode).toBe(200);
         expect(body).toEqual({ status: 200, body: { error: { type: 'DataException', message: 'no data', code: 800 } } });
     });
@@ -135,7 +136,7 @@ describe('Deezer Vercel wrapper', () => {
 
     it('rejects a bad id, a missing query, an over-long query and a limit over the cap with 400', async () => {
         const fake = createFakeUpstream();
-        const badId = await run(fake, { method: 'GET', url: '/api/deezer?path=/tracks/abc' });
+        const badId = await run(fake, { method: 'GET', url: '/api/deezer?path=/track/abc' });
         expect(badId.res.statusCode).toBe(400);
         const noQuery = await run(fake, { method: 'GET', url: '/api/deezer?path=/search' });
         expect(noQuery.res.statusCode).toBe(400);

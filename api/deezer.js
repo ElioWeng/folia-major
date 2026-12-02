@@ -39,19 +39,23 @@ export const DEEZER_API_BASE_URL = 'https://api.deezer.com';
  * Deezer 搜索默认每页 25 条。
  */
 export const DEEZER_MAX_LIMIT = 50;
-/** 支持的操作（路径模板，`:id` 为 Deezer 资源 id）；不在表里的路径一律 404，不转发上游。 */
+/** 支持的操作（路径模板，`:id` 为 Deezer 资源 id）；不在表里的路径一律 404，不转发上游。
+ * 资源路径是单数（/track/、/album/、/artist/、/playlist/），与上游一致：复数形式上游
+ * 直接拒掉（HTTP 200 + { error: { code: 600, message: 'Unknown path components : /Invalid class tracks' } }），
+ * 2026-12-02 实测确认。搜索子路径前端发的是复数（/search/albums、/search/playlists），
+ * matchRoute 里翻成上游的单数 /search/album、/search/playlist。 */
 export const DEEZER_PATHS = [
     '/search',
     '/search/albums',
     '/search/playlists',
-    '/tracks/:id',
-    '/albums/:id',
-    '/albums/:id/tracks',
-    '/artists/:id',
-    '/artists/:id/top',
-    '/artists/:id/albums',
-    '/playlists/:id',
-    '/playlists/:id/tracks',
+    '/track/:id',
+    '/album/:id',
+    '/album/:id/tracks',
+    '/artist/:id',
+    '/artist/:id/top',
+    '/artist/:id/albums',
+    '/playlist/:id',
+    '/playlist/:id/tracks',
 ];
 const isRecord = (value) => (typeof value === 'object' && value !== null && !Array.isArray(value));
 /** Deezer 资源 id：纯数字（track/album/artist/playlist 都是数字 id），不接受空串。 */
@@ -114,16 +118,16 @@ const matchRoute = (path) => {
         return { kind: 'search', upstreamPath: `/search/${second === 'albums' ? 'album' : 'playlist'}` };
     }
     if (segments.length === 2) {
-        if (first === 'tracks' || first === 'albums' || first === 'artists' || first === 'playlists') {
+        if (first === 'track' || first === 'album' || first === 'artist' || first === 'playlist') {
             if (!isDeezerId(second))
                 return 'invalid-id';
             return { kind: 'detail', upstreamPath: `/${first}/${second}` };
         }
     }
     if (segments.length === 3) {
-        const subPathKnown = (first === 'albums' && third === 'tracks')
-            || (first === 'artists' && (third === 'top' || third === 'albums'))
-            || (first === 'playlists' && third === 'tracks');
+        const subPathKnown = (first === 'album' && third === 'tracks')
+            || (first === 'artist' && (third === 'top' || third === 'albums'))
+            || (first === 'playlist' && third === 'tracks');
         if (subPathKnown) {
             if (!isDeezerId(second))
                 return 'invalid-id';
