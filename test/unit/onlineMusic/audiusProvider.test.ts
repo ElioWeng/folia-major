@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { audiusProvider } from '@/services/onlineMusic/audius/audiusProvider';
+import { audiusProvider, AUDIUS_SEARCH_EMPTY_PAGE_REFETCHES } from '@/services/onlineMusic/audius/audiusProvider';
 import { normalizeAudiusSong } from '@/services/onlineMusic/audius/audiusNormalize';
 import { omni } from '@/services/onlineMusic/omni';
 import { getPlatformLyricSource } from '@/utils/lyrics/lyricSources';
@@ -80,6 +80,35 @@ describe('Audius provider', () => {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, listResponse([track(), unflagged])) as unknown as Response);
         const page = await audiusProvider.search!.searchSongs('Adele', 20, 0);
         expect(page.items.map(item => item.id)).toEqual(['2GpX6', 'no-flags']);
+    });
+
+    it('reads past a song-search page the filter emptied, until a playable track shows up', async () => {
+        const unplayable = Array.from({ length: 20 }, (_, i) => ({ ...track(`no-stream-${i}`), is_streamable: false }));
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(jsonResponse(200, listResponse(unplayable)) as unknown as Response)
+            .mockResolvedValueOnce(jsonResponse(200, listResponse([track()])) as unknown as Response);
+        const page = await audiusProvider.search!.searchSongs('Adele', 20, 0);
+        expect(page.items.map(item => item.id)).toEqual(['2GpX6']);
+        expect(page.hasMore).toBe(false);
+        expect(page.nextOffset).toBe(21);
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(fetch).mock.calls[1]?.[0])
+            .toBe('https://api.audius.co/v1/tracks/search?query=Adele&limit=20&offset=20&app_name=Folia');
+    });
+
+    it('stops after two extra pages when every song-search page filters empty', async () => {
+        expect(AUDIUS_SEARCH_EMPTY_PAGE_REFETCHES).toBe(2);
+        const unplayablePage = () => Array.from({ length: 20 }, (_, i) => ({ ...track(`dead-${i}`), is_streamable: false }));
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(jsonResponse(200, listResponse(unplayablePage())) as unknown as Response)
+            .mockResolvedValueOnce(jsonResponse(200, listResponse(unplayablePage())) as unknown as Response)
+            .mockResolvedValueOnce(jsonResponse(200, listResponse(unplayablePage())) as unknown as Response);
+        const page = await audiusProvider.search!.searchSongs('Adele', 20, 0);
+        expect(page.items).toEqual([]);
+        // The last page read was full, so paging on from its end is still possible.
+        expect(page.hasMore).toBe(true);
+        expect(page.nextOffset).toBe(60);
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(3);
     });
 
     it('searches nothing on a blank query, without calling the backend', async () => {

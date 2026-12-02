@@ -131,16 +131,22 @@ export const createOnlineRecoveryController = ({
         }
 
         const normalizedFailedSrc = getOnlineRecoveryKey(failedSrc || audioElement.currentSrc || audioSrc || null);
-        if (!force && normalizedFailedSrc && lastAudioRecoverySourceRef.current === normalizedFailedSrc) {
-            return { recovered: false };
-        }
 
         const songKey = getPlaybackSongKey(song);
         const start = startOfAskedSong();
         const recoveryKey = `${songKey}#${start}`;
+        // A recovery already in flight for this start of this song has not failed yet:
+        // joining it cannot restart the error -> refresh -> error loop the guard below
+        // stops, so it is checked first. Otherwise a media error arriving while the
+        // stall watchdog's recovery is still asking for a fresh address would answer
+        // "already refreshed" at once, and the song would be skipped instead of recovered.
         const pendingRecovery = onlinePlaybackRecoveryRef.current.get(recoveryKey);
         if (pendingRecovery) {
             return pendingRecovery;
+        }
+
+        if (!force && normalizedFailedSrc && lastAudioRecoverySourceRef.current === normalizedFailedSrc) {
+            return { recovered: false };
         }
 
         const recoveryTask = (async (): Promise<OnlineRecovery> => {

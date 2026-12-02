@@ -24,6 +24,9 @@ import { describeAudiusFailure } from './audiusFailure';
 import { AUDIUS_STREAM_PROBE_ATTEMPTS, verifyAudiusStreamUrl } from './audiusStreamProbe';
 import { normalizeAudiusCollection, normalizeAudiusSong, record } from './audiusNormalize';
 
+/** How many extra raw pages `searchSongs` reads past a page the playability filter emptied. */
+export const AUDIUS_SEARCH_EMPTY_PAGE_REFETCHES = 2;
+
 const pageUrlOf = (song: SongResult): string | null => {
     const sourceRef = song.sourceRef?.kind === 'online' && song.sourceRef.providerId === 'audius'
         ? song.sourceRef
@@ -63,16 +66,27 @@ export const audiusProvider: OnlineMusicProvider = {
     search: {
         async searchSongs(query, limit, offset) {
             if (!query.trim()) return { items: [], hasMore: false, nextOffset: offset };
-            const page = await requestAudius<ProviderPage<unknown>>('search', { query, limit, offset });
             // A track the network flags not streamable, stream-gated or deleted has no
             // playable address: it never reaches the list, so tapping it cannot end in
             // "Audius returned no audio". Only an explicit flag filters: a track the
             // search answers without the flags stays, as before.
-            const items = page.items.flatMap(item => {
+            const playable = (items: unknown[]) => items.flatMap(item => {
                 const track = record(item);
                 if (track.is_streamable === false || track.is_stream_gated === true || track.is_delete === true) return [];
                 return [normalizeAudiusSong(item)];
             });
+            // A page the filter empties, with more pages behind it, must not strand the
+            // search on an empty page: keep reading (at most two extra pages) until a
+            // playable track shows up, so the list still reaches one. The returned
+            // hasMore/nextOffset are the last page read, so paging on resumes there.
+            let page = await requestAudius<ProviderPage<unknown>>('search', { query, limit, offset });
+            let items = playable(page.items);
+            let extraPages = 0;
+            while (items.length === 0 && page.hasMore && extraPages < AUDIUS_SEARCH_EMPTY_PAGE_REFETCHES) {
+                page = await requestAudius<ProviderPage<unknown>>('search', { query, limit, offset: page.nextOffset });
+                items = playable(page.items);
+                extraPages += 1;
+            }
             return { ...page, items };
         },
         async searchAlbums(query, limit, offset) {

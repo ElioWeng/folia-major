@@ -327,6 +327,24 @@ describe('online playback recovery results', () => {
         expect(loadAudioSourceMock).toHaveBeenCalledTimes(1);
     });
 
+    // The stall watchdog fires first (the address went silent); before its refresh
+    // answers, the browser gives up on the hung connection and fires `error` too.
+    // The second failure must join the recovery already in flight — not answer
+    // "already refreshed" at once, which would skip the song instead of recovering it.
+    it('lets a media error join the recovery the stall watchdog already started', async () => {
+        const { controller } = createController(streamUrl('one'));
+        const load = pendingLoad();
+        loadAudioSourceMock.mockImplementation(() => load.promise);
+
+        const watchdogRecovery = controller.recoverOnlinePlaybackSource({ failedSrc: streamUrl('one'), autoplay: true });
+        const errorRecovery = controller.recoverOnlinePlaybackSource({ failedSrc: streamUrl('one'), autoplay: true });
+        load.finish({ kind: 'ok', audioSrc: streamUrl('two') });
+
+        await expect(watchdogRecovery).resolves.toEqual({ recovered: true });
+        await expect(errorRecovery).resolves.toEqual({ recovered: true });
+        expect(loadAudioSourceMock).toHaveBeenCalledTimes(1);
+    });
+
     it('commits a refreshed ReplayGain into the queue as it is now, not as it was at creation', async () => {
         const { controller, persistLastPlaybackCache } = createController(streamUrl('one'));
         // The queue was edited after the controller was built (it captured [song]).

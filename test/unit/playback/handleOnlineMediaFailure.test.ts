@@ -69,6 +69,20 @@ describe('handleOnlineMediaFailure', () => {
         expect(deps.skip).not.toHaveBeenCalled();
     });
 
+    // The watchdog's failure and the media error that follows it share one in-flight
+    // recovery (the controller joins them): once it succeeds, neither failure skips.
+    it('does not skip when a watchdog failure and a media error share one recovery that succeeds', async () => {
+        let finish!: (result: OnlineRecovery) => void;
+        const recovery = new Promise<OnlineRecovery>(resolve => { finish = resolve; });
+        const deps = setup([]);
+        deps.recover.mockReturnValue(recovery);
+        const first = handle(audioWithError(3), streamUrl, true, deps);
+        const second = handle(audioWithError(3), streamUrl, true, deps);
+        finish({ recovered: true });
+        await Promise.all([first, second]);
+        expect(deps.skip).not.toHaveBeenCalled();
+    });
+
     it('hands why the new address could not be had, with the song and its start, to the queue', async () => {
         const failure = failureOf('region-restricted');
         const deps = setup([{ recovered: false, failure }]);

@@ -9,6 +9,19 @@ const probeResponse = (status: number, contentType: string | null) => ({
     headers: { get: (name: string) => (name === 'Content-Type' ? contentType : null) },
 });
 
+// A probe answer with a body stream: the probe must cancel it once the headers are read.
+const probeResponseWithBody = (status: number, contentType: string | null) => {
+    const body = { cancel: vi.fn().mockResolvedValue(undefined) };
+    return {
+        response: {
+            status,
+            headers: { get: (name: string) => (name === 'Content-Type' ? contentType : null) },
+            body,
+        },
+        body,
+    };
+};
+
 describe('verifyAudiusStreamUrl', () => {
     it('passes a 206 range answer with an audio content type', async () => {
         const fetchImpl = vi.fn().mockResolvedValue(probeResponse(206, 'audio/mpeg'));
@@ -27,6 +40,23 @@ describe('verifyAudiusStreamUrl', () => {
     it('passes a 206 answer with no content type: the status alone proves the node answers', async () => {
         const fetchImpl = vi.fn().mockResolvedValue(probeResponse(206, null));
         await expect(verifyAudiusStreamUrl('https://node.example/stream', fetchImpl)).resolves.toBe(true);
+    });
+
+    it('passes a 206 answer labelled application/octet-stream: the browser sniffs the bytes and plays them', async () => {
+        const fetchImpl = vi.fn().mockResolvedValue(probeResponse(206, 'application/octet-stream'));
+        await expect(verifyAudiusStreamUrl('https://node.example/stream', fetchImpl)).resolves.toBe(true);
+    });
+
+    it('cancels the response body once the headers are read, on a pass and on a dead node', async () => {
+        const passing = probeResponseWithBody(206, 'audio/mpeg');
+        const fetchPass = vi.fn().mockResolvedValue(passing.response);
+        await expect(verifyAudiusStreamUrl('https://node.example/stream', fetchPass)).resolves.toBe(true);
+        expect(passing.body.cancel).toHaveBeenCalledTimes(1);
+
+        const dead = probeResponseWithBody(503, 'application/json');
+        const fetchDead = vi.fn().mockResolvedValue(dead.response);
+        await expect(verifyAudiusStreamUrl('https://node.example/stream', fetchDead)).resolves.toBe(false);
+        expect(dead.body.cancel).toHaveBeenCalledTimes(1);
     });
 
     it('fails a dead node: 503, or an error page served as HTML', async () => {

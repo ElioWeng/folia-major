@@ -18,6 +18,10 @@ export const AUDIUS_STREAM_PROBE_TIMEOUT_MS = 5_000;
  * CORS refusal, an error page — is not playable, and the caller asks for a fresh
  * address instead. A 200/206 answer with no content type at all is still a live node
  * serving the byte range, so it passes: the status alone proves the node answers.
+ * So does `application/octet-stream`: a node that does not label the bytes serves
+ * them unlabelled, and the browser sniffs them and plays them anyway. The body is
+ * cancelled once the headers are read: only one byte was asked for, and leaving the
+ * stream open would hold the connection until the node finishes sending.
  */
 export const verifyAudiusStreamUrl = async (
     url: string,
@@ -33,9 +37,15 @@ export const verifyAudiusStreamUrl = async (
             // A cached 206 would say nothing about whether the node is alive now.
             cache: 'no-store',
         });
-        if (response.status !== 200 && response.status !== 206) return false;
+        if (response.status !== 200 && response.status !== 206) {
+            void response.body?.cancel();
+            return false;
+        }
         const contentType = response.headers.get('Content-Type')?.toLowerCase() ?? '';
-        return contentType === '' || contentType.includes('audio');
+        const playable = contentType === '' || contentType.includes('audio')
+            || contentType.includes('application/octet-stream');
+        void response.body?.cancel();
+        return playable;
     } catch {
         return false;
     } finally {
