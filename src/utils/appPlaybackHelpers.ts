@@ -18,10 +18,29 @@ export const extractCloudLyricText = (response: any): string => {
     return '';
 };
 
+// The latest line whose window covers `time`: started already and not past its render end
+// (the exit polish after its last word, not just its endTime). Lines arrive sorted by
+// startTime (parserCore sorts them), so binary-search the last line that has started and
+// walk back only while an overlapping earlier line still covers the time: the common case
+// checks one line instead of scanning the whole song every animation frame. Unsorted input
+// keeps the old scan's answer only when the out-of-order lines do not overlap in time.
 export const findLatestActiveLineIndex = (lines: LyricData['lines'], time: number) => {
-    for (let index = lines.length - 1; index >= 0; index -= 1) {
+    let low = 0;
+    let high = lines.length - 1;
+    let candidate = -1;
+    while (low <= high) {
+        const mid = (low + high) >> 1;
+        const line = lines[mid];
+        if (!line || line.startTime > time) {
+            high = mid - 1;
+        } else {
+            candidate = mid;
+            low = mid + 1;
+        }
+    }
+    for (let index = candidate; index >= 0; index -= 1) {
         const line = lines[index];
-        if (!line || time < line.startTime) {
+        if (!line) {
             continue;
         }
         if (time <= (line.renderHints?.renderEndTime ?? line.endTime)) {
