@@ -15,6 +15,12 @@ describe('Audius provider', () => {
         headers: { get: () => null },
     });
 
+    // What the stream probe reads: only the status and the content type.
+    const probeResponse = (status: number, contentType: string | null) => ({
+        status,
+        headers: { get: (name: string) => (name === 'Content-Type' ? contentType : null) },
+    });
+
     beforeEach(() => {
         vi.stubGlobal('fetch', vi.fn());
     });
@@ -54,6 +60,28 @@ describe('Audius provider', () => {
         expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps unplayable tracks out of song search: not streamable, gated, deleted', async () => {
+        const unplayable = [
+            { ...track('no-stream'), is_streamable: false },
+            { ...track('gated'), is_stream_gated: true },
+            { ...track('gone'), is_delete: true },
+        ];
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, listResponse([track(), ...unplayable])) as unknown as Response);
+        const page = await audiusProvider.search!.searchSongs('Adele', 20, 0);
+        expect(page.items.map(item => item.id)).toEqual(['2GpX6']);
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a searched track the search answers without any playability flag', async () => {
+        const unflagged = { ...track('no-flags') };
+        delete (unflagged as Record<string, unknown>).is_streamable;
+        delete (unflagged as Record<string, unknown>).is_stream_gated;
+        delete (unflagged as Record<string, unknown>).is_delete;
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, listResponse([track(), unflagged])) as unknown as Response);
+        const page = await audiusProvider.search!.searchSongs('Adele', 20, 0);
+        expect(page.items.map(item => item.id)).toEqual(['2GpX6', 'no-flags']);
+    });
+
     it('searches nothing on a blank query, without calling the backend', async () => {
         await expect(audiusProvider.search!.searchSongs('   ', 20, 0)).resolves.toEqual({ items: [], hasMore: false, nextOffset: 0 });
         expect(fetch).not.toHaveBeenCalled();
@@ -76,7 +104,9 @@ describe('Audius provider', () => {
     });
 
     it('hands out the full track as the audio, marked not a preview', async () => {
-        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, detailResponse(track())) as unknown as Response);
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(jsonResponse(200, detailResponse(track())) as unknown as Response)
+            .mockResolvedValueOnce(probeResponse(206, 'audio/mpeg') as unknown as Response);
         const song = normalizeAudiusSong(track());
         const source = await audiusProvider.playback!.getAudioSource(song, 'standard');
         expect(source).toMatchObject({
@@ -86,6 +116,38 @@ describe('Audius provider', () => {
         expect(typeof source?.fetchedAt).toBe('number');
         // The stream address is re-read, not taken from the song's stored address.
         expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('https://api.audius.co/v1/tracks/2GpX6?app_name=Folia');
+        // ... and probed with a one-byte range read before it is handed to the player.
+        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('https://val010.open-audio-validator.com/tracks/cidstream/QmP6V6bn27genUKJ7DYFkjpqYa2ZJBJv9hP48dJdAje1XY?signature=shortened');
+        expect(vi.mocked(fetch).mock.calls[1]?.[1]).toMatchObject({ headers: { Range: 'bytes=0-0' } });
+    });
+
+    it('re-asks the detail for a fresh address where the first node does not answer the probe', async () => {
+        const firstUrl = 'https://cn2.mainnet.audiusindex.org/tracks/cidstream/dead?signature=one';
+        const secondUrl = 'https://val010.open-audio-validator.com/tracks/cidstream/QmP6V6bn27genUKJ7DYFkjpqYa2ZJBJv9hP48dJdAje1XY?signature=shortened';
+        const song = normalizeAudiusSong(track());
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(jsonResponse(200, detailResponse({ ...track(), stream: { url: firstUrl } })) as unknown as Response)
+            .mockResolvedValueOnce(probeResponse(503, 'application/json') as unknown as Response)
+            .mockResolvedValueOnce(jsonResponse(200, detailResponse({ ...track(), stream: { url: secondUrl } })) as unknown as Response)
+            .mockResolvedValueOnce(probeResponse(206, 'audio/mpeg') as unknown as Response);
+        const source = await audiusProvider.playback!.getAudioSource(song, 'standard');
+        expect(source?.url).toBe(secondUrl);
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(4);
+        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe(firstUrl);
+        expect(vi.mocked(fetch).mock.calls[3]?.[0]).toBe(secondUrl);
+    });
+
+    it('reports not-playable after three probes fail, and the failure reads as no-audio', async () => {
+        const song = normalizeAudiusSong(track());
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+            vi.mocked(fetch)
+                .mockResolvedValueOnce(jsonResponse(200, detailResponse(track())) as unknown as Response)
+                .mockResolvedValueOnce(probeResponse(503, 'application/json') as unknown as Response);
+        }
+        const error = await audiusProvider.playback!.getAudioSource(song, 'standard').catch(caught => caught);
+        expect(error).toMatchObject({ code: 'not-playable', providerId: 'audius', cause: { streamUnreachable: true } });
+        expect(audiusProvider.describeFailure?.('audio', error)).toEqual({ case: 'no-audio' });
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(6);
     });
 
     it('has no audio where the track has no stream address, and says why', async () => {

@@ -70,7 +70,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/components/modal/settings/pages/LyricsPage.tsx': { n: { spotify: 1 }, kind: 'lyric', why: 'which of two hand-written descriptions of the lyric sources is shown' },
     'src/components/modal/settings/pages/integration/options.ts': { n: { netease: 1 }, kind: 'stored', why: 'an i18n key' },
     'src/components/panelTab/FmTab.tsx': { n: { qq: 1, bodian: 1 }, kind: 'doc' },
-    'src/components/panelTab/shell/SongCredits.tsx': { n: { itunes: 5 }, kind: 'text', why: 'the player panel shows an iTunes-only store link under the playing song: Apple\'s Search API terms want sound samples proximate to a store badge' },
+    'src/components/panelTab/shell/SongCredits.tsx': { n: { itunes: 7 }, kind: 'text', why: 'the player panel shows an iTunes-only store link under the playing song, with the "provided courtesy of iTunes" attribution next to it: Apple\'s Search API terms want sound samples proximate to a store badge' },
     'src/components/shared/CoverSizeAuditPanel.tsx': { n: { netease: 6 }, kind: 'question', why: 'a developer panel: a filter for the cover requests that go to one picture host' },
     'src/components/shared/qqCommunity.ts': { n: { qq: 3 }, kind: 'namesake', why: 'the number of the QQ chat app\'s community group, not QQ Music' },
     'src/hooks/useNeteaseLibrary.ts': { n: { netease: 5 }, kind: 'file', why: 'one platform\'s account for App' },

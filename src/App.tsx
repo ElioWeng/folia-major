@@ -59,6 +59,7 @@ import { useLyricWordSegmentation } from './hooks/useLyricWordSegmentation';
 import { useIcuFoliaSegmentation } from './hooks/useIcuFoliaSegmentation';
 import { useAutoLyricSegmentation } from './hooks/useAutoLyricSegmentation';
 import { handleOnlineMediaFailure } from './components/app/playback/handleOnlineMediaFailure';
+import { useAudioStallWatchdog } from './components/app/playback/useAudioStallWatchdog';
 import { createOnlineRecoveryController } from './components/app/playback/restore/createOnlineRecoveryController';
 import { notePreviewPlaying } from './components/app/playback/source/previewNotice';
 import { persistPlaybackCache } from './components/app/playback/persistPlaybackCache';
@@ -1429,6 +1430,30 @@ export default function App() {
         audioRef,
         currentSong,
         activeDeck: automix.activeDeck,
+    });
+    // A deck handed a dead online address sits at 00:00 in silence without ever firing
+    // `error`: the stall is handed to the same recovery the error path uses (a fresh
+    // address, then a skip with the reason). The mirror of the `onError` branch below,
+    // with the same guards: the active deck only, online songs only, never the HiFi route.
+    const handleAudioStall = useCallback((audioElement: HTMLAudioElement) => {
+        if (isHifiRoute()) return;
+        if (!automix.isActiveDeck(audioElement)) return;
+        endLoadingToPlay();
+        if (!audioSrc) return;
+        const failedSrc = audioElement.currentSrc || audioSrc;
+        if (currentSong && failedSrc && !isLocalPlaybackSong(currentSong) && !isNavidromePlaybackSong(currentSong) && !isStagePlaybackSong(currentSong)) {
+            void handleOnlineMediaFailure({
+                audioElement, failedSrc, song: currentSong, recoverOnlinePlaybackSource, skipAfterPlaybackFailure,
+                autoplay: (!audioElement.paused && !audioElement.ended) || playerState === PlayerState.PLAYING || shouldAutoPlay.current,
+            });
+            return;
+        }
+        skipAfterPlaybackFailure();
+    }, [audioSrc, automix, currentSong, playerState, recoverOnlinePlaybackSource, shouldAutoPlay, skipAfterPlaybackFailure]);
+    useAudioStallWatchdog({
+        audioRef,
+        enabled: Boolean(currentSong && audioSrc && getOnlineProviderIdForSong(currentSong) && !isHifiRoute()),
+        onStall: handleAudioStall,
     });
     useRecentPlaysRecorder({
         audioRef,

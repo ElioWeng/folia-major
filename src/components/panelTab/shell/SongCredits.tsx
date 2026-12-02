@@ -170,6 +170,11 @@ const SongCredits: React.FC<SongCreditsProps> = ({
                     </span>
                 </p>
             )}
+            {isItunesSong && (
+                <p className="mt-0.5 truncate text-xs leading-[18px] text-[color:var(--st-t3)]">
+                    {t('status.itunesAttribution')}
+                </p>
+            )}
         </div>
     );
 };

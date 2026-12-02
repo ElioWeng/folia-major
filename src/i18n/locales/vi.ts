@@ -744,6 +744,7 @@ export default {
     "songPreviewOnly": "Chỉ có thể nghe thử. Đăng nhập tài khoản có quyền phát toàn bộ bài hát.",
     "deezerPreviewOnly": "Nghe thử 30 giây — nghe bản đầy đủ trên Deezer (cần Premium)",
     "itunesPreviewOnly": "Nghe thử 30 giây — bản đầy đủ trên iTunes Store",
+    "itunesAttribution": "Bản nghe thử được cung cấp bởi iTunes",
     "songVipFullUnavailable": "Trình phát bên thứ ba tạm thời không thể lấy bản đầy đủ của bài hát VIP",
     "songSubscriptionRequired": "Cần tài khoản {{provider}} trả phí để phát",
     "songRegionRestricted": "Chỉ phát tại Trung Quốc đại lục. Kiểm tra kết nối mạng.",

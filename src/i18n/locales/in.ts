@@ -744,6 +744,7 @@ export default {
     "songPreviewOnly": "Akun ini hanya dapat memutar pratinjau",
     "deezerPreviewOnly": "Pratinjau 30 detik — lagu lengkap di Deezer (perlu Premium)",
     "itunesPreviewOnly": "Pratinjau 30 detik — lagu lengkap di iTunes Store",
+    "itunesAttribution": "Pratinjau disediakan oleh iTunes",
     "songVipFullUnavailable": "Pemutar pihak ketiga untuk sementara tidak dapat memperoleh lagu VIP lengkap",
     "songSubscriptionRequired": "Perlu akun {{provider}} berbayar",
     "songRegionRestricted": "Hanya dapat diputar dari jaringan Tiongkok daratan",

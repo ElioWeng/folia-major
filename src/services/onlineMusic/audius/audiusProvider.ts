@@ -21,6 +21,7 @@ import { OnlineProviderError } from '../../../types/onlineMusic';
 import { createProviderSongMetadata } from '../../../utils/songMetadata';
 import { getAudiusTransportAvailability, requestAudius } from './audiusTransport';
 import { describeAudiusFailure } from './audiusFailure';
+import { AUDIUS_STREAM_PROBE_ATTEMPTS, verifyAudiusStreamUrl } from './audiusStreamProbe';
 import { normalizeAudiusCollection, normalizeAudiusSong, record } from './audiusNormalize';
 
 const pageUrlOf = (song: SongResult): string | null => {
@@ -63,7 +64,16 @@ export const audiusProvider: OnlineMusicProvider = {
         async searchSongs(query, limit, offset) {
             if (!query.trim()) return { items: [], hasMore: false, nextOffset: offset };
             const page = await requestAudius<ProviderPage<unknown>>('search', { query, limit, offset });
-            return { ...page, items: page.items.map(normalizeAudiusSong) };
+            // A track the network flags not streamable, stream-gated or deleted has no
+            // playable address: it never reaches the list, so tapping it cannot end in
+            // "Audius returned no audio". Only an explicit flag filters: a track the
+            // search answers without the flags stays, as before.
+            const items = page.items.flatMap(item => {
+                const track = record(item);
+                if (track.is_streamable === false || track.is_stream_gated === true || track.is_delete === true) return [];
+                return [normalizeAudiusSong(item)];
+            });
+            return { ...page, items };
         },
         async searchAlbums(query, limit, offset) {
             if (!query.trim()) return { items: [], hasMore: false, nextOffset: offset };
@@ -106,26 +116,41 @@ export const audiusProvider: OnlineMusicProvider = {
             // Always re-read the track: the stream URL carries a signed expiry, so an
             // address kept from a search result may already be dead. A track the API
             // answers without a stream address has no audio here at all.
-            const detail = await requestAudius<Record<string, unknown> | null>(
-                'track_detail', { id: mediaIdOf(song) },
-            );
-            if (!detail) return null;
-            const normalized = normalizeAudiusSong(detail);
-            const providerData = normalized.sourceRef.kind === 'online'
-                ? normalized.sourceRef.providerData
-                : undefined;
-            const streamUrl = providerData?.streamUrl;
-            if (typeof streamUrl !== 'string' || !streamUrl.startsWith('https://')) {
-                const cause: Record<string, boolean> = {};
-                if (providerData?.isStreamable === false) cause.streamable = false;
-                if (providerData?.isStreamGated === true) cause.gated = true;
-                if (providerData?.isDelete === true) cause.deleted = true;
-                throw new OnlineProviderError(
-                    'not-playable', 'Audius returned no stream address for this track', 'audius',
-                    Object.keys(cause).length > 0 ? cause : undefined,
+            //
+            // The address is then probed before it is handed to the player: the content
+            // node behind it may be dead, and the player would sit at 00:00 in silence
+            // without ever firing `error`. A probe that fails re-asks the detail for a
+            // fresh address (a new node allocation); only after every attempt fails is
+            // the track reported not playable.
+            for (let attempt = 0; attempt < AUDIUS_STREAM_PROBE_ATTEMPTS; attempt += 1) {
+                const detail = await requestAudius<Record<string, unknown> | null>(
+                    'track_detail', { id: mediaIdOf(song) },
                 );
+                if (!detail) return null;
+                const normalized = normalizeAudiusSong(detail);
+                const providerData = normalized.sourceRef.kind === 'online'
+                    ? normalized.sourceRef.providerData
+                    : undefined;
+                const streamUrl = providerData?.streamUrl;
+                if (typeof streamUrl !== 'string' || !streamUrl.startsWith('https://')) {
+                    const cause: Record<string, boolean> = {};
+                    if (providerData?.isStreamable === false) cause.streamable = false;
+                    if (providerData?.isStreamGated === true) cause.gated = true;
+                    if (providerData?.isDelete === true) cause.deleted = true;
+                    throw new OnlineProviderError(
+                        'not-playable', 'Audius returned no stream address for this track', 'audius',
+                        Object.keys(cause).length > 0 ? cause : undefined,
+                    );
+                }
+                if (await verifyAudiusStreamUrl(streamUrl)) {
+                    return { url: streamUrl, fetchedAt: Date.now(), quality: 'standard', preview: false };
+                }
+                console.warn('[AudiusProvider] Stream address did not answer a range probe; asking for a fresh address', { attempt: attempt + 1 });
             }
-            return { url: streamUrl, fetchedAt: Date.now(), quality: 'standard', preview: false };
+            throw new OnlineProviderError(
+                'not-playable', 'Audius stream address did not answer', 'audius',
+                { streamUnreachable: true },
+            );
         },
         getAvailability(song) {
             // `is_delete` is the network saying the track is gone: the state is
