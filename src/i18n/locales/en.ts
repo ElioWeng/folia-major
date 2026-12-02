@@ -5542,7 +5542,8 @@ export default {
   },
   "timeline": {
     "title": "Timeline",
-    "noLyrics": "No lyrics"
+    "noLyrics": "No lyrics",
+    "autoScroll": "Auto-scroll"
   },
   "playbackEntryView": {
     "title": "Where should Play take you?",

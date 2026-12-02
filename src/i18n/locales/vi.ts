@@ -5542,7 +5542,8 @@ export default {
   },
   "timeline": {
     "title": "Dòng thời gian",
-    "noLyrics": "Không có lời bài hát"
+    "noLyrics": "Không có lời bài hát",
+    "autoScroll": "Tự động cuộn"
   },
   "playbackEntryView": {
     "title": "Chuyển đến đâu khi bấm Phát?",

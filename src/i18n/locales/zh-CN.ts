@@ -5542,7 +5542,8 @@ export default {
   },
   "timeline": {
     "title": "时间线",
-    "noLyrics": "无歌词"
+    "noLyrics": "无歌词",
+    "autoScroll": "自动滚动"
   },
   "playbackEntryView": {
     "title": "点击播放后进入哪个视图？",

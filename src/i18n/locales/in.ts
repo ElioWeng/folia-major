@@ -5542,7 +5542,8 @@ export default {
   },
   "timeline": {
     "title": "Timeline",
-    "noLyrics": "Tidak ada lirik"
+    "noLyrics": "Tidak ada lirik",
+    "autoScroll": "Gulir otomatis"
   },
   "playbackEntryView": {
     "title": "Ke mana Putar harus membawa Anda?",

@@ -1,8 +1,10 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence, MotionValue, useMotionValueEvent } from 'framer-motion';
-import { X } from 'lucide-react';
+import { ArrowDownToLine, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { LyricData, Theme } from '../../types';
+import { findLatestActiveLineIndex } from '../../utils/appPlaybackHelpers';
+import { resolveCenteredScrollTop } from '../../utils/lyrics/timelineScroll';
 
 interface LyricsTimelineModalProps {
     isOpen: boolean;
@@ -51,6 +53,8 @@ const LyricsTimelineModal: React.FC<LyricsTimelineModalProps> = ({
     const disabledItemClass = disabled ? 'opacity-65' : '';
     const [activeLineIndex, setActiveLineIndex] = useState(-1);
     const [isUserScrolling, setIsUserScrolling] = useState(false);
+    // Off: the list stays where the user left it, so the timeline can be browsed freely.
+    const [autoScrollEnabled, setAutoScrollEnabled] = useState(true);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const activeItemRef = useRef<HTMLDivElement>(null);
     const scrollTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -58,13 +62,13 @@ const LyricsTimelineModal: React.FC<LyricsTimelineModalProps> = ({
     const isAutoScrolling = useRef(false);
     const windowRef = useRef<HTMLDivElement>(null);
 
-    // Track active line
+    // Track active line with the same rule the visualizers use: a line stays active through
+    // its render end, and the highlight clears once the last line is over. The functional
+    // update keeps this correct no matter when the motion-value callback runs.
     useMotionValueEvent(currentTime, "change", (latest) => {
         if (!lyrics || !lyrics.lines) return;
-        const index = lyrics.lines.findIndex(line => latest >= line.startTime && latest <= line.endTime);
-        if (index !== -1 && index !== activeLineIndex) {
-            setActiveLineIndex(index);
-        }
+        const index = findLatestActiveLineIndex(lyrics.lines, latest);
+        setActiveLineIndex(previous => (previous === index ? previous : index));
     });
 
     // Reset activeLineIndex when lyrics change (e.g., when switching songs)
@@ -95,7 +99,7 @@ const LyricsTimelineModal: React.FC<LyricsTimelineModalProps> = ({
 
     // Handle user scroll
     const handleScroll = () => {
-        if (isAutoScrolling.current) {
+        if (isAutoScrolling.current || !autoScrollEnabled) {
             return;
         }
         setIsUserScrolling(true);
@@ -111,9 +115,9 @@ const LyricsTimelineModal: React.FC<LyricsTimelineModalProps> = ({
         }, 3000);
     };
 
-    // Auto-scroll to active lyric (only when not user scrolling)
+    // Auto-scroll to active lyric (only when not user scrolling, and only while enabled)
     useEffect(() => {
-        if (isUserScrolling) return;
+        if (!autoScrollEnabled || isUserScrolling) return;
 
         if (activeItemRef.current && scrollContainerRef.current && activeLineIndex !== -1) {
             // Clear any existing timeout
@@ -126,15 +130,9 @@ const LyricsTimelineModal: React.FC<LyricsTimelineModalProps> = ({
             const activeItem = activeItemRef.current;
 
             if (container && activeItem) {
-                const containerHeight = container.clientHeight;
-                const itemOffsetTop = activeItem.offsetTop;
-                const itemHeight = activeItem.clientHeight;
-
                 // Scroll to center the active item
-                const scrollTo = itemOffsetTop - (containerHeight / 2) + (itemHeight / 2);
-
                 container.scrollTo({
-                    top: scrollTo,
+                    top: resolveCenteredScrollTop(container.clientHeight, activeItem.offsetTop, activeItem.clientHeight),
                     behavior: 'smooth'
                 });
 
@@ -153,7 +151,7 @@ const LyricsTimelineModal: React.FC<LyricsTimelineModalProps> = ({
                 clearTimeout(scrollTimeoutRef.current);
             }
         };
-    }, [activeLineIndex, isUserScrolling]);
+    }, [activeLineIndex, autoScrollEnabled, isUserScrolling]);
 
     // Cleanup timeouts on unmount
     useEffect(() => {
@@ -174,14 +172,8 @@ const LyricsTimelineModal: React.FC<LyricsTimelineModalProps> = ({
             const activeItem = activeItemRef.current;
 
             setTimeout(() => {
-                const containerHeight = container.clientHeight;
-                const itemOffsetTop = activeItem.offsetTop;
-                const itemHeight = activeItem.clientHeight;
-
-                const scrollTo = itemOffsetTop - (containerHeight / 2) + (itemHeight / 2);
-
                 container.scrollTo({
-                    top: scrollTo,
+                    top: resolveCenteredScrollTop(container.clientHeight, activeItem.offsetTop, activeItem.clientHeight),
                     behavior: 'auto'
                 });
             }, 100);
@@ -234,12 +226,23 @@ const LyricsTimelineModal: React.FC<LyricsTimelineModalProps> = ({
                         {/* Header */}
                         <div className="flex justify-between items-center mb-8 flex-shrink-0">
                             <h2 className={`text-2xl font-bold ${headerText}`}>{t('timeline.title')}</h2>
-                            <button
-                                onClick={onClose}
-                                className={`p-2 ${closeBtnHover} rounded-full transition-colors`}
-                            >
-                                <X size={24} className={closeIconColor} />
-                            </button>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    onClick={() => setAutoScrollEnabled(value => !value)}
+                                    aria-pressed={autoScrollEnabled}
+                                    title={t('timeline.autoScroll')}
+                                    className={`flex items-center gap-1.5 px-3 py-2 ${closeBtnHover} rounded-full transition-colors ${autoScrollEnabled ? '' : 'opacity-50'}`}
+                                >
+                                    <ArrowDownToLine size={18} className={closeIconColor} />
+                                    <span className={`text-sm ${headerText}`}>{t('timeline.autoScroll')}</span>
+                                </button>
+                                <button
+                                    onClick={onClose}
+                                    className={`p-2 ${closeBtnHover} rounded-full transition-colors`}
+                                >
+                                    <X size={24} className={closeIconColor} />
+                                </button>
+                            </div>
                         </div>
 
                         {/* Scrollable Timeline Container */}
