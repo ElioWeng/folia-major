@@ -150,6 +150,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { clampMediaVolume, toSafeRemoteUrl } from './utils/appPlaybackHelpers';
 import { hasLoopedToStart } from './services/playedTrackCache';
 import { getOnlineProviderIdForSong, isLocalPlaybackSong, isNavidromePlaybackSong, isStagePlaybackSong } from './utils/appPlaybackGuards';
+import { shouldAdvanceOnTrackEnd, shouldLoopDeck } from './utils/previewLoop';
 import { writeLyricOffset } from './utils/lyrics/lyricOffsetMemory';
 import { FALLBACK_AI_DUAL_THEME } from './services/themeSanitizer';
 import { BASE_DUAL_THEME, DAYLIGHT_THEME, DEFAULT_THEME } from './services/baseThemes';
@@ -575,6 +576,9 @@ export default function App() {
     const effectiveLyricTimelineOffsetMs = lyricTimelineOffsetMs + globalLyricTimelineOffsetMs;
 
     const effectiveLoopMode: StageLoopMode = loopMode;
+
+    // 正在播的是不是 30 秒试听片段：单曲循环不套在片段上，见下面的 loop 与 onEnded。
+    const isCurrentPreview = audioSrc ? omni.isPreviewAudioSource(audioSrc) : false;
 
     const getTargetPlaybackVolume = useCallback(() => (isMuted ? 0 : volume), [isMuted, volume]);
 
@@ -2469,7 +2473,8 @@ export default function App() {
             src={playbackRoute === 'hifi' ? undefined : automix.deckSrc(deck)}
             preload="auto"
             crossOrigin="anonymous"
-            loop={effectiveLoopMode === 'one' && automix.activeDeck === deck}
+            // 试听片段不单曲循环：片段放完就切下一首，见 onEnded。
+            loop={shouldLoopDeck(effectiveLoopMode, automix.activeDeck === deck, isCurrentPreview)}
             onLoadStart={(e) => {
                 // Silent unless the invariant breaks. A deck is only ever handed the source the
                 // app is currently on, so the active deck loading anything else means the ref and
@@ -2642,8 +2647,9 @@ export default function App() {
                 }
 
                 // If single loop is active, native loop handles it.
-                // If not, we handle queue logic.
-                if (effectiveLoopMode !== 'one') {
+                // If not, we handle queue logic. A preview clip is the exception:
+                // looping it would replay the same 30-second sample forever.
+                if (shouldAdvanceOnTrackEnd(effectiveLoopMode, isCurrentPreview)) {
                     void handleNextTrack({ allowStopOnMissing: true, shouldNavigateToPlayer: false });
                 }
             }}
