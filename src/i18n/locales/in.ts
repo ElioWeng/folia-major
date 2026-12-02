@@ -3,6 +3,20 @@
 export default {
   "appleMusic": {
     "libraryPlaylistName": "Semua lagu"  },
+  "appleMusicEmbed": {
+    "toggle": "Tempel tautan Apple Music",
+    "placeholder": "Tempel tautan lagu atau album music.apple.com…",
+    "load": "Muat pemutar",
+    "playerTitle": "Pemutar web Apple Music",
+    "previewLabel": "Pratinjau · 30 detik tanpa keanggotaan Apple Music",
+    "previewHint": "Untuk lagu lengkap, buka di Apple Music.",
+    "openInAppleMusic": "Buka di Apple Music",
+    "clear": "Hapus",
+    "errorEmpty": "Tempel tautan Apple Music terlebih dahulu.",
+    "errorNotAppleMusic": "Itu bukan tautan Apple Music. Tempel tautan lagu atau album music.apple.com.",
+    "errorNotSongOrAlbum": "Hanya tautan lagu dan album yang didukung; playlist, artis, dan tautan lain belum didukung.",
+    "errorNoId": "Tidak dapat membaca nomor lagu atau album dari tautan itu. Periksa lalu tempel lagi."
+  },
   "songNotes": {
     "title": "Momen",
     "hint": "Beri tag lagu, tulis komentar, tinggalkan tanda di linimasa. Menghapus lagu dari buku catatan tidak menghapus komentarnya.",

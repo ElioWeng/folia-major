@@ -1,0 +1,88 @@
+// src/services/onlineMusic/appleMusic/appleMusicEmbed.ts
+// Paste an Apple Music share link, play it in Apple's official embed player (embed.music.apple.com).
+// No MusicKit, no developer token, no backend: the iframe is the whole player. The iframe is
+// cross-origin, so it cannot report playback state back to us; the panel therefore always labels
+// the embed a 30-second preview and points at Apple Music for the full song.
+
+export type AppleMusicEmbedKind = 'song' | 'album';
+
+export interface AppleMusicEmbedTarget {
+    kind: AppleMusicEmbedKind;
+    storefront: string;
+    /** The album id, or the song id for a /song/ link. */
+    id: string;
+    /** The track id inside the album (?i=), only for an album link that picks one track. */
+    trackId?: string;
+    /** The slug from the share link, kept so the embed address matches Apple's own form. */
+    slug?: string;
+    /** The share link, normalized to https, for the "open in Apple Music" button. */
+    sourceUrl: string;
+    /** The address the iframe loads. */
+    embedUrl: string;
+}
+
+export type AppleMusicEmbedErrorCode = 'empty' | 'notAppleMusic' | 'notSongOrAlbum' | 'noId';
+
+export type AppleMusicEmbedResult =
+    | { ok: true; target: AppleMusicEmbedTarget }
+    | { ok: false; code: AppleMusicEmbedErrorCode };
+
+const APPLE_MUSIC_HOSTS = new Set(['music.apple.com', 'www.music.apple.com', 'itunes.apple.com']);
+const EMBED_KINDS: Record<string, AppleMusicEmbedKind> = { album: 'album', song: 'song' };
+const NUMERIC_ID = /^\d+$/;
+// Storefronts are two-letter country codes (us, cn, jp, gb, …): the link carries its own.
+const STOREFRONT = /^[a-z]{2}$/;
+
+/** The address the iframe loads for a parsed target. */
+export const buildAppleMusicEmbedUrl = (target: Pick<AppleMusicEmbedTarget, 'kind' | 'storefront' | 'id' | 'trackId' | 'slug'>): string => {
+    const slugPart = target.slug ? `${target.slug}/` : '';
+    const trackPart = target.kind === 'album' && target.trackId ? `?i=${target.trackId}` : '';
+    return `https://embed.music.apple.com/${target.storefront}/${target.kind}/${slugPart}${target.id}${trackPart}`;
+};
+
+/**
+ * Parses a pasted Apple Music share link into an embed target. Tolerates the forms a share
+ * produces: album and song links, any storefront, an album link picking one track (?i=),
+ * extra tracking parameters, a missing slug, a trailing slash, the music:// scheme, a missing
+ * scheme, and the legacy itunes.apple.com host. Anything else fails with a code the panel turns into a
+ * plain-language error; the input is never fetched, only read.
+ */
+export const parseAppleMusicLink = (input: string): AppleMusicEmbedResult => {
+    const trimmed = input.trim();
+    if (!trimmed) return { ok: false, code: 'empty' };
+    let url: URL;
+    try {
+        // A pasted share link carries its scheme; tolerate one pasted without it.
+        const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+        const normalized = withScheme.replace(/^music:\/\//i, 'https://');
+        url = new URL(normalized);
+    } catch {
+        return { ok: false, code: 'notAppleMusic' };
+    }
+    if (url.protocol !== 'https:' || !APPLE_MUSIC_HOSTS.has(url.hostname.toLowerCase())) {
+        return { ok: false, code: 'notAppleMusic' };
+    }
+    const segments = url.pathname.split('/').filter(segment => segment.length > 0);
+    const [storefront, kindSegment, ...rest] = segments;
+    if (!storefront || !STOREFRONT.test(storefront.toLowerCase())) return { ok: false, code: 'noId' };
+    const kind = kindSegment ? EMBED_KINDS[kindSegment.toLowerCase()] : undefined;
+    if (!kind) return { ok: false, code: 'notSongOrAlbum' };
+    // /{storefront}/{kind}/{id} or /{storefront}/{kind}/{slug}/{id}; anything longer is not a
+    // song or album link we can point the embed at.
+    if (rest.length === 0 || rest.length > 2) return { ok: false, code: 'noId' };
+    const id = rest[rest.length - 1];
+    const slug = rest.length === 2 ? rest[0] : undefined;
+    if (!id || !NUMERIC_ID.test(id)) return { ok: false, code: 'noId' };
+    const trackParam = url.searchParams.get('i');
+    if (trackParam !== null && !NUMERIC_ID.test(trackParam)) return { ok: false, code: 'noId' };
+    const trackId = kind === 'album' && trackParam ? trackParam : undefined;
+    const base = {
+        kind,
+        storefront: storefront.toLowerCase(),
+        id,
+        trackId,
+        slug,
+        sourceUrl: url.toString(),
+    };
+    return { ok: true, target: { ...base, embedUrl: buildAppleMusicEmbedUrl(base) } };
+};

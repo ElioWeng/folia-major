@@ -3,6 +3,20 @@
 export default {
   "appleMusic": {
     "libraryPlaylistName": "全部歌曲"  },
+  "appleMusicEmbed": {
+    "toggle": "粘贴 Apple Music 链接",
+    "placeholder": "粘贴 music.apple.com 的歌曲或专辑链接…",
+    "load": "加载播放器",
+    "playerTitle": "Apple Music 网页播放器",
+    "previewLabel": "试听 · 未登录 Apple Music 会员时仅 30 秒",
+    "previewHint": "想听完整歌曲，请在 Apple Music 打开。",
+    "openInAppleMusic": "在 Apple Music 打开",
+    "clear": "清除",
+    "errorEmpty": "请先粘贴一条 Apple Music 链接。",
+    "errorNotAppleMusic": "这不是 Apple Music 链接，请粘贴 music.apple.com 的歌曲或专辑链接。",
+    "errorNotSongOrAlbum": "只支持歌曲和专辑链接，歌单、艺人等链接暂不支持。",
+    "errorNoId": "链接里没有可识别的歌曲或专辑编号，请检查后重新粘贴。"
+  },
   "songNotes": {
     "title": "时刻",
     "hint": "给歌打标签、写评论、在时间轴上留记号。从速记簿移除一首歌，它的评论还在。",

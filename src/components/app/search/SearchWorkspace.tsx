@@ -14,6 +14,7 @@ import {
 import SearchResultsList from './SearchResultsList';
 import SearchComposition from './SearchComposition';
 import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
+import AppleMusicEmbedPanel from '../appleMusic/AppleMusicEmbedPanel';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
 import { useSearchSources } from './searchSources';
 import { collectToScratchpad } from '../../../stores/useScratchpadStore';
@@ -213,6 +214,8 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                 <span>{t('search.resultCount', { n: countLabel })}</span>
                             )}
                         </div>
+
+                        <AppleMusicEmbedPanel />
                     </header>
 
                     <div className="search-plane mx-auto mt-3 min-h-0 w-full max-w-5xl flex-1">

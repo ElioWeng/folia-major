@@ -3,6 +3,20 @@
 export default {
   "appleMusic": {
     "libraryPlaylistName": "All songs"  },
+  "appleMusicEmbed": {
+    "toggle": "Paste an Apple Music link",
+    "placeholder": "Paste a music.apple.com song or album link…",
+    "load": "Load player",
+    "playerTitle": "Apple Music web player",
+    "previewLabel": "Preview · 30 seconds without an Apple Music membership",
+    "previewHint": "For the full song, open it in Apple Music.",
+    "openInAppleMusic": "Open in Apple Music",
+    "clear": "Clear",
+    "errorEmpty": "Paste an Apple Music link first.",
+    "errorNotAppleMusic": "That is not an Apple Music link. Paste a music.apple.com song or album link.",
+    "errorNotSongOrAlbum": "Only song and album links are supported; playlists, artists, and other links are not.",
+    "errorNoId": "No song or album number could be read from that link. Check it and paste it again."
+  },
   "songNotes": {
     "title": "Moments",
     "hint": "Tag songs, write comments, leave marks on the timeline. Removing a song from the scratchpad keeps its comments.",

@@ -3,6 +3,20 @@
 export default {
   "appleMusic": {
     "libraryPlaylistName": "Tất cả bài hát"  },
+  "appleMusicEmbed": {
+    "toggle": "Dán liên kết Apple Music",
+    "placeholder": "Dán liên kết bài hát hoặc album trên music.apple.com…",
+    "load": "Tải trình phát",
+    "playerTitle": "Trình phát web Apple Music",
+    "previewLabel": "Nghe thử · 30 giây nếu chưa đăng nhập Apple Music",
+    "previewHint": "Để nghe đầy đủ bài hát, hãy mở trong Apple Music.",
+    "openInAppleMusic": "Mở trong Apple Music",
+    "clear": "Xóa",
+    "errorEmpty": "Hãy dán một liên kết Apple Music trước.",
+    "errorNotAppleMusic": "Đây không phải liên kết Apple Music. Hãy dán liên kết bài hát hoặc album trên music.apple.com.",
+    "errorNotSongOrAlbum": "Chỉ hỗ trợ liên kết bài hát và album; chưa hỗ trợ playlist, nghệ sĩ và các liên kết khác.",
+    "errorNoId": "Không đọc được mã bài hát hoặc album từ liên kết này. Hãy kiểm tra rồi dán lại."
+  },
   "songNotes": {
     "title": "Khoảnh khắc",
     "hint": "Gắn thẻ bài hát, viết bình luận, đánh dấu trên dòng thời gian. Xóa bài khỏi sổ ghi nhanh vẫn giữ bình luận của bài.",
