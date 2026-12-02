@@ -39,6 +39,19 @@ type PlaybackStoreState = {
     currentSong: SongResult | null;
     audioSrc: string | null;
     lyrics: LyricData | null;
+    /**
+     * Whether the lyrics for the song now playing are still being fetched. Classic reads this
+     * (through the visualizer model) so a song change does not flash "no lyrics" while the
+     * fetch is still in flight: lyrics are cleared the moment the song lands, before the
+     * fetch ends. Mirrored from App's local mark, which every play route writes.
+     */
+    isLyricsLoading: boolean;
+    /**
+     * Whether the last lyric fetch for the song now playing failed (threw) and so landed null.
+     * A failed fetch is not "this song has no lyrics", so Classic stays blank for it too.
+     * Cleared when a new lyric load starts; set only by the queue controller's lyric catch.
+     */
+    lyricsLoadFailed: boolean;
     activeLocalLyricsSource: ActiveLocalLyricsSource | null;
     cachedCoverUrl: string | null;
     duration: number;
@@ -89,6 +102,8 @@ type PlaybackStoreState = {
     setCurrentSong: SetState<SongResult | null>;
     setAudioSrc: SetState<string | null>;
     setLyricsState: SetState<LyricData | null>;
+    setIsLyricsLoading: SetState<boolean>;
+    setLyricsLoadFailed: SetState<boolean>;
     setActiveLocalLyricsSource: SetState<ActiveLocalLyricsSource | null>;
     setCachedCoverUrl: SetState<string | null>;
     setDuration: SetState<number>;
@@ -126,6 +141,8 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
     currentSong: null,
     audioSrc: null,
     lyrics: null,
+    isLyricsLoading: false,
+    lyricsLoadFailed: false,
     activeLocalLyricsSource: null,
     cachedCoverUrl: null,
     duration: 0,
@@ -149,6 +166,8 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
     // Plain setter: the extension transform (Folium `lyrics.transform`) runs in the lyrics
     // pipeline (createLyricsSetter), so functional updates here never re-transform.
     setLyricsState: (next) => set({ lyrics: resolve(next, get().lyrics) }),
+    setIsLyricsLoading: (next) => set({ isLyricsLoading: resolve(next, get().isLyricsLoading) }),
+    setLyricsLoadFailed: (next) => set({ lyricsLoadFailed: resolve(next, get().lyricsLoadFailed) }),
     setActiveLocalLyricsSource: (next) => set({ activeLocalLyricsSource: resolve(next, get().activeLocalLyricsSource) }),
     setCachedCoverUrl: (next) => set({ cachedCoverUrl: resolve(next, get().cachedCoverUrl) }),
     setDuration: (next) => set({ duration: resolve(next, get().duration) }),
@@ -179,6 +198,8 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
 export const setCurrentSong: SetState<SongResult | null> = (next) => usePlaybackStore.getState().setCurrentSong(next);
 export const setAudioSrc: SetState<string | null> = (next) => usePlaybackStore.getState().setAudioSrc(next);
 export const setLyricsState: SetState<LyricData | null> = (next) => usePlaybackStore.getState().setLyricsState(next);
+export const setIsLyricsLoadingState: SetState<boolean> = (next) => usePlaybackStore.getState().setIsLyricsLoading(next);
+export const setLyricsLoadFailed: SetState<boolean> = (next) => usePlaybackStore.getState().setLyricsLoadFailed(next);
 export const setActiveLocalLyricsSource: SetState<ActiveLocalLyricsSource | null> = (next) => usePlaybackStore.getState().setActiveLocalLyricsSource(next);
 export const setCachedCoverUrl: SetState<string | null> = (next) => usePlaybackStore.getState().setCachedCoverUrl(next);
 export const setDuration: SetState<number> = (next) => usePlaybackStore.getState().setDuration(next);

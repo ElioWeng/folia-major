@@ -111,6 +111,11 @@ export const useVisualizerRendererModel = ({
     // whole length of a blend.
     const displaySong = usePlaybackStore(selectDisplaySong);
     const displayLyrics = usePlaybackStore(selectDisplayLyrics);
+    // The loading and failure marks describe the raw (incoming) song; see the tail gate where
+    // they are passed on, below.
+    const isShowingTail = usePlaybackStore(selectIsShowingTail);
+    const isLyricsLoading = usePlaybackStore(state => state.isLyricsLoading);
+    const lyricsLoadFailed = usePlaybackStore(state => state.lyricsLoadFailed);
     const displayCoverUrl = usePlaybackStore(selectDisplayCoverUrl);
     const displayPlayerState = usePlaybackStore(selectDisplayPlayerState);
     const displayDuration = usePlaybackStore(selectDisplayDuration);
@@ -119,7 +124,7 @@ export const useVisualizerRendererModel = ({
     const backgroundLyricHeld = useBackgroundLyricHoldStore(state => state.held);
     // The theme too: the live one is the incoming song's once it comes (useShownTheme).
     const liveThemes = useMemo(() => ({ theme, subtitleTheme }), [theme, subtitleTheme]);
-    const shownThemes = useShownTheme(liveThemes, usePlaybackStore(selectIsShowingTail), displaySong?.id);
+    const shownThemes = useShownTheme(liveThemes, isShowingTail, displaySong?.id);
     // A blend's incoming song, for the style that draws the hand-off; the others switch at the settle.
     const songHandoff = useVisualizerSongHandoff(getVisualizerRegistryEntry(visualizerMode).followsSongHandoff === true, liveThemes);
     const backgroundConfig = useVisualizerBackgroundConfig();
@@ -159,6 +164,10 @@ export const useVisualizerRendererModel = ({
         audioPower,
         audioBands,
         songTitle: displaySong?.name,
+        // The marks describe the raw (incoming) song, not the frozen tail: while a blend still
+        // shows the outgoing song, its lyrics are long settled, so the marks must not blank it.
+        isLyricsLoading: isShowingTail ? false : isLyricsLoading,
+        lyricsLoadFailed: isShowingTail ? false : lyricsLoadFailed,
         songArtist,
         songAlbum,
         coverUrl: displayCoverUrl,

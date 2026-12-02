@@ -51,6 +51,23 @@ describe('findLatestActiveLineIndex', () => {
         expect(findLatestActiveLineIndex(lines, Number.NaN)).toBe(-1);
     });
 
+    it('does not support unsorted input: a later line that starts earlier is missed', () => {
+        // Unsorted input is a caller bug, not a case this search handles: lines must arrive
+        // sorted by startTime (parserCore sorts them). A linear scan would return 1 here; the
+        // binary search returns -1. Pinned so a regression is visible, not silently "fixed".
+        const lines = [line(100, 101), line(0, 5)];
+        expect(findLatestActiveLineIndex(lines, 3)).toBe(-1);
+    });
+
+    it('skips null entries instead of throwing on malformed input', () => {
+        const nullLine = null as unknown as Line;
+        // A null where the search probes counts as not started, so it is never the answer.
+        expect(findLatestActiveLineIndex([nullLine, line(0, 5)], 3)).toBe(-1);
+        // A null between real lines is skipped on the walk back to the covering line.
+        expect(findLatestActiveLineIndex([line(0, 5), nullLine, line(6, 10)], 4)).toBe(0);
+        expect(findLatestActiveLineIndex([line(0, 5, 9), nullLine], 8)).toBe(0);
+    });
+
     it('agrees with a linear scan on a long sorted song', () => {
         const lines = Array.from({ length: 200 }, (_, i) => line(i * 3, i * 3 + 2));
         const linear = (time: number): number => {

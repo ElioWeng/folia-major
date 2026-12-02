@@ -21,4 +21,20 @@ describe('resolveLyricEmptyState', () => {
     it('returns noLyrics when a song is on screen but has no lines', () => {
         expect(resolveLyricEmptyState({ hasSong: true, lineCount: 0, hasActiveLine: false })).toBe('noLyrics');
     });
+
+    it('returns waiting while the lyrics are still loading, not noLyrics', () => {
+        expect(resolveLyricEmptyState({ hasSong: true, lineCount: 0, hasActiveLine: false, isLyricsLoading: true })).toBe('waiting');
+    });
+
+    it('returns waiting when the lyric fetch failed, not noLyrics', () => {
+        expect(resolveLyricEmptyState({ hasSong: true, lineCount: 0, hasActiveLine: false, lyricsLoadFailed: true })).toBe('waiting');
+    });
+
+    it('returns noLyrics only once the load has ended empty', () => {
+        expect(resolveLyricEmptyState({ hasSong: true, lineCount: 0, hasActiveLine: false, isLyricsLoading: false, lyricsLoadFailed: false })).toBe('noLyrics');
+    });
+
+    it('still returns null while loading when the song does have lines', () => {
+        expect(resolveLyricEmptyState({ hasSong: true, lineCount: 10, hasActiveLine: false, isLyricsLoading: true })).toBeNull();
+    });
 });

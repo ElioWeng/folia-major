@@ -70,6 +70,14 @@ export interface VisualizerSharedProps {
     lines: Line[];
     theme: Theme;
     subtitleTheme?: Theme;
+    /**
+     * Whether the lyrics for the song on screen are still loading. A style that names a song
+     * with no lines must not call that "no lyrics" until this is false: the lines are cleared
+     * when the song lands, before the fetch ends.
+     */
+    isLyricsLoading?: boolean;
+    /** Whether the lyric fetch for the song on screen failed and so landed null (not "no lyrics"). */
+    lyricsLoadFailed?: boolean;
     isDaylight?: boolean;
     audioPower: MotionValue<number>;
     audioBands: AudioBands;

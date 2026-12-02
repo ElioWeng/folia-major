@@ -22,8 +22,8 @@ export const extractCloudLyricText = (response: any): string => {
 // (the exit polish after its last word, not just its endTime). Lines arrive sorted by
 // startTime (parserCore sorts them), so binary-search the last line that has started and
 // walk back only while an overlapping earlier line still covers the time: the common case
-// checks one line instead of scanning the whole song every animation frame. Unsorted input
-// keeps the old scan's answer only when the out-of-order lines do not overlap in time.
+// checks one line instead of scanning the whole song every animation frame. 输入必须按
+// startTime 排好序，所有生产方都保证这一点；乱序输入不支持，二分查找会错过排在后面的行。
 export const findLatestActiveLineIndex = (lines: LyricData['lines'], time: number) => {
     let low = 0;
     let high = lines.length - 1;
@@ -31,7 +31,8 @@ export const findLatestActiveLineIndex = (lines: LyricData['lines'], time: numbe
     while (low <= high) {
         const mid = (low + high) >> 1;
         const line = lines[mid];
-        if (line.startTime > time) {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 类型上行总非空；畸形数据（空行）进来时守住不抛错
+        if (!line || line.startTime > time) {
             high = mid - 1;
         } else {
             candidate = mid;
@@ -40,6 +41,10 @@ export const findLatestActiveLineIndex = (lines: LyricData['lines'], time: numbe
     }
     for (let index = candidate; index >= 0; index -= 1) {
         const line = lines[index];
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- 类型上行总非空；畸形数据（空行）进来时跳过不抛错
+        if (!line) {
+            continue;
+        }
         if (time <= (line.renderHints?.renderEndTime ?? line.endTime)) {
             return index;
         }

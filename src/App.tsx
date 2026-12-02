@@ -175,7 +175,7 @@ import { audioBands, audioPower, bass, currentTime, lowMid, lyricCurrentTime, mi
 import { useAppChromeStore } from './stores/useAppChromeStore';
 import { usePlaybackEntryViewStore } from './stores/usePlaybackEntryViewStore';
 import { useAppViewStore } from './stores/useAppViewStore';
-import { endLoadingToPlay, selectDisplayCoverUrl, selectDisplayDuration, selectDisplayLyrics, selectDisplayPlayerState, selectDisplaySong, selectIsShowingTail, usePlaybackStore } from './stores/usePlaybackStore';
+import { endLoadingToPlay, selectDisplayCoverUrl, selectDisplayDuration, selectDisplayLyrics, selectDisplayPlayerState, selectDisplaySong, selectIsShowingTail, setIsLyricsLoadingState as setStoreIsLyricsLoading, setLyricsLoadFailed as setStoreLyricsLoadFailed, usePlaybackStore } from './stores/usePlaybackStore';
 import { askForSong, showSong } from './components/app/playback/currentSong';
 import { useLibraryStore } from './stores/useLibraryStore';
 import { selectLibraryOccludesPlayer, selectLibraryPlayerBackdrop, useLibraryPlayerOcclusionStore } from './stores/useLibraryPlayerOcclusionStore';
@@ -411,9 +411,22 @@ export default function App() {
     // Every write of the loading mark is counted, so a play that gives up late can tell whether the
     // mark is still the one it set (onPlayNavidromeSong).
     const lyricsLoadingWritesRef = useRef(0);
+    // The last value the mark resolved to, for functional updates: the store mirror below must see
+    // the same value the React state gets.
+    const isLyricsLoadingRef = useRef(false);
     const setIsLyricsLoading = useCallback<typeof setIsLyricsLoadingState>(next => {
         lyricsLoadingWritesRef.current += 1;
-        setIsLyricsLoadingState(next);
+        const resolved = typeof next === 'function'
+            ? next(isLyricsLoadingRef.current)
+            : next;
+        isLyricsLoadingRef.current = resolved;
+        setIsLyricsLoadingState(resolved);
+        // Mirrored synchronously, in the same update as the lyric clear that starts a song change:
+        // an effect would land a commit later, and Classic would flash "no lyrics" for that commit.
+        // Every play route writes through this one wrapper, so this is the only mirror needed.
+        setStoreIsLyricsLoading(resolved);
+        // A new load starts: a failure from the previous song no longer describes this one.
+        if (resolved) setStoreLyricsLoadFailed(false);
     }, []);
     const isNowPlayingControlDisabledRef = useRef(false);
 

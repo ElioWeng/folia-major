@@ -81,6 +81,8 @@ const Visualizer: React.FC<VisualizerProps> = (props) => {
         audioPower,
         audioBands,
         songTitle,
+        isLyricsLoading,
+        lyricsLoadFailed,
         showText = true,
         lyricsFontScale = 1,
         subtitleFontScale = 1,
@@ -314,6 +316,8 @@ const Visualizer: React.FC<VisualizerProps> = (props) => {
         hasSong: Boolean(songTitle),
         lineCount: lines.length,
         hasActiveLine: Boolean(activeLine),
+        isLyricsLoading,
+        lyricsLoadFailed,
     });
 
     const layoutVariants = buildGlowWordLayoutVariants(theme.animationIntensity, resolvedClassicTuning.enableWordRotation);
