@@ -19,6 +19,7 @@ import { usePlayerBottomBarLayoutStore } from '../stores/usePlayerBottomBarLayou
 import { usePlayerChromeSettingsStore } from '../stores/usePlayerChromeSettingsStore';
 import { openSettings } from '../stores/useSettingsModalStore';
 import { PLAYER_BOTTOM_BAR_BASE_OFFSET_PX, clampPlayerBottomBarOffset, resolvePlayerBottomBarMaxOffset } from '../utils/playerBottomBarLayout';
+import { LIQUID_GLASS_PLAYER_BAR_CLASS } from './app/liquidGlass/liquidGlass';
 import type { PlayerControlSlotActionId, PlayerControlSlotContext } from './floating-player/playerControlSlotActions';
 import { usePlayerOverlayObstacle } from '../hooks/usePlayerOverlayLayout';
 import { useSupportsFinePointer } from '../hooks/useSupportsFinePointer';
@@ -720,7 +721,7 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                 所以挂在这一层不会干扰居中。
             */}
             <motion.div
-                className={`absolute left-1/2 -translate-x-1/2 z-60 w-full flex justify-center pointer-events-none
+                className={`${LIQUID_GLASS_PLAYER_BAR_CLASS} absolute left-1/2 -translate-x-1/2 z-60 w-full flex justify-center pointer-events-none
                     ${isCompactWide
                         // 紧凑档：两侧各留 12，最宽 520（再加模组的加宽量）；bottomDock.css 里挂件的位置按同一组数算。
                         ? 'max-w-[min(calc(544px_+_var(--folium-player-bar-extra,0px)),100vw)] px-3'

@@ -17,6 +17,7 @@ import { Button, Tabs } from '../modal/settings/kit';
 import { EmptyState } from '../panelTab/shell/EmptyState';
 import StudioWindow from '../shared/StudioWindow';
 import { historyDayLabel, historyTimeLabel } from './playbackHistoryModel';
+import { LIQUID_GLASS_PAGE_ENTER_CLASS, LIQUID_GLASS_TOUCH_CLASS, liquidGlassClass } from '../app/liquidGlass/liquidGlass';
 import { ListeningRecommendationsView } from './ListeningRecommendationsView';
 import { ListeningStatsView } from './ListeningStatsView';
 import { useListeningRecords } from './useListeningRecords';
@@ -62,7 +63,7 @@ const HistoryRow: React.FC<HistoryRowProps> = memo(({ play, isPlaying, timeLabel
                     playback.playNow(song);
                 }
             }}
-            className={`st-t-fast group relative flex cursor-pointer items-center gap-3 rounded-lg py-1 pl-3 pr-1.5 transition-colors ${isPlaying ? 'bg-[var(--st-fill)]' : 'hover:bg-[var(--st-fill)] focus-visible:bg-[var(--st-fill)]'}`}
+            className={`st-t-fast group relative flex cursor-pointer items-center gap-3 rounded-lg py-1 pl-3 pr-1.5 transition-colors ${liquidGlassClass('row', { press: true })} ${isPlaying ? 'bg-[var(--st-fill)]' : 'hover:bg-[var(--st-fill)] focus-visible:bg-[var(--st-fill)]'}`}
         >
             {isPlaying && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-sm bg-[var(--st-accent)]" />}
             {coverUrl ? (
@@ -92,7 +93,7 @@ const HistoryRow: React.FC<HistoryRowProps> = memo(({ play, isPlaying, timeLabel
                         event.stopPropagation();
                         playback.playNow(song);
                     }}
-                    className="st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)]"
+                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')} ${LIQUID_GLASS_TOUCH_CLASS}`}
                 >
                     <Play size={15} />
                 </button>
@@ -104,7 +105,7 @@ const HistoryRow: React.FC<HistoryRowProps> = memo(({ play, isPlaying, timeLabel
                         event.stopPropagation();
                         playback.enqueue(song);
                     }}
-                    className="st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)]"
+                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')} ${LIQUID_GLASS_TOUCH_CLASS}`}
                 >
                     <ListPlus size={15} />
                 </button>
@@ -116,7 +117,7 @@ const HistoryRow: React.FC<HistoryRowProps> = memo(({ play, isPlaying, timeLabel
                         event.stopPropagation();
                         onDelete(song);
                     }}
-                    className="st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)]"
+                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')} ${LIQUID_GLASS_TOUCH_CLASS}`}
                 >
                     <Trash2 size={15} />
                 </button>
@@ -252,7 +253,7 @@ export const PlaybackHistoryPage: React.FC<PlaybackHistoryPageProps> = ({ playba
                     className="px-4 sm:px-6"
                 />
                 {tab === 'history' ? (
-                    <div className="st-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-10 sm:px-6">
+                    <div className={`st-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-10 sm:px-6 ${LIQUID_GLASS_PAGE_ENTER_CLASS}`}>
                         {days.length === 0 ? (
                             <EmptyState icon={<History size={28} />}>{t('playbackHistory.empty')}</EmptyState>
                         ) : (
@@ -271,11 +272,11 @@ export const PlaybackHistoryPage: React.FC<PlaybackHistoryPageProps> = ({ playba
                         )}
                     </div>
                 ) : tab === 'stats' ? (
-                    <div className="st-scroll min-h-0 flex-1 overflow-y-auto">
+                    <div className={`st-scroll min-h-0 flex-1 overflow-y-auto ${LIQUID_GLASS_PAGE_ENTER_CLASS}`}>
                         <ListeningStatsView records={records} playback={playback} />
                     </div>
                 ) : (
-                    <div className="st-scroll min-h-0 flex-1 overflow-y-auto">
+                    <div className={`st-scroll min-h-0 flex-1 overflow-y-auto ${LIQUID_GLASS_PAGE_ENTER_CLASS}`}>
                         <ListeningRecommendationsView records={records} playback={playback} />
                     </div>
                 )}

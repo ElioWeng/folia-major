@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { Check, RotateCcw, X } from 'lucide-react';
 import { PLAYER_BOTTOM_BAR_BASE_OFFSET_PX } from '../../utils/playerBottomBarLayout';
+import { LIQUID_GLASS_PLAYER_BAR_CLASS } from '../app/liquidGlass/liquidGlass';
 
 // src/components/floating-player/PlayerBottomBarPositioner.tsx
 // 定位模式的取景框：标出底部基线能移动到哪里，并提供复位 / 确认 / 取消。
@@ -42,7 +43,7 @@ const PlayerBottomBarPositioner: React.FC<PlayerBottomBarPositionerProps> = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2, ease: 'easeOut' }}
-                className="pointer-events-none fixed inset-x-4 z-50 rounded-3xl border-2 border-dashed md:inset-x-8"
+                className={`pointer-events-none fixed inset-x-4 z-50 rounded-3xl border-2 border-dashed md:inset-x-8 ${LIQUID_GLASS_PLAYER_BAR_CLASS}`}
                 style={{
                     borderColor: accentColor,
                     opacity: 0.32,

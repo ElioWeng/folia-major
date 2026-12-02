@@ -5,6 +5,7 @@ import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import { usePlaybackStore } from '../../stores/usePlaybackStore';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { scratchpadCoverUrl } from '../app/scratchpad/scratchpadCover';
+import { liquidGlassClass } from '../app/liquidGlass/liquidGlass';
 
 // src/components/playback-history/ListeningSongRow.tsx
 // 听歌统计与推荐里的一行歌：封面、歌名、歌手与一行说明，右边一个数字（收听次数之类）。
@@ -36,7 +37,7 @@ export const ListeningSongRow: React.FC<ListeningSongRowProps> = memo(({ song, d
                     onPlay(song);
                 }
             }}
-            className={`st-t-fast group relative flex cursor-pointer items-center gap-3 rounded-lg py-1 pl-3 pr-1.5 transition-colors ${isPlaying ? 'bg-[var(--st-fill)]' : 'hover:bg-[var(--st-fill)] focus-visible:bg-[var(--st-fill)]'}`}
+            className={`st-t-fast group relative flex cursor-pointer items-center gap-3 rounded-lg py-1 pl-3 pr-1.5 transition-colors ${liquidGlassClass('row', { press: true })} ${isPlaying ? 'bg-[var(--st-fill)]' : 'hover:bg-[var(--st-fill)] focus-visible:bg-[var(--st-fill)]'}`}
         >
             {isPlaying && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-sm bg-[var(--st-accent)]" />}
             {coverUrl ? (

@@ -14,6 +14,7 @@ import { closeFoliumHomeTab } from '../../../mods/folium/registries/homeTabs';
 import { useFoliumPanelContext } from '../../../mods/folium/registries/useFoliumPanelContext';
 import { resolveFoliumLabel } from '../../../mods/params/params';
 import { isCommandPaletteShortcut, isTextEntryTarget } from '../../../utils/keyboardTargets';
+import { LIQUID_GLASS_PAGE_ENTER_CLASS, LIQUID_GLASS_TOUCH_CLASS } from '../liquidGlass/liquidGlass';
 import { useLibraryHomeSurfaceStore } from '../../../library/core/home/useLibraryHomeSurfaceStore';
 import { selectNativeHomeTabFromPage } from './useFoliumHomeNavigation';
 import {
@@ -91,7 +92,7 @@ export function FoliumHomePage({ entry, extraTabs, account, surfaceProps }: Foli
         }} />;
 
     return <section ref={sectionRef} data-folium-home-page={entry.id} data-folia-keyboard-window="true"
-        aria-label={label} className="absolute inset-0 z-[60] flex min-h-0 flex-col overflow-hidden pt-8 pointer-events-auto"
+        aria-label={label} className={`absolute inset-0 z-[60] flex min-h-0 flex-col overflow-hidden pt-8 pointer-events-auto ${LIQUID_GLASS_PAGE_ENTER_CLASS}`}
         style={{ backgroundColor: theme.backgroundColor, color: theme.primaryColor }}
         onKeyDown={event => {
             // Keep the host's explicit global palette entry reachable, including from a ShadowRoot input.
@@ -106,18 +107,18 @@ export function FoliumHomePage({ entry, extraTabs, account, surfaceProps }: Foli
         {focusGuard('start')}
         <header className="flex shrink-0 items-center gap-4 px-4 py-3 md:px-8 border-b border-current/10">
             <button type="button" onClick={closeFoliumHomeTab} title={t('mods.homeBackToLibrary')}
-                aria-label={t('mods.homeBackToLibrary')} className="rounded-full p-2 hover:bg-current/10">
+                aria-label={t('mods.homeBackToLibrary')} className={`rounded-full p-2 hover:bg-current/10 ${LIQUID_GLASS_TOUCH_CLASS}`}>
                 <ChevronLeft size={20} />
             </button>
             <nav className="flex flex-1 flex-wrap items-center gap-1" aria-label={t('mods.homePageNavigation')}>
                 {nativeSources.tabs.map(tab => <button key={tab.key} type="button" disabled={Boolean(tab.disabledReason)}
                     title={tab.disabledReason || tab.label} onClick={() => { selectNativeHomeTabFromPage(tab.key, nativeSources.setTab); }}
-                    className="rounded-full px-3 py-1.5 text-sm opacity-70 hover:opacity-100 disabled:opacity-30">
+                    className={`rounded-full px-3 py-1.5 text-sm opacity-70 hover:opacity-100 disabled:opacity-30 ${LIQUID_GLASS_TOUCH_CLASS}`}>
                     {tab.label}
                 </button>)}
                 {extraTabs.map(tab => <button key={tab.id} type="button" aria-pressed={tab.active}
                     ref={tab.active ? activeTabRef : undefined}
-                    onClick={tab.select} className={`rounded-full px-3 py-1.5 text-sm ${tab.active ? 'bg-current/10 font-semibold' : 'opacity-70 hover:opacity-100'}`}>
+                    onClick={tab.select} className={`rounded-full px-3 py-1.5 text-sm ${LIQUID_GLASS_TOUCH_CLASS} ${tab.active ? 'bg-current/10 font-semibold' : 'opacity-70 hover:opacity-100'}`}>
                     {tab.label}
                 </button>)}
             </nav>
