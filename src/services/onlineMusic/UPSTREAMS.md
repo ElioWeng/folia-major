@@ -5,7 +5,7 @@
 几条各平台通用的事实：
 
 - 版本以 `package-lock.json` 为准。`npm ci` 按锁文件装，`package.json` 里写的范围只在改依赖时起作用。
-- 网页版的六个平台（网易云、酷狗、QQ、波点、KKBOX、Deezer）要一个部署好的服务，地址写在环境变量里（`.env.example` 的 `VITE_NETEASE_API_BASE`、`VITE_KUGOU_API_BASE`、`VITE_QQ_API_BASE`、`VITE_BODIAN_API_BASE`、`VITE_KKBOX_API_BASE`、`VITE_DEEZER_API_BASE`；波点、KKBOX 与 Deezer 是随站部署的同源 Serverless 包装器，地址填 `/api/bodian`、`/api/kkbox` 与 `/api/deezer`）。Docker 部署的那份在 `deploy/docker/<平台>-api/package.json`，版本和根目录的分开钉，升级时两处都要改。
+- 网页版的六个平台（网易云、酷狗、QQ、波点、KKBOX、Deezer）要一个部署好的服务，地址写在环境变量里（`.env.example` 的 `VITE_NETEASE_API_BASE`、`VITE_KUGOU_API_BASE`、`VITE_QQ_API_BASE`、`VITE_BODIAN_API_BASE`、`VITE_KKBOX_API_BASE`、`VITE_DEEZER_API_BASE`；波点、KKBOX 与 Deezer 是随站部署的同源 Serverless 包装器，地址填 `/api/bodian`、`/api/kkbox` 与 `/api/deezer`）。Audius 与 iTunes 不用后端：浏览器直连公开接口。Docker 部署的那份在 `deploy/docker/<平台>-api/package.json`，版本和根目录的分开钉，升级时两处都要改。
 - `deploy/docker/**` 有改动时，CI 的 `docker-stack-check` 会构建镜像，并用 `deploy/docker/scripts/smoke-test.sh` 请求一次 `/netease/`、`/kugou/`、`/qq/login/status`。
 - 下面“哪些测试能抓到”只算单元测试。大多数测试用替身代替上游的包，上游换了答复的样子它们照样通过；这种情况写明“抓不到”，升级后要在应用里用真账号试。
 
@@ -133,6 +133,24 @@
 - **能力边界**：开 `search`、`playback`、`albums`、`artists`。`playback` 只有 30 秒试听：`preview` 是官方给的 30 秒 MP3（`ProviderAudioSource.preview: true`，只列 `standard` 一档），界面以 `status.deezerPreviewOnly` 明示“试听 30 秒”，全曲链接是 `link` 指向的 deezer.com 页面（需 Premium 在 Deezer 侧播放；官方指南明文禁止经 API 暴露全曲 URL，这里不编全曲地址）。`lyrics: false`（无官方歌词接口，绝不接第三方歌词；歌词走 Folia 现有的跨源自动匹配，标注实际提供方，绝不写“Deezer 歌词”）、`auth: false`（无用户登录）、`externalPlayback: false`（无官方可 steering 的播放器）。试听地址带签名过期参数（hdnea），播放时每次重新问详情拿新鲜地址，不缓存。地区：`available_countries` 213 个、无 CN——Deezer 不服务中国大陆，界面与文档都要明示；`readable: false` 的歌只报 `unknown` + `restricted`（从不是“下架”），无试听地址时报 `no-audio` 加“可能限地区”的提示，不用共享的 `region-restricted` 文案（那句写的是“仅限大陆”，与 Deezer 相反）。华语曲库薄：实测搜周杰伦 total=2（真实数据），Adele total=300。
 - **上游变了怎么跟**：官方改了端点路径或响应字段，`deezerTransport.ts` 的操作表与 `deezerNormalize.ts` 的字段读取要跟着改；改之前以真实响应复核官方 API 参考。速率限制官方未给明确数字：不编数字，前端 transport 把请求串行化，429 按 Retry-After 退避。
 - **测试**：`test/unit/onlineMusic/deezer*.test.ts` 覆盖归一化、翻页、失败分类、Provider 能力边界与中间层路由/入参/429/504（mock fetch，不发真实请求）；`test/unit/onlineMusic/omniArchitecture.test.ts` 认得 `deezerTransport`；`test/unit/i18n/providerName.test.ts` 要求四份语言文件都有 `onlineProviderName.deezer`。这些测试抓不到上游改了答复或中间层未部署：上线前须在 Preview 上实测搜索、详情、试听播放与 429 行为；大陆可访问性须真人实测（中间层在 Vercel，`readable` 反映的是服务器地区，不是听者地区）。
+
+## Audius（`audius`：搜索 + 元数据 + 整曲播放）
+
+- **上游**：Audius 公开 API（`https://api.audius.co/v1/`，免 key、无需认证；曲目搜索 `/tracks/search`、歌单搜索 `/playlists/search`、曲目 `/tracks/{id}`、歌单 `/playlists/{id}` 及其曲目 `/playlists/{id}/tracks`、用户 `/users/{id}` 及其曲目 `/users/{id}/tracks` 与歌单 `/users/{id}/playlists`）。每个请求须带 `app_name`：只是自报的应用名（这里固定填 `Folia`），不用注册、不是密钥。官方文档：https://docs.audius.co（免费档：每秒 10 次、每月 50 万次）。
+- **版本**：无 npm 包可钉：公开 API 是 HTTP 接口，不带版本号。**不依赖任何 Audius SDK**；前端只依赖上述端点路径与响应字段，见 `audius/audiusTransport.ts` 的操作表与 `audius/audiusNormalize.ts`。
+- **怎么用**：浏览器直连，不用后端中间层、不用环境变量：2026-12-02 实测，带 Origin 的搜索/详情响应都带 `Access-Control-Allow-Origin: *`，浏览器跨域读得到；整曲音频的内容节点直链同样直接播。`getAvailability` 恒为已配置。没有任何凭据：公开端点不要 key。每个请求带 `app_name=Folia`：只是自报的应用名，不用注册、不是密钥。
+- **能力边界**：开 `search`、`playback`、`albums`、`artists`。`playback` 是整曲：曲目详情自带的 `stream.url` 是带签名参数的内容节点直链（`ProviderAudioSource.preview: false`，只列 `standard` 一档），播放时每次重新问详情拿新鲜地址，不缓存。`lyrics: false`（无官方歌词接口，绝不接第三方歌词；歌词走 Folia 现有的跨源自动匹配，标注实际提供方，绝不写“Audius 歌词”）、`auth: false`（无用户登录）、`externalPlayback: false`（无官方可 steering 的播放器）。曲库以独立音乐人、混音与翻唱为主，不是主流大厂目录；专辑不是一等资源，标成专辑的歌单（`is_album: true`）按歌单 id 读详情与曲目；歌手是上传曲目的用户。歌单详情上游回的是单元素数组，transport 拆包。`is_delete` 的歌报 `unavailable`（下架）；`is_streamable` 为 false 或 `is_stream_gated` 为 true 的歌报 `unknown` + `restricted`（从不是“下架”），无整曲地址时报 `no-audio`。地区：Audius 是去中心化网络，不按国家提供服务，无地区限制声明；大陆可访问性须真人实测。
+- **上游变了怎么跟**：官方改了端点路径或响应字段，`audiusTransport.ts` 的操作表与 `audiusNormalize.ts` 的字段读取要跟着改；改之前以真实响应复核官方文档。速率限制官方给了免费档数字（每秒 10 次、每月 50 万次）：前端 transport 把请求串行化，远低于这个数，429 按 Retry-After 退避。
+- **测试**：`test/unit/onlineMusic/audius*.test.ts` 覆盖归一化、翻页、失败分类与 Provider 能力边界（mock fetch，不发真实请求）；`test/unit/onlineMusic/omniArchitecture.test.ts` 认得 `audiusTransport`；`test/unit/i18n/providerName.test.ts` 要求四份语言文件都有 `onlineProviderName.audius`。这些测试抓不到上游改了答复：上线前须在 Preview 上实测搜索、详情、整曲播放与 429 行为；大陆可访问性须真人实测。
+
+## iTunes（`itunes`：搜索 + 元数据 + 30 秒试听，浏览器直连）
+
+- **上游**：iTunes Search API（`https://itunes.apple.com/`，免 key、无需认证；搜索 `/search`（`media=music`，`entity=song|album`）、按 id 查 `/lookup`（`entity=song|album`，专辑曲目与歌手歌曲/专辑都在一条 lookup 回答里，第一条是被查的资源本身））。官方文档：https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/（英文）。
+- **版本**：无 npm 包可钉：公开 API 是 HTTP 接口，不带版本号。**不依赖任何 iTunes SDK**；前端只依赖上述端点路径与响应字段，见 `itunes/itunesTransport.ts` 的操作表与 `itunes/itunesNormalize.ts`。
+- **怎么用**：浏览器直连，不用后端中间层、不用环境变量：2026-12-02 实测搜索响应带 `Access-Control-Allow-Origin: *`，浏览器跨域读得到；试听音频的 CDN 同样允许跨域读。`getAvailability` 恒为已配置。没有任何凭据：公开端点不要 key。搜索与 lookup 都没有 offset 参数：transport 按 `offset + limit` 多要（单次上限 200 条）、再切出本页；`hasMore` 按“要到的条数有没有到顶”认，恰好到顶时可能多报一页空页，不谎报总数。商店默认用美国区（`country=US`，与接口默认值一致，曲库最全）。
+- **能力边界**：开 `search`、`playback`、`albums`、`artists`。`playback` 只有 30 秒试听：`previewUrl` 是官方给的 30 秒 AAC（`ProviderAudioSource.preview: true`，只列 `standard` 一档），界面以 `status.itunesPreviewOnly` 明示“试听 30 秒”，全曲链接是 `trackViewUrl` 指向的商店页面（购买或订阅后在商店侧播放；这里不编全曲地址）。试听地址是静态 CDN 地址，没有签名过期参数：归一化时留底就能直接播，只有没有留底的歌才重新问详情。`lyrics: false`（无官方歌词接口，绝不接第三方歌词；歌词走 Folia 现有的跨源自动匹配，标注实际提供方，绝不写“iTunes 歌词”）、`auth: false`（无用户登录）、`externalPlayback: false`（无官方可 steering 的播放器）。封面只取 `artworkUrl100`，按官方图片地址的尺寸后缀换成 600 像素一档。地区：商店内容按国家区划，美国区默认；大陆可访问性须真人实测。
+- **上游变了怎么跟**：官方改了端点路径或响应字段，`itunesTransport.ts` 的操作表与 `itunesNormalize.ts` 的字段读取要跟着改；改之前以真实响应复核官方文档。速率限制官方未给明确数字：不编数字，前端 transport 把请求串行化，429 按 Retry-After 退避。
+- **测试**：`test/unit/onlineMusic/itunes*.test.ts` 覆盖归一化、翻页、失败分类与 Provider 能力边界（mock fetch，不发真实请求）；`test/unit/onlineMusic/omniArchitecture.test.ts` 认得 `itunesTransport`；`test/unit/i18n/providerName.test.ts` 要求四份语言文件都有 `onlineProviderName.itunes`。这些测试抓不到上游改了答复：上线前须在 Preview 上实测搜索、详情、试听播放与 429 行为；大陆可访问性须真人实测。
 
 ## Navidrome（不是 Omni 的 provider）
 

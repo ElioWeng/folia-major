@@ -41,6 +41,8 @@ export const PLATFORM_NAMES = {
     fnmusic: /fnmusic|飞牛/i,
     kkbox: /kkbox/i,
     deezer: /deezer/i,
+    audius: /audius/i,
+    itunes: /itunes/i,
 } as const;
 
 export type CountedPlatform = keyof typeof PLATFORM_NAMES;

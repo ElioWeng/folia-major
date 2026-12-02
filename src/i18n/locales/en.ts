@@ -743,6 +743,7 @@ export default {
     "loginExpired": "Login expired. Please sign in again",
     "songPreviewOnly": "This account can only play a preview",
     "deezerPreviewOnly": "30s preview — full track on Deezer (Premium required)",
+    "itunesPreviewOnly": "30s preview — full track in the iTunes Store",
     "songVipFullUnavailable": "Third-party players can't get full VIP songs for now",
     "songSubscriptionRequired": "Paid {{provider}} account required",
     "songRegionRestricted": "Plays on mainland China networks only",
@@ -2461,6 +2462,8 @@ export default {
     "fnmusic": "fnOS",
     "kkbox": "KKBOX",
     "deezer": "Deezer",
+    "audius": "Audius",
+    "itunes": "iTunes",
   },
   "globalLyricOffset": {
     "title": "Global Timing Offset",

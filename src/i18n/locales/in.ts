@@ -743,6 +743,7 @@ export default {
     "loginExpired": "Login kedaluwarsa. Silakan login lagi",
     "songPreviewOnly": "Akun ini hanya dapat memutar pratinjau",
     "deezerPreviewOnly": "Pratinjau 30 detik — lagu lengkap di Deezer (perlu Premium)",
+    "itunesPreviewOnly": "Pratinjau 30 detik — lagu lengkap di iTunes Store",
     "songVipFullUnavailable": "Pemutar pihak ketiga untuk sementara tidak dapat memperoleh lagu VIP lengkap",
     "songSubscriptionRequired": "Perlu akun {{provider}} berbayar",
     "songRegionRestricted": "Hanya dapat diputar dari jaringan Tiongkok daratan",
@@ -2461,6 +2462,8 @@ export default {
     "fnmusic": "fnOS",
     "kkbox": "KKBOX",
     "deezer": "Deezer",
+    "audius": "Audius",
+    "itunes": "iTunes",
   },
   "globalLyricOffset": {
     "title": "Offset Waktu Global",

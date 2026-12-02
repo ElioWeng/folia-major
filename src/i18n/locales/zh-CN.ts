@@ -743,6 +743,7 @@ export default {
     "loginExpired": "登录状态已失效，请重新登录",
     "songPreviewOnly": "当前账号仅可试听此歌曲",
     "deezerPreviewOnly": "仅可试听 30 秒——完整版请前往 Deezer（需 Premium）",
+    "itunesPreviewOnly": "仅可试听 30 秒——完整版请前往 iTunes 商店",
     "songVipFullUnavailable": "第三方播放器暂时无法获取完整VIP歌曲",
     "songSubscriptionRequired": "{{provider}}需要会员才能播放",
     "songRegionRestricted": "仅限中国大陆网络播放",
@@ -2461,6 +2462,8 @@ export default {
     "fnmusic": "飞牛",
     "kkbox": "KKBOX",
     "deezer": "Deezer",
+    "audius": "Audius",
+    "itunes": "iTunes",
   },
   "globalLyricOffset": {
     "title": "全局时间偏移",

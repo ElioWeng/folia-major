@@ -21,7 +21,7 @@ export const PLACE_KINDS = {
 export type PlaceKind = keyof typeof PLACE_KINDS;
 
 export interface PlatformNamePlace {
-    n: Partial<Record<'netease' | 'qq' | 'kugou' | 'bodian' | 'ytm' | 'spotify' | 'qishui' | 'fnmusic' | 'appleMusic' | 'spotifyWeb' | 'kkbox' | 'deezer', number>>;
+    n: Partial<Record<'netease' | 'qq' | 'kugou' | 'bodian' | 'ytm' | 'spotify' | 'qishui' | 'fnmusic' | 'appleMusic' | 'spotifyWeb' | 'kkbox' | 'deezer' | 'audius' | 'itunes', number>>;
     // The kind of the file's lines of code; its comment lines are counted as comments.
     kind: PlaceKind;
     // What the lines are, where the kind alone does not say it.
@@ -99,6 +99,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/services/onlineMetadataSearchService.ts': { n: { netease: 6, qq: 8, kugou: 5 }, kind: 'lyric', why: 'the order in which a local song\'s metadata is searched, and the id each source knows a song by' },
     'src/services/onlineMusic/account/accountRead.ts': { n: { netease: 2 }, kind: 'doc' },
     'src/services/onlineMusic/account/keptAfterRead.ts': { n: { qq: 1, kugou: 1, ytm: 1 }, kind: 'doc' },
+    'src/services/onlineMusic/appleMusic/appleMusicProvider.ts': { n: { itunes: 1 }, kind: 'lyric', why: 'the TTML `itunes:timing` attribute, not the iTunes store' },
     'src/services/onlineMusic/spotifyWeb/spotifyWebAuth.ts': { n: { spotify: 31 }, kind: 'text', why: 'the platform\'s own name in its PKCE and token sentences' },
     'src/services/onlineMusic/spotifyWeb/spotifyWebExternalPlayback.ts': { n: { spotify: 26 }, kind: 'text', why: 'the platform\'s own name in its player and error sentences' },
     'src/services/onlineMusic/spotifyWeb/spotifyWebFailure.ts': { n: { spotify: 11 }, kind: 'text', why: 'the platform\'s own name in its error sentences' },
@@ -109,7 +110,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/services/onlineMusic/loginSelfCheck.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/omni.ts': { n: { netease: 5, kugou: 2 }, kind: 'doc' },
     'src/services/onlineMusic/providerAccountCache.ts': { n: { kugou: 1 }, kind: 'doc' },
-    'src/services/onlineMusic/providerRegistry.ts': { n: { netease: 2, qq: 2, kugou: 2, bodian: 2, ytm: 2, spotify: 4, qishui: 2, appleMusic: 2, spotifyWeb: 2, fnmusic: 2, kkbox: 2, deezer: 2 }, kind: 'list', why: 'the list of platforms: where a platform is added; fnmusic registered with its provider and name' },
+    'src/services/onlineMusic/providerRegistry.ts': { n: { netease: 2, qq: 2, kugou: 2, bodian: 2, ytm: 2, spotify: 4, qishui: 2, appleMusic: 2, spotifyWeb: 2, fnmusic: 2, kkbox: 2, deezer: 2, audius: 2, itunes: 2 }, kind: 'list', why: 'the list of platforms: where a platform is added; fnmusic registered with its provider and name' },
     'src/services/onlineMusic/qq/qqProvider.ts': { n: { kugou: 1 }, kind: 'doc' },
     'src/services/onlineMusic/qq/qqTransport.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/resourceCache.ts': { n: { netease: 2 }, kind: 'doc' },
@@ -135,13 +136,14 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/utils/lyrics/awlrcContainer.ts': { n: { kugou: 1 }, kind: 'doc' },
     'src/utils/lyrics/bodianLyrics.ts': { n: { bodian: 3 }, kind: 'file' },
     'src/utils/lyrics/foliaLyricDocument.ts': { n: { netease: 1 }, kind: 'doc' },
+    'src/utils/lyrics/formatDetection.ts': { n: { itunes: 1 }, kind: 'lyric', why: 'the TTML `itunes:timing` marker, not the iTunes store' },
     'src/utils/lyrics/lyricFileDecoding.ts': { n: { kugou: 2 }, kind: 'lyric', why: 'a lyric file format (.krc) named for the platform that made it, decrypted by that platform\'s code' },
     'src/utils/lyrics/lyricMatchSources.ts': { n: { netease: 5, qq: 10, kugou: 1, qishui: 1 }, kind: 'lyric' },
     'src/utils/lyrics/lyricSourceLabels.ts': { n: { netease: 3, qq: 1, bodian: 1, ytm: 1 }, kind: 'lyric' },
     'src/utils/lyrics/lyricSources.ts': { n: { netease: 2, qq: 2, kugou: 1, bodian: 1, ytm: 1, spotify: 1, qishui: 1, appleMusic: 1 }, kind: 'lyric', why: 'the list of lyric sources itself' },
     'src/utils/lyrics/neteaseProcessing.ts': { n: { netease: 12 }, kind: 'lyric', why: 'the lyric payload format named for the platform that made it; the stage API takes that format from any client' },
     'src/utils/lyrics/nowPlayingSource.ts': { n: { netease: 2 }, kind: 'stored', why: 'the source names a now-playing payload carries' },
-    'src/utils/lyrics/parserCore.ts': { n: { qq: 1, kugou: 6, appleMusic: 1 }, kind: 'lyric', why: 'a lyric format named for the platform that made it; the appleMusic line is the name of the TTML dependency, not the platform' },
+    'src/utils/lyrics/parserCore.ts': { n: { qq: 1, kugou: 6, appleMusic: 1, itunes: 3 }, kind: 'lyric', why: 'a lyric format named for the platform that made it; the appleMusic line is the name of the TTML dependency, not the platform; the itunes lines are the TTML namespace and `itunes:key` attribute, not the iTunes store' },
     'src/utils/lyrics/ttmlConversion.ts': { n: { appleMusic: 1 }, kind: 'stored', why: 'the name of the TTML dependency (@applemusic-like-lyrics/ttml), not the platform' },
     'src/utils/lyrics/providers/amllApi.ts': { n: { qq: 2, spotify: 1, appleMusic: 1 }, kind: 'stored', why: 'the field names of the AMLL DB index; the appleMusic line is the name of the TTML dependency, not the platform' },
     'src/utils/lyrics/providers/amllDbProvider.ts': { n: { qq: 3 }, kind: 'lyric', why: 'the AMLL DB files a QQ song under its mid or its number id' },
