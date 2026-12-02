@@ -10,7 +10,7 @@ import VolumeRow from './controls/VolumeRow';
 import { GroupLine } from './shell/GroupLine';
 
 // src/components/panelTab/ControlsTab.tsx
-// 控制标签页只负责装配，三组：声音（音量和三块）、外观（歌词样式、背景、播放页透明背景）、主题（来源和当前主题那一行）。
+// 控制标签页只负责装配，三组：声音（音量和五块）、外观（歌词样式、背景、播放页透明背景）、主题（来源和当前主题那一行）。
 
 interface ControlsTabProps {
     loopMode: 'off' | 'all' | 'one';

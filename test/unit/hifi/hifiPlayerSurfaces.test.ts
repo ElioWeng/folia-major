@@ -440,7 +440,8 @@ describe('the HiFi player surfaces', () => {
         it('does not light the signal path tile for rate passthrough while a PipeWire check fails, like the badge', () => {
             playOnPipewire(cleanProbe(96000, { otherStreams: [{ nodeId: 140, name: 'Firefox', own: false }] }));
             draw(React.createElement(SoundTiles, { loopMode: 'off', onToggleLoop: vi.fn(), loopToggleDisabled: false }));
-            const tile = place.querySelectorAll('button')[1];
+            // HiFi tiles are loop, shuffle, speed, then the signal path tile.
+            const tile = place.querySelectorAll('button')[3];
             expect(tile.textContent).toContain(i18n.t('hifi.signal.verdictShort.ratePassthrough'));
             expect(tile.className).not.toContain('bg-[var(--st-raise)]');
         });
@@ -488,9 +489,9 @@ describe('the HiFi player surfaces', () => {
     describe('the controls tab', () => {
         const tiles = () => React.createElement(SoundTiles, { loopMode: 'off', onToggleLoop: vi.fn(), loopToggleDisabled: false });
 
-        it('keeps the loop, automix and effects tiles on the web route', () => {
+        it('keeps the loop, shuffle, speed, automix and effects tiles on the web route', () => {
             draw(tiles());
-            expect(place.querySelectorAll('button')).toHaveLength(3);
+            expect(place.querySelectorAll('button')).toHaveLength(5);
             expect(place.querySelector('[data-ponder="audio-equalizer"]')).not.toBeNull();
         });
 
@@ -498,12 +499,12 @@ describe('the HiFi player surfaces', () => {
             playOnHifi();
             draw(tiles());
             const buttons = place.querySelectorAll('button');
-            expect(buttons).toHaveLength(2);
+            expect(buttons).toHaveLength(4);
             expect(place.querySelector('[data-ponder="audio-equalizer"]')).toBeNull();
-            expect(buttons[1].closest('.col-span-2')).not.toBeNull();
+            expect(buttons[3].closest('.col-span-2')).not.toBeNull();
             // Lit: the path is bit-perfect.
-            expect(buttons[1].className).toContain('bg-[var(--st-raise)]');
-            press(buttons[1]);
+            expect(buttons[3].className).toContain('bg-[var(--st-raise)]');
+            press(buttons[3]);
             expect(useHifiPanelStore.getState().isSignalPathOpen).toBe(true);
         });
 

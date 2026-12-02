@@ -24,6 +24,8 @@ export interface PlaybackSyncBridgeModel {
     stageDurationSec: number;
     playerState: PlayerState;
     loopMode: 'off' | 'all' | 'one';
+    /** 随机播放模式是否开着：「下一首」预告与箭头据此报未知还是报歌名。 */
+    shuffleMode: boolean;
     isFmMode: boolean;
     canGoPrevious: boolean;
     canGoNext: boolean;
@@ -55,6 +57,8 @@ export interface BuildPlaybackSyncBridgeModelArgs {
     coverUrl: string | null;
     cachedCoverUrl?: string | null;
     effectiveLoopMode: 'off' | 'all' | 'one';
+    /** 随机播放模式是否开着；没传算关着（旧调用点与测试不用改）。 */
+    shuffleMode?: boolean;
     isFmMode: boolean;
     isStageActive: boolean;
     controlsDisabled: boolean;
@@ -116,6 +120,7 @@ export const buildPlaybackSyncBridgeModel = ({
     coverUrl,
     cachedCoverUrl,
     effectiveLoopMode,
+    shuffleMode = false,
     isFmMode,
     isStageActive,
     controlsDisabled,
@@ -141,6 +146,7 @@ export const buildPlaybackSyncBridgeModel = ({
         loopMode: effectiveLoopMode,
         isFmMode,
         isStageActive,
+        shuffleMode,
     });
     const safeCurrentTimeSec = Math.max(0, clampFiniteNumber(currentTimeSec));
     const safeDurationSec = Math.max(0, clampFiniteNumber(durationSec));
@@ -160,6 +166,7 @@ export const buildPlaybackSyncBridgeModel = ({
         stageDurationSec: Math.max(0, clampFiniteNumber(stageDurationSec ?? safeDurationSec)),
         playerState,
         loopMode: effectiveLoopMode,
+        shuffleMode,
         isFmMode,
         canGoPrevious: neighbors.prev.canGo,
         canGoNext: neighbors.next.canGo,
@@ -190,6 +197,7 @@ export const buildRemoteControlSnapshotFromPlaybackSyncBridge = (
         loopMode: model.loopMode,
         isFmMode: model.isFmMode,
         isStageActive: model.isStageActive,
+        shuffleMode: model.shuffleMode,
         // 遥控窗口要靠邻居的艺术家与封面预读下一首
         withMetadata: true,
     });

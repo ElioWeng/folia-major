@@ -147,6 +147,46 @@ describe('resolvePlaybackNeighbors', () => {
         expect(resolve({ currentSong: queue[2], loopMode: 'all', isFmMode: true }).prev)
             .toMatchObject({ canGo: true, title: 'Bravo' });
     });
+
+    // 随机模式里下一首是现挑的：箭头能按，但报不出是哪一首；上一首不受影响，仍按顺序回退。
+    it('marks next as reachable but unknown when shuffle mode is on', () => {
+        const result = resolve({ shuffleMode: true });
+        expect(result.next).toEqual({ canGo: true, key: null, title: null, artist: null, coverUrl: null });
+        expect(result.prev).toMatchObject({ canGo: true, title: 'Alpha' });
+    });
+
+    it('can go next from the tail when shuffle mode is on', () => {
+        expect(resolve({ currentSong: queue[2], shuffleMode: true }).next.canGo).toBe(true);
+    });
+
+    it('blocks next for a lone track when shuffle mode is on and loop is off', () => {
+        const only = [queue[0]];
+        const result = resolve({ playQueue: only, currentSong: only[0], shuffleMode: true });
+        expect(result.next.canGo).toBe(false);
+    });
+
+    it('names the track itself as next for a lone track in repeat-all with shuffle mode on', () => {
+        const only = [queue[0]];
+        const result = resolve({ playQueue: only, currentSong: only[0], loopMode: 'all', shuffleMode: true });
+        expect(result.next).toMatchObject({ canGo: true, title: 'Alpha' });
+    });
+
+    // 当前曲目不在队列里时，下一首回队首：多首的仍是现挑、报未知，一首的就是那首。
+    it('falls back to the queue head for an outsider when shuffle mode is on', () => {
+        expect(resolve({ currentSong: song('zzz', 'Outsider'), shuffleMode: true }).next)
+            .toEqual({ canGo: true, key: null, title: null, artist: null, coverUrl: null });
+        const only = [queue[0]];
+        const result = resolve({ playQueue: only, currentSong: song('zzz', 'Outsider'), shuffleMode: true });
+        expect(result.next).toMatchObject({ canGo: true, title: 'Alpha' });
+    });
+
+    // 私人 FM 里随机模式不生效：邻居照旧按顺序报。
+    it('does not change FM neighbours when shuffle mode is on', () => {
+        expect(resolve({ currentSong: queue[1], isFmMode: true, shuffleMode: true }).next)
+            .toMatchObject({ canGo: true, title: 'Charlie' });
+        expect(resolve({ currentSong: queue[2], isFmMode: true, shuffleMode: true }).next)
+            .toEqual({ canGo: true, key: null, title: null, artist: null, coverUrl: null });
+    });
 });
 
 // canGo 为 true 即按下去 handler 会去试。下面两个判断式照 usePlaybackQueueController 的

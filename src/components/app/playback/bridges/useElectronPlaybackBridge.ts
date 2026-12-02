@@ -63,6 +63,8 @@ type UseElectronPlaybackBridgeOptions = {
      */
     getDisplayAudioElement?: () => HTMLAudioElement | null;
     effectiveLoopMode: 'off' | 'all' | 'one';
+    /** 随机播放模式是否开着：遥控快照里的「下一首」据此报未知还是报歌名。 */
+    shuffleMode: boolean;
     isNowPlayingStageActive: boolean;
     mediaSessionPlayRef: RefObject<() => Promise<void>>;
     mediaSessionPauseRef: RefObject<() => void>;
@@ -109,6 +111,7 @@ export const useElectronPlaybackBridge = ({
     audioRef,
     getDisplayAudioElement,
     effectiveLoopMode,
+    shuffleMode,
     isNowPlayingStageActive,
     mediaSessionPlayRef,
     mediaSessionPauseRef,
@@ -274,6 +277,7 @@ export const useElectronPlaybackBridge = ({
             coverUrl,
             cachedCoverUrl,
             effectiveLoopMode,
+            shuffleMode,
             isFmMode,
             isStageActive: isNowPlayingStageActive,
             controlsDisabled: isNowPlayingControlDisabledRef.current,
@@ -454,7 +458,7 @@ export const useElectronPlaybackBridge = ({
             console.warn('[Electron] Failed to update Windows taskbar controls', error);
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentSong, effectiveLoopMode, isFmMode, isNowPlayingStageActive, playQueue, playbackRoute, playerState]);
+    }, [currentSong, effectiveLoopMode, isFmMode, isNowPlayingStageActive, playQueue, playbackRoute, playerState, shuffleMode]);
 
     // System/IME voice input pauses playback and resumes it afterwards. Resume only
     // fires when this bridge caused the pause and the track is still paused, so a
@@ -555,7 +559,7 @@ export const useElectronPlaybackBridge = ({
             window.removeEventListener('resize', handleResize);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [cachedCoverUrl, coverUrl, currentSong, duration, effectiveLoopMode, exportState, isDaylight, isFmMode, isNowPlayingStageActive, isPlayerChromeHidden, playerChromeVisibilityMode, lyrics, lyricTimelineOffsetMs, mainWindowClickThroughEnabled, playbackRoute, playbackSyncBridgeStatus, playQueue, playerState, showTransparentWindowBorder, subtitleContentMode, transparentPlayerBackground, isLiked]);
+    }, [cachedCoverUrl, coverUrl, currentSong, duration, effectiveLoopMode, exportState, isDaylight, isFmMode, isNowPlayingStageActive, isPlayerChromeHidden, playerChromeVisibilityMode, lyrics, lyricTimelineOffsetMs, mainWindowClickThroughEnabled, playbackRoute, playbackSyncBridgeStatus, playQueue, playerState, showTransparentWindowBorder, subtitleContentMode, transparentPlayerBackground, isLiked, shuffleMode]);
 
     useEffect(() => {
         if (!playbackSyncBridgeStatus.discordPresenceEnabled || !window.electron?.publishDiscordPresenceSnapshot) {

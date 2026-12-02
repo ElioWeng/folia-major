@@ -436,6 +436,7 @@ export default function App() {
         audioQuality,
         queueAddBehavior,
         loopMode,
+        shuffleMode,
         volume,
         isMuted,
         handleToggleLoopMode,
@@ -1144,7 +1145,8 @@ export default function App() {
         currentSongKeyRef: currentSongRef,
         coverUrl,
         loopMode: effectiveLoopMode,
-        isEnabled: automixEnabled && !isNowPlayingStageActive && !hifiBlocksAutomix && !externalBlocksAutomix,
+        // 随机模式里下一首现挑，混音没法提前往那首歌上混：开着随机时过渡暂停，切歌走直切。
+        isEnabled: automixEnabled && !shuffleMode && !isNowPlayingStageActive && !hifiBlocksAutomix && !externalBlocksAutomix,
         transition: transitionSettings,
         onAdvanceTrack: () => {
             // Same advance the end of a track would trigger, only early enough for the outgoing
@@ -1254,8 +1256,9 @@ export default function App() {
         loopMode: effectiveLoopMode,
         isFmMode,
         isStageActive: isNowPlayingStageActive,
+        shuffleMode,
         fallbackToQueueHead: true,
-    }), [playQueue, currentSong, effectiveLoopMode, isFmMode, isNowPlayingStageActive]);
+    }), [playQueue, currentSong, effectiveLoopMode, isFmMode, isNowPlayingStageActive, shuffleMode]);
 
     /**
      * The track a running blend is bringing in: the queue successor of the DISPLAYED song.
@@ -1271,7 +1274,8 @@ export default function App() {
         loopMode: effectiveLoopMode,
         isFmMode,
         isStageActive: isNowPlayingStageActive,
-    }) : null), [isShowingTail, displaySong, playQueue, effectiveLoopMode, isFmMode, isNowPlayingStageActive]);
+        shuffleMode,
+    }) : null), [isShowingTail, displaySong, playQueue, effectiveLoopMode, isFmMode, isNowPlayingStageActive, shuffleMode]);
 
     /** True while the card previews the next track (plain track-end countdown, not the blend). */
     const [countdownActive, setCountdownActive] = useState(false);
@@ -1479,6 +1483,7 @@ export default function App() {
         // read from the display selectors inside the bridge; this is the element that goes with them.
         getDisplayAudioElement: automix.getDisplayElement,
         effectiveLoopMode,
+        shuffleMode,
         isNowPlayingStageActive,
         mediaSessionPlayRef,
         mediaSessionPauseRef,
@@ -2324,6 +2329,7 @@ export default function App() {
         hasLocalSongs: localSongs.length > 0,
         devDebugSnapshot,
         effectiveLoopMode,
+        shuffleMode,
         canToggleCurrentPlayback,
         isNowPlayingControlDisabled,
         stageActiveEntryKind,
@@ -2827,7 +2833,7 @@ export default function App() {
                     >
                         <Suspense fallback={wallHandoff.active ? null : <div className="absolute inset-0 bg-[#070707]" />}>
                             <Lattice
-                                controls={{ playback: commandPaletteContext.playback, loopMode: effectiveLoopMode,
+                                controls={{ playback: commandPaletteContext.playback, loopMode: effectiveLoopMode, shuffleMode,
                                     invokeCommandById: commandPalette.invokeCommandById, canInvokeCommandById: commandPalette.canInvokeCommandById,
                                     isStageActive: isNowPlayingStageActive, disabled: isNowPlayingControlDisabled }}
                                 lyrics={commandPaletteContext.shared.lyrics}

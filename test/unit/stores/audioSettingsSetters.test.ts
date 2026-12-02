@@ -96,3 +96,74 @@ describe('handleSetLoopMode', () => {
         expect(storage.get('player_loop_mode')).toBe('off');
     });
 });
+
+describe('handleSetShuffleMode', () => {
+    it('sets, persists and toasts the new mode', () => {
+        useAudioSettingsStore.setState({ shuffleMode: false });
+        useAudioSettingsStore.getState().handleSetShuffleMode(true);
+        expect(useAudioSettingsStore.getState().shuffleMode).toBe(true);
+        expect(storage.get('player_shuffle_mode')).toBe('true');
+        expect(useStatusMessageStore.getState().message).toMatchObject({
+            type: 'success',
+            text: i18n.t('player.shuffleOn'),
+            nonce: expect.any(Number),
+        });
+    });
+
+    it('writes and toasts nothing for the mode already in effect', () => {
+        useAudioSettingsStore.setState({ shuffleMode: true });
+        useAudioSettingsStore.getState().handleSetShuffleMode(true);
+        expect(storage.has('player_shuffle_mode')).toBe(false);
+        expect(useStatusMessageStore.getState().message).toBeNull();
+    });
+
+    it('backs the toggle, which flips and persists both ways', () => {
+        useAudioSettingsStore.setState({ shuffleMode: false });
+        useAudioSettingsStore.getState().handleToggleShuffleMode();
+        expect(useAudioSettingsStore.getState().shuffleMode).toBe(true);
+        expect(storage.get('player_shuffle_mode')).toBe('true');
+        useAudioSettingsStore.getState().handleToggleShuffleMode();
+        expect(useAudioSettingsStore.getState().shuffleMode).toBe(false);
+        expect(storage.get('player_shuffle_mode')).toBe('false');
+    });
+});
+
+describe('handleSetPlaybackRate', () => {
+    it('sets and persists a listed rate', () => {
+        useAudioSettingsStore.setState({ playbackRate: 1 });
+        useAudioSettingsStore.getState().handleSetPlaybackRate(1.5);
+        expect(useAudioSettingsStore.getState().playbackRate).toBe(1.5);
+        expect(storage.get('player_playback_rate')).toBe('1.5');
+    });
+
+    it('falls back to 1× for an unlisted rate', () => {
+        useAudioSettingsStore.setState({ playbackRate: 1.5 });
+        useAudioSettingsStore.getState().handleSetPlaybackRate(1.3);
+        expect(useAudioSettingsStore.getState().playbackRate).toBe(1);
+        expect(storage.get('player_playback_rate')).toBe('1');
+    });
+
+    it('writes nothing for the rate already in effect', () => {
+        useAudioSettingsStore.setState({ playbackRate: 1.25 });
+        useAudioSettingsStore.getState().handleSetPlaybackRate(1.25);
+        expect(storage.has('player_playback_rate')).toBe(false);
+    });
+
+    it('cycles 1 → 1.25 → 1.5 → 2 → 0.5 → 0.75 → 1 and toasts each step', () => {
+        useAudioSettingsStore.setState({ playbackRate: 1 });
+        const seen: [number, string | undefined][] = [];
+        for (let press = 0; press < 6; press += 1) {
+            useAudioSettingsStore.getState().handleCyclePlaybackRate();
+            seen.push([useAudioSettingsStore.getState().playbackRate, useStatusMessageStore.getState().message?.text]);
+        }
+        expect(seen).toEqual([
+            [1.25, i18n.t('player.playbackSpeedSet', { rate: '1.25×' })],
+            [1.5, i18n.t('player.playbackSpeedSet', { rate: '1.5×' })],
+            [2, i18n.t('player.playbackSpeedSet', { rate: '2×' })],
+            [0.5, i18n.t('player.playbackSpeedSet', { rate: '0.5×' })],
+            [0.75, i18n.t('player.playbackSpeedSet', { rate: '0.75×' })],
+            [1, i18n.t('player.playbackSpeedSet', { rate: '1×' })],
+        ]);
+        expect(storage.get('player_playback_rate')).toBe('1');
+    });
+});

@@ -39,6 +39,7 @@ import {
     hasTrackToSkipTo,
     nextPlayableQueueSong, nextPlayableQueueIndex,
     nextQueueIndex,
+    nextShuffledQueueIndex,
     prevQueueIndex,
     queueIndexOf,
     queueLoopMode,
@@ -300,6 +301,7 @@ export function usePlaybackQueueController({
     const { t } = useTranslation();
     const audioQuality = useAudioSettingsStore(state => state.audioQuality);
     const loopMode = useAudioSettingsStore(state => state.loopMode);
+    const shuffleMode = useAudioSettingsStore(state => state.shuffleMode);
     const activePlaybackContext = usePlaybackStore(state => state.activePlaybackContext);
     const currentSong = usePlaybackStore(state => state.currentSong);
     const playQueue = usePlaybackStore(state => state.playQueue);
@@ -1396,7 +1398,11 @@ export function usePlaybackQueueController({
             return;
         }
 
-        const nextIndex = nextPlayableQueueIndex(playQueue, currentIndex, indexLoopMode, isQueueSongPlayable);
+        // 随机模式里下一首现挑，不按顺序走；私人 FM 不进这里（上面那个分支先走了），
+        // 所以这里的 shuffle 不用再问 isFmMode。
+        const nextIndex = shuffleMode
+            ? nextShuffledQueueIndex(playQueue, currentIndex, indexLoopMode, isQueueSongPlayable)
+            : nextPlayableQueueIndex(playQueue, currentIndex, indexLoopMode, isQueueSongPlayable);
 
         if (nextIndex >= 0) {
             void playSong(playQueue[nextIndex], playQueue, isFmMode, {
@@ -1407,7 +1413,7 @@ export function usePlaybackQueueController({
         } else if (options?.allowStopOnMissing) {
             stopAtQueueEnd();
         }
-    }, [audioRef, currentSong, endHeldTransition, getDisplaySong, isFmMode, isNowPlayingStageActive, loopMode, playQueue, playSong, setPlayQueue, setPlayerState, shouldNavigateToPlayerOnTrackChange]);
+    }, [audioRef, currentSong, endHeldTransition, getDisplaySong, isFmMode, isNowPlayingStageActive, loopMode, playQueue, playSong, setPlayQueue, setPlayerState, shouldNavigateToPlayerOnTrackChange, shuffleMode]);
 
     const handlePrevTrack = useCallback(() => {
         if (isNowPlayingStageActive) return;
@@ -1446,7 +1452,7 @@ export function usePlaybackQueueController({
         clearPendingUnavailableSkip();
         const skipCount = playbackAutoSkipCountRef.current;
         const currentIndex = queueIndexOf(playQueue, currentSong);
-        const hasNextTrack = hasTrackToSkipTo(playQueue.length, currentIndex, loopMode, isFmMode);
+        const hasNextTrack = hasTrackToSkipTo(playQueue.length, currentIndex, loopMode, isFmMode, shuffleMode);
         const said: StatusMessage = shown ? onlineFailureToast(shown, t) : { type: 'error', text: t('status.playbackError') };
         const tell = (willAutoSkip: boolean) => {
             notifyPlaybackFailed({ song: currentSong, reason: shown?.case ?? null, phase: 'mid-playback', willAutoSkip });
@@ -1506,7 +1512,7 @@ export function usePlaybackQueueController({
             });
         }, shown && stopsPlayback(shown) ? () => { if (isFailedPlaybackCurrent()) stopHere(shown); } : undefined);
         tell(true);
-    }, [audioRef, clearPendingUnavailableSkip, currentSong, isFmMode, loopMode, playQueue, playbackAutoSkipCountRef, setPlayerState, shouldAutoPlayRef, showTimedSkipPrompt, t]);
+    }, [audioRef, clearPendingUnavailableSkip, currentSong, isFmMode, loopMode, playQueue, playbackAutoSkipCountRef, setPlayerState, shouldAutoPlayRef, showTimedSkipPrompt, shuffleMode, t]);
 
     const buildStageQueueOperationSnapshot = useCallback((
         nextCurrentSong: SongResult | null,
@@ -1518,6 +1524,7 @@ export function usePlaybackQueueController({
             loopMode,
             isFmMode,
             isStageActive: isNowPlayingStageActive,
+            shuffleMode,
         });
         const audioElement = audioRef.current;
         const audioCurrentTimeSec = Number.isFinite(audioElement?.currentTime) ? audioElement?.currentTime ?? 0 : currentTime.get();

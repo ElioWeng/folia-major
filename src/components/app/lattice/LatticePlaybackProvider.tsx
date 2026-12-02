@@ -14,6 +14,8 @@ const LyricsTimelineModal = lazy(() => import('../../modal/LyricsTimelineModal')
 export type LatticePlaybackActions = {
     playback: Pick<CommandPalettePlaybackContext, 'prev' | 'next' | 'toggleLoop' | 'shuffleQueue' | 'toggleSongLike' | 'isSongLiked' | 'isFmMode'>;
     loopMode: PlayerControlSlotContext['loopMode'];
+    /** 随机播放模式是否开着：开着时「下一首」报不出来，只报能不能跳。 */
+    shuffleMode: boolean;
     invokeCommandById: PlayerControlSlotContext['invokeCommandById'];
     canInvokeCommandById: PlayerControlSlotContext['canInvokeCommandById'];
     isStageActive?: boolean;
@@ -53,6 +55,7 @@ export default function LatticePlaybackProvider({ actions, currentSong, queue, l
     };
     const context = useMemo<PlayerControlSlotContext>(() => {
         const neighbors = resolvePlaybackNeighbors({ playQueue: queue, currentSong, loopMode: actions.loopMode,
+            shuffleMode: actions.shuffleMode,
             isFmMode: actions.playback.isFmMode, isStageActive: Boolean(actions.isStageActive) });
         return {
             loopMode: actions.loopMode,

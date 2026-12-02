@@ -243,6 +243,8 @@ export const STORAGE_KEYS = [
     'web:player_header_blur',
     'web:player_is_muted',
     'web:player_loop_mode',
+    'web:player_playback_rate',
+    'web:player_shuffle_mode',
     'web:player_volume',
     'web:playercap_host',
     'web:playercap_player',

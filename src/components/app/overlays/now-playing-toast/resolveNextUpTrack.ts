@@ -12,6 +12,8 @@ type ResolveNextUpTrackParams = {
     loopMode: 'off' | 'all' | 'one';
     isFmMode: boolean;
     isStageActive: boolean;
+    /** 随机模式是否开着：开着时下一首现挑，报不出来。 */
+    shuffleMode?: boolean;
     /** 基准曲目不在队列里时是否退回队首，对齐 handleNextTrack 的下标规则 */
     fallbackToQueueHead?: boolean;
 };
@@ -19,7 +21,7 @@ type ResolveNextUpTrackParams = {
 /**
  * 一次自然结束的切歌会推进到的那一首，推不出来就是 null。
  * 只喂「接下来播放」这类预览，所以宁可返回 null 也不猜 —— 卡片报错一首歌
- * 比不报要难看得多。
+ * 比不报要难看得多。随机模式里下一首是现挑的，同样报不出来。
  */
 export const resolveNextUpTrack = ({
     playQueue,
@@ -27,10 +29,11 @@ export const resolveNextUpTrack = ({
     loopMode,
     isFmMode,
     isStageActive,
+    shuffleMode = false,
     fallbackToQueueHead = false,
 }: ResolveNextUpTrackParams): SongResult | null => {
-    // 舞台播放不推进主队列，单曲循环原地重播，两种情况都没有「下一首」
-    if (!song || playQueue.length === 0 || isStageActive || loopMode === 'one') {
+    // 舞台播放不推进主队列，单曲循环原地重播，两种情况都没有「下一首」；随机模式的下一首现挑，也报不出来
+    if (!song || playQueue.length === 0 || isStageActive || loopMode === 'one' || (shuffleMode && !isFmMode)) {
         return null;
     }
 

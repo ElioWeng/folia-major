@@ -21,6 +21,7 @@ import {
     type AudioEqualizerModCurve,
 } from '../utils/audioEqualizerModCurve';
 import { getStoredBoolean, getStoredString, removeStoredKey, setStoredBoolean, setStoredString } from './storagePrimitives';
+import { formatPlaybackRate, nextPlaybackRate, resolvePlaybackRate } from '../utils/playbackRate';
 import { setStatusMessage } from './useStatusMessageStore';
 import i18n from '../i18n/config';
 
@@ -49,6 +50,12 @@ export const PLAYBACK_FADE_KEY = 'folia_playback_fade_enabled';
  * a skip, like a taken-down one (services/onlineMusic/failure/onlineFailureCase). Off unless asked for.
  */
 export const AUTO_SKIP_UNPLAYABLE_KEY = 'folia_auto_skip_unplayable';
+
+/** 随机播放模式：开着时下一首从队列里随机挑，不是一次性打乱队列（那是 shuffleQueue）。 */
+export const PLAYER_SHUFFLE_MODE_KEY = 'player_shuffle_mode';
+
+/** 播放速度倍率：0.5 / 0.75 / 1 / 1.25 / 1.5 / 2，1 为原速；只在 Web 路线（<audio> deck）上生效。 */
+export const PLAYER_PLAYBACK_RATE_KEY = 'player_playback_rate';
 
 /**
  * Folium 1.7: the equalizer curve a mod put in place over the listener's own sound (utils/audioEqualizerModCurve.ts),
@@ -141,6 +148,11 @@ const readStoredLoopMode = (): 'off' | 'all' | 'one' => {
     return saved === 'all' || saved === 'one' ? saved : 'off';
 };
 
+const readStoredPlaybackRate = (): number => {
+    const saved = getStoredString(PLAYER_PLAYBACK_RATE_KEY, '');
+    return resolvePlaybackRate(saved === '' ? Number.NaN : Number.parseFloat(saved));
+};
+
 /**
  * The mod curve kept from the last run, checked against the listener's own sound: one saved by a later
  * version is left in place unused (going back to that version finds it again), a broken one is removed, and
@@ -225,6 +237,13 @@ export type AudioSettingsState = {
     volume: number;
     isMuted: boolean;
     loopMode: 'off' | 'all' | 'one';
+    /**
+     * 随机播放模式：下一首从队列里随机挑。私人 FM 里不生效（电台续队列），
+     * 智能过渡也不向随机挑的下一首混音，所以开着时过渡暂停、切歌走直切。
+     */
+    shuffleMode: boolean;
+    /** 播放速度倍率，1 为原速；只在 Web 路线（<audio> deck）上生效，HiFi（mpv）不走这里。 */
+    playbackRate: number;
     setAudioQuality: (quality: AudioQuality) => void;
     handleToggleMediaCache: (enable: boolean) => void;
     handleSetMediaCacheLimitGb: (gigabytes: number) => void;
@@ -269,6 +288,13 @@ export type AudioSettingsState = {
     /** Sets the repeat mode and toasts it like the repeat button; the mode already in effect is a no-op. */
     handleSetLoopMode: (mode: 'off' | 'all' | 'one') => void;
     handleToggleLoopMode: () => void;
+    /** Sets shuffle mode and toasts it like the loop button; the mode already in effect is a no-op. */
+    handleSetShuffleMode: (mode: boolean) => void;
+    handleToggleShuffleMode: () => void;
+    /** Sets the playback speed (0.5 / 0.75 / 1 / 1.25 / 1.5 / 2); an invalid rate falls back to 1×. */
+    handleSetPlaybackRate: (rate: number) => void;
+    /** Steps to the next speed and toasts the new rate. */
+    handleCyclePlaybackRate: () => void;
 };
 
 /*
@@ -331,6 +357,8 @@ export const useAudioSettingsStore = create<AudioSettingsState>((set, get) => ({
     volume: readStoredVolume(),
     isMuted: getStoredBoolean('player_is_muted', false),
     loopMode: readStoredLoopMode(),
+    shuffleMode: getStoredBoolean(PLAYER_SHUFFLE_MODE_KEY, false),
+    playbackRate: readStoredPlaybackRate(),
     setAudioQuality: (quality) => {
         if (typeof window !== 'undefined') {
             localStorage.setItem('default_audio_quality', quality);
@@ -501,6 +529,38 @@ export const useAudioSettingsStore = create<AudioSettingsState>((set, get) => ({
                 : 'off';
         get().handleSetLoopMode(next);
     },
+    handleSetShuffleMode: (mode) => {
+        if (mode === get().shuffleMode) {
+            return;
+        }
+        setStoredBoolean(PLAYER_SHUFFLE_MODE_KEY, mode);
+        set({ shuffleMode: mode });
+        setStatusMessage({
+            type: 'success',
+            text: i18n.t(mode ? 'player.shuffleOn' : 'player.shuffleOff'),
+            nonce: Date.now(),
+        });
+    },
+    handleToggleShuffleMode: () => {
+        get().handleSetShuffleMode(!get().shuffleMode);
+    },
+    handleSetPlaybackRate: (rate) => {
+        const next = resolvePlaybackRate(rate);
+        if (next === get().playbackRate) {
+            return;
+        }
+        setStoredString(PLAYER_PLAYBACK_RATE_KEY, String(next));
+        set({ playbackRate: next });
+    },
+    handleCyclePlaybackRate: () => {
+        const next = nextPlaybackRate(get().playbackRate);
+        get().handleSetPlaybackRate(next);
+        setStatusMessage({
+            type: 'success',
+            text: i18n.t('player.playbackSpeedSet', { rate: formatPlaybackRate(next) }),
+            nonce: Date.now(),
+        });
+    },
 }));
 
 /**
@@ -523,6 +583,8 @@ export const selectAudioSettingsSnapshot = (state: AudioSettingsState) => ({
     volume: state.volume,
     isMuted: state.isMuted,
     loopMode: state.loopMode,
+    shuffleMode: state.shuffleMode,
+    playbackRate: state.playbackRate,
     setAudioQuality: state.setAudioQuality,
     handleToggleMediaCache: state.handleToggleMediaCache,
     handleSetMediaCacheLimitGb: state.handleSetMediaCacheLimitGb,
@@ -540,6 +602,8 @@ export const selectAudioSettingsSnapshot = (state: AudioSettingsState) => ({
     handleSetVolume: state.handleSetVolume,
     handleToggleMute: state.handleToggleMute,
     handleToggleLoopMode: state.handleToggleLoopMode,
+    handleToggleShuffleMode: state.handleToggleShuffleMode,
+    handleCyclePlaybackRate: state.handleCyclePlaybackRate,
 });
 
 // Module-level handles for the assembly layer; actions need no subscription, so importing them

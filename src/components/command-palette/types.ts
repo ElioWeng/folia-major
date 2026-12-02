@@ -169,6 +169,10 @@ export type CommandPalettePlaybackContext = {
     previewVolume: (volume: number) => void;
     togglePlay: () => void;
     toggleLoop: () => void;
+    /** 随机播放模式：下一首从队列里随机挑。一次性的打乱队列是 shuffleQueue。 */
+    toggleShuffleMode: () => void;
+    /** 按 0.5× → 0.75× → 1× → 1.25× → 1.5× → 2× 循环播放速度（只在 Web 路线生效）。 */
+    cyclePlaybackRate: () => void;
     next: () => void;
     prev: () => void;
     queue: SongResult[];

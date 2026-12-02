@@ -85,7 +85,7 @@ function LatticeProbe({ covers = 'off', queueLength = 12, withLyrics = false, wi
     }, [currentSong]);
     return <div style={{ height: '100vh' }} data-loop={loopMode} data-command={command} data-toggles={toggles} data-backs={backs} data-homes={homes} data-seek={seek}
         data-current-song-poster-visible={isCurrentSongPosterVisible}>
-        <Lattice lyrics={lines ? { lines } : null} controls={{ loopMode,
+        <Lattice lyrics={lines ? { lines } : null} controls={{ loopMode, shuffleMode: false,
             playback: { prev: () => setCurrentSong(source[Math.max(0, source.indexOf(currentSong!) - 1)]),
                 next: () => setCurrentSong(source[(source.indexOf(currentSong!) + 1) % source.length]),
                 toggleLoop: () => setLoopMode(value => value === 'off' ? 'all' : value === 'all' ? 'one' : 'off'),

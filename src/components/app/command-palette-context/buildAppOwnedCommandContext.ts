@@ -86,6 +86,10 @@ export const buildPlaybackCommandContext = (
             live.handleSetVolume(next);
         },
         toggleMute: audio.handleToggleMute,
+        // Read at the press: the mode and the speed live in the store, and the palette's context
+        // is rebuilt on App state, not on these two fields.
+        toggleShuffleMode: () => useAudioSettingsStore.getState().handleToggleShuffleMode(),
+        cyclePlaybackRate: () => useAudioSettingsStore.getState().handleCyclePlaybackRate(),
         openAddToPlaylist,
         canAddCurrentSongToPlaylist: useAddToPlaylistStore.getState().availability.canAdd,
         canToggleCurrentSongPureMusicMark: isLocalPlaybackSong(usePlaybackStore.getState().currentSong),

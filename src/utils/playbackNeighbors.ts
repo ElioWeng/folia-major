@@ -72,6 +72,34 @@ export const nextPlayableQueueIndex = <T>(queue: T[], currentIndex: number, loop
 };
 
 /**
+ * 随机模式里「下一首」的下标：从当前曲目之外的可播曲目里均匀随机挑一首。
+ *
+ * 和 nextPlayableQueueIndex 的区别只在挑法：顺序是「后面第一首可播的」，随机是「后面、
+ * 前面、绕回队首都算」。没有别的歌可播时，列表循环回到自己（和单曲队列的列表循环一致），
+ * 否则 -1。`random` 只为测试能定住结果，平时用 Math.random。
+ */
+export const nextShuffledQueueIndex = <T>(
+    queue: T[],
+    currentIndex: number,
+    loopMode: StageLoopMode,
+    isPlayable: (song: T) => boolean,
+    random: () => number = Math.random,
+): number => {
+    if (queue.length <= 0) return -1;
+    const candidates: number[] = [];
+    for (let index = 0; index < queue.length; index += 1) {
+        if (index !== currentIndex && isPlayable(queue[index])) candidates.push(index);
+    }
+    if (candidates.length > 0) {
+        return candidates[Math.floor(random() * candidates.length)] ?? -1;
+    }
+    // No other playable song: list loop replays the only one (the current track, when it plays);
+    // anything else stops at the end of the queue.
+    if (loopMode === 'all' && currentIndex >= 0 && isPlayable(queue[currentIndex])) return currentIndex;
+    return -1;
+};
+
+/**
  * 当前曲目之后第一首通过 isPlayable 的歌，没有则 null。
  * 按 nextQueueIndex 一首一首往后找，列表循环时绕回队首接着找，其余的歌都问过一遍为止
  * （不会回到当前曲目）；当前曲目不在队列里时不找。
@@ -109,15 +137,18 @@ export const fmNextIsUnfetchedAt = (queueLength: number, currentIndex: number): 
 /**
  * 播放失败之后有没有另一首可以跳过去：当前曲目在队列里，并且后面还有另一首（hasTrackAfter），
  * 或者它是私人 FM 的最后一首 —— 那时「下一首」会去拉新曲目。
+ * 随机模式里「后面」不算数：队列里还有别的歌就能随机挑一首，哪怕当前是最后一首。
  */
 export const hasTrackToSkipTo = (
     queueLength: number,
     currentIndex: number,
     loopMode: StageLoopMode,
     isFmMode: boolean,
+    shuffleMode = false,
 ): boolean => (
     currentIndex >= 0 && (
         hasTrackAfter(queueLength, currentIndex, loopMode)
+        || (shuffleMode && !isFmMode && queueLength > 1)
         || (isFmMode && fmNextIsUnfetchedAt(queueLength, currentIndex))
     )
 );
@@ -187,6 +218,11 @@ type ResolvePlaybackNeighborsParams = {
      * 只有需要预读下一首的遥控窗口用得上；浮动播放条只读 canGo 与 title，默认不付这份开销。
      */
     withMetadata?: boolean;
+    /**
+     * 随机模式是否开着：开着时下一首是现挑的，标题、艺术家与封面都无法预知，只报能不能跳。
+     * 上一首不受影响（随机不记历史，上一首仍按顺序回退）。私人 FM 里随机模式不生效。
+     */
+    shuffleMode?: boolean;
 };
 
 /**
@@ -206,6 +242,7 @@ export const resolvePlaybackNeighbors = ({
     isFmMode,
     isStageActive,
     withMetadata = false,
+    shuffleMode = false,
 }: ResolvePlaybackNeighborsParams): PlaybackNeighbors => {
     // 舞台播放时两个 handler 都会直接 return，这里必须同步禁用，否则箭头点了没反应
     if (isStageActive || !currentSong || playQueue.length === 0) {
@@ -228,12 +265,23 @@ export const resolvePlaybackNeighbors = ({
     const indexLoopMode = queueLoopMode(loopMode, isFmMode);
     const prevIndex = prevQueueIndex(playQueue.length, currentIndex, indexLoopMode);
     const nextIndex = nextQueueIndex(playQueue.length, currentIndex, indexLoopMode);
+    const prev = prevIndex >= 0 ? neighborAt(prevIndex) : blockedNeighbor();
+
+    // 随机模式里下一首现挑，报不出是哪一首：能跳就报未知，不能跳（只剩一首且不循环）就报禁。
+    // 只有一首又列表循环时，下一首就是现在这首自己，标题是知道的；当前曲目不在队列里时，
+    // 下一首照顺序那路回队首——一首的队列队首就是那首，多首的仍是现挑、报未知。
+    if (shuffleMode && !isFmMode) {
+        if (playQueue.length > 1) return { prev, next: unknownNeighbor() };
+        if (currentIndex < 0) return { prev, next: neighborAt(0) };
+        if (indexLoopMode === 'all') return { prev, next: neighborAt(currentIndex) };
+        return { prev, next: blockedNeighbor() };
+    }
 
     // FM 走到队列末尾时会追加新曲目再跳，标题此刻无法预知
     const fmWillFetch = isFmMode && fmNextIsUnfetchedAt(playQueue.length, currentIndex);
 
     return {
-        prev: prevIndex >= 0 ? neighborAt(prevIndex) : blockedNeighbor(),
+        prev,
         next: fmWillFetch
             ? unknownNeighbor()
             : nextIndex >= 0

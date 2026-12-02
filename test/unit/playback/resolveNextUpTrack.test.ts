@@ -57,6 +57,15 @@ describe('resolveNextUpTrack', () => {
         expect(resolve({ song: queue[2], isFmMode: true })).toBeNull();
     });
 
+    // 随机模式里下一首是现挑的，报不出来；FM 里随机模式不生效，预告照旧。
+    it('returns null in the middle of the queue when shuffle mode is on', () => {
+        expect(resolve({ shuffleMode: true })).toBeNull();
+    });
+
+    it('still previews the next track in Personal FM when shuffle mode is on', () => {
+        expect(resolve({ isFmMode: true, shuffleMode: true })?.name).toBe('Charlie');
+    });
+
     // 倒数第二首上 handleNextTrack 也会去拉新曲目，但拉完播的是 nextQueue[currentIndex + 1]，
     // 也就是旧队列的最后一首 —— 已经在手里了，所以这一首照常预览。
     it('previews the known successor on the penultimate FM track', () => {

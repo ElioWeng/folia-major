@@ -48,6 +48,8 @@ const createContext = (overrides: CommandPaletteContextOverrides = {}): CommandP
             isRecommendationPreferencesOffered: () => false,
             togglePlay: vi.fn(),
             toggleLoop: vi.fn(),
+            toggleShuffleMode: vi.fn(),
+            cyclePlaybackRate: vi.fn(),
             next: vi.fn(),
             prev: vi.fn(),
             queue: [],

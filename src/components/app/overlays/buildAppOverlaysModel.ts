@@ -94,6 +94,8 @@ export type AppOverlaysDeps = {
     hasLocalSongs: boolean;
     devDebugSnapshot: any;
     effectiveLoopMode: 'off' | 'all' | 'one';
+    /** 随机播放模式是否开着：「下一首」预告与箭头据此报未知还是报歌名。 */
+    shuffleMode: boolean;
     canToggleCurrentPlayback: boolean;
     isNowPlayingControlDisabled: boolean;
     stageActiveEntryKind: string | null;
@@ -152,6 +154,7 @@ export const buildAppOverlaysModel = ({
     playerState,
     duration,
     effectiveLoopMode,
+    shuffleMode,
     audioSrc,
     canToggleCurrentPlayback,
     isNowPlayingControlDisabled,
@@ -325,6 +328,7 @@ export const buildAppOverlaysModel = ({
                         loopMode: effectiveLoopMode,
                         isFmMode,
                         isStageActive: isNowPlayingStageActive,
+                        shuffleMode,
                     });
 
                     return {

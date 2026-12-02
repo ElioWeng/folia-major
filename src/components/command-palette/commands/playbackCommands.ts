@@ -1,5 +1,5 @@
 import { PlayerState } from '../../../types';
-import { Heart, ListX, Pause, Piano, Play, Repeat, Shuffle, SkipBack, SkipForward, Star, Undo2, Volume1, Volume2, VolumeX } from 'lucide-react';
+import { Gauge, Heart, ListX, Pause, Piano, Play, Repeat, Shuffle, SkipBack, SkipForward, Star, Undo2, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { executeModeCommand } from './executeModeCommand';
 import { queueCommand } from './queueCommand';
 import { volumeCommand } from './volumeCommand';
@@ -124,6 +124,32 @@ export const playbackCommands: CommandPaletteCommand[] = [
     createToggleCommand('playback-next', 'playback', 'Next track', 'Play the next track', ['next', '下一首'], context => context.playback.next(), { icon: SkipForward, executeShortcut: 'n' }),
     createToggleCommand('playback-prev', 'playback', 'Previous track', 'Play the previous track', ['prev', 'previous', '上一首'], context => context.playback.prev(), { icon: SkipBack, executeShortcut: 'b' }),
     createToggleCommand('playback-loop', 'playback', 'Toggle loop', 'Change loop mode', ['loop', '循环'], context => context.playback.toggleLoop(), { icon: Repeat, executeShortcut: 'l' }),
+    createToggleCommand(
+        'playback-shuffle-mode',
+        'playback',
+        'Toggle shuffle mode',
+        'Play the next track at random instead of in queue order',
+        ['shuffle mode', 'random play', 'random', '随机播放', '随机模式'],
+        context => context.playback.toggleShuffleMode(),
+        {
+            icon: Shuffle,
+            // Personal FM owns the queue while it is on air; the mode would do nothing there.
+            isAvailable: context => (context ? !context.playback.isFmMode : true),
+        },
+    ),
+    createToggleCommand(
+        'playback-speed',
+        'playback',
+        'Cycle playback speed',
+        'Step through 0.5×, 0.75×, 1×, 1.25×, 1.5× and 2×',
+        ['playback speed', 'speed', '倍速', '播放速度', '变速'],
+        context => context.playback.cyclePlaybackRate(),
+        {
+            icon: Gauge,
+            // mpv on the HiFi route has no speed wired up; the web decks are the only ones that bend.
+            isAvailable: context => (context ? !context.playback.isHifiRoute() : true),
+        },
+    ),
     createToggleCommand(
         'playback-like',
         'playback',

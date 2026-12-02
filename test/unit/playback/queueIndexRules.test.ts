@@ -7,6 +7,7 @@ import {
     hasTrackToSkipTo,
     nextPlayableQueueSong,
     nextQueueIndex,
+    nextShuffledQueueIndex,
     nextTransitionSong,
     prevQueueIndex,
     queueIndexOf,
@@ -377,6 +378,52 @@ describe('hasTrackToSkipTo', () => {
         expect(hasTrackToSkipTo(3, 2, 'one', false)).toBe(false);
         expect(hasTrackToSkipTo(3, 2, 'all', false)).toBe(true);
         expect(hasTrackToSkipTo(1, 0, 'all', false)).toBe(false);
+    });
+
+    // 随机模式里「后面」不算数：队列里还有别的歌就能随机挑一首，哪怕当前是最后一首；
+    // 只有一首时没得挑，FM 里随机模式不生效。
+    it('is true on the last track when shuffle mode can pick another song', () => {
+        expect(hasTrackToSkipTo(3, 2, 'off', false, true)).toBe(true);
+        expect(hasTrackToSkipTo(3, 2, 'one', false, true)).toBe(true);
+        expect(hasTrackToSkipTo(1, 0, 'off', false, true)).toBe(false);
+        expect(hasTrackToSkipTo(3, 2, 'off', true, true)).toBe(true);
+    });
+});
+
+describe('nextShuffledQueueIndex', () => {
+    const songs = ['a', 'b', 'c'];
+    const playable = () => true;
+
+    it('never picks the current track', () => {
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+            expect(nextShuffledQueueIndex(songs, 1, 'off', playable)).not.toBe(1);
+        }
+    });
+
+    it('picks among the other playable songs, deterministically with a stubbed random', () => {
+        // Candidates are [0, 2]: random 0 takes the first, 0.99 the last.
+        expect(nextShuffledQueueIndex(songs, 1, 'off', playable, () => 0)).toBe(0);
+        expect(nextShuffledQueueIndex(songs, 1, 'off', playable, () => 0.99)).toBe(2);
+    });
+
+    it('skips unplayable songs', () => {
+        expect(nextShuffledQueueIndex(songs, 0, 'off', song => song !== 'b', () => 0)).toBe(2);
+        expect(nextShuffledQueueIndex(songs, 0, 'off', song => song !== 'b', () => 0.99)).toBe(2);
+    });
+
+    it('returns -1 when no other song is playable and loop is off', () => {
+        expect(nextShuffledQueueIndex(songs, 0, 'off', song => song === 'a')).toBe(-1);
+        expect(nextShuffledQueueIndex(['a'], 0, 'off', playable)).toBe(-1);
+        expect(nextShuffledQueueIndex([], -1, 'off', playable)).toBe(-1);
+    });
+
+    it('replays the only song when loop is all, like the sequential rules do', () => {
+        expect(nextShuffledQueueIndex(['a'], 0, 'all', playable)).toBe(0);
+    });
+
+    it('picks among all playable songs when the current track is not in the queue', () => {
+        expect(nextShuffledQueueIndex(songs, -1, 'off', playable, () => 0)).toBe(0);
+        expect(nextShuffledQueueIndex(songs, -1, 'off', playable, () => 0.99)).toBe(2);
     });
 });
 

@@ -86,6 +86,7 @@ export function usePlaybackAudioBridge({
     const equalizerNodesRef = useRef<BiquadFilterNode[]>([]);
     const effectChainRef = useRef<AudioEffectChain | null>(null);
     const audioEqualizerSettings = useAudioSettingsStore(state => state.audioEqualizerSettings);
+    const playbackRate = useAudioSettingsStore(state => state.playbackRate);
     // What is heard: the listener's own settings with a mod's curve over the gains (Folium 1.7). Worked out
     // here rather than in a selector, which would hand useSyncExternalStore a new object on every read.
     const modCurve = useAudioSettingsStore(state => state.audioEqualizerModCurve);
@@ -247,6 +248,19 @@ export function usePlaybackAudioBridge({
             syncOutputGain(getTargetPlaybackVolume(), 0.015);
         }
     }, [audioRef, getTargetPlaybackVolume, syncOutputGain]);
+
+    /*
+     * 播放速度写在正在出声的 deck 上，音调不变（和 tempo bend 同一条规则）。
+     * 混音进行中 audioRef 指的是正在进来的那只 deck，它不参与弯音，写基础倍率就是对的；
+     * 正在淡出的那只由 automix 管，settle 时 resetTempoBend 把它放回这个倍率。
+     * 新歌换 deck 时 audioSrc 变了，effect 再跑一次，给新 deck 也写上。
+     */
+    useEffect(() => {
+        const element = audioRef.current;
+        if (!element) return;
+        element.preservesPitch = true;
+        element.playbackRate = playbackRate;
+    }, [audioRef, audioSrc, playbackRate]);
 
     useEffect(() => {
         localStorage.setItem('local_replaygain_mode', replayGainMode);

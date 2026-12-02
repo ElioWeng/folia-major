@@ -24,7 +24,7 @@ function Probe() {
         <Lattice queue={songs} currentSong={null} playerState={PlayerState.PAUSED} currentTime={time} lyricCurrentTime={time}
             playbackDuration={180} canTogglePlayback={false} isDaylight={false} lyrics={null}
             lyricSource={source} lyricKeywordColoringEnabled={false}
-            controls={{ loopMode: 'off', playback: { prev: noop, next: noop, toggleLoop: noop, shuffleQueue: noop,
+            controls={{ loopMode: 'off', shuffleMode: false, playback: { prev: noop, next: noop, toggleLoop: noop, shuffleQueue: noop,
                 toggleSongLike: noop, isSongLiked: false, isFmMode: false }, invokeCommandById: noop, canInvokeCommandById: () => false }}
             onBack={noop} onOpenPlayer={noop} onPlaySong={noop} onTogglePlayback={noop} onSeek={noop} />
     </div>;
