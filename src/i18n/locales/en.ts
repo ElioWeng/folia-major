@@ -1371,6 +1371,7 @@ export default {
     "selectTrack": "Select Track",
     "foundMatches": "Found {{count}} matches",
     "waitingForMusic": "",
+    "noLyricsForSong": "No lyrics for this song",
     "options": "Options",
     "info": "Info",
     "panelExpand": "Expand",

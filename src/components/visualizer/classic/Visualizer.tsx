@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_CLASSIC_TUNING, AudioBands, type ClassicTuning } from '../../../types';
 import { getLineRenderEndTime } from '../../../utils/lyrics/renderHints';
+import { resolveLyricEmptyState } from '../../../utils/lyrics/lyricEmptyState';
 import { resolveLyricTextDirection } from '../../../utils/lyrics/textDirection';
 import { useVisualizerRuntime } from '../runtime';
 import { type VisualizerSharedProps } from '../definition';
@@ -79,6 +80,7 @@ const Visualizer: React.FC<VisualizerProps> = (props) => {
         subtitleTheme,
         audioPower,
         audioBands,
+        songTitle,
         showText = true,
         lyricsFontScale = 1,
         subtitleFontScale = 1,
@@ -308,6 +310,12 @@ const Visualizer: React.FC<VisualizerProps> = (props) => {
         return { wordConfigs, lineConfig };
     }, [activeLine, displayWords, resolvedClassicTuning.enableWordRotation, resolvedClassicTuning.useLegacyLayout, resolvedClassicTuning.wordSpacing, resolvedClassicTuning.avoidOverlap, theme, lineFontScale, viewportWidth]);
 
+    const lyricEmptyState = resolveLyricEmptyState({
+        hasSong: Boolean(songTitle),
+        lineCount: lines.length,
+        hasActiveLine: Boolean(activeLine),
+    });
+
     const layoutVariants = buildGlowWordLayoutVariants(theme.animationIntensity, resolvedClassicTuning.enableWordRotation);
     const bodyVariants = glowWordBodyVariants;
 
@@ -416,7 +424,9 @@ const Visualizer: React.FC<VisualizerProps> = (props) => {
                                 fontSize: emptyFontSize,
                             }}
                         >
-                            {t('ui.waitingForMusic')}
+                            {/* A gap between lines and "no song yet" stay blank as before (the
+                                waiting string is empty); only a song with no lyrics says so. */}
+                            {lyricEmptyState === 'noLyrics' ? t('ui.noLyricsForSong') : t('ui.waitingForMusic')}
                         </motion.div>
                     )}
                 </AnimatePresence>

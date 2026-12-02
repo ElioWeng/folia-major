@@ -1371,6 +1371,7 @@ export default {
     "selectTrack": "Pilih Trek",
     "foundMatches": "Ditemukan {{count}} hasil",
     "waitingForMusic": "",
+    "noLyricsForSong": "Tidak ada lirik untuk lagu ini",
     "options": "Opsi",
     "info": "Info",
     "panelExpand": "Perluas",

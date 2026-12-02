@@ -1371,6 +1371,7 @@ export default {
     "selectTrack": "Chọn bài hát",
     "foundMatches": "Tìm thấy {{count}} kết quả",
     "waitingForMusic": "",
+    "noLyricsForSong": "Bài hát này không có lời",
     "options": "Tùy chọn",
     "info": "Thông tin",
     "panelExpand": "Mở rộng",

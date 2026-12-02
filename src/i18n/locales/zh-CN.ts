@@ -1371,6 +1371,7 @@ export default {
     "selectTrack": "选择音轨",
     "foundMatches": "找到 {{count}} 个匹配项",
     "waitingForMusic": "",
+    "noLyricsForSong": "这首歌没有歌词",
     "options": "选项",
     "info": "歌单信息",
     "panelExpand": "展开",
