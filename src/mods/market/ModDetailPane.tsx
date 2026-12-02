@@ -32,7 +32,9 @@ type Tab = 'readme' | 'settings' | 'permissions' | 'runtime' | 'version';
 const openLink = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!opensThroughDesktopApp()) return;
     event.preventDefault();
-    void openOutsideLink(event.currentTarget.href);
+    void openOutsideLink(event.currentTarget.href).catch((error: unknown) => {
+        console.error('[ModDetailPane] Failed to open link:', error);
+    });
 };
 
 const HeaderLink: React.FC<{ href: string; icon: LucideIcon; children: React.ReactNode; strong?: boolean }> = ({ href, icon: Icon, children, strong }) => (
@@ -121,14 +123,22 @@ export const ModDetailPane: React.FC<ModDetailPaneProps> = ({ item, narrow, cost
     const menuItems: MenuItem[] = [
         ...(mod ? [{ id: 'toggle', label: mod.enabled ? t('mods.view.disable') : t('mods.view.enable'), onSelect: () => ops.toggle(mod.id, !mod.enabled) }] : []),
         ...(mod?.rangeOverridden ? [{ id: 'revoke', label: t('mods.view.revokeForced'), onSelect: () => ops.revokeRange(mod.id) }] : []),
-        ...(feedback.url ? [{ id: 'feedback', label: t('mods.view.reportIssue'), icon: Bug, onSelect: () => { void openOutsideLink(feedback.url as string); } }] : []),
+        ...(feedback.url ? [{ id: 'feedback', label: t('mods.view.reportIssue'), icon: Bug, onSelect: () => {
+            void openOutsideLink(feedback.url as string).catch((error: unknown) => {
+                console.error('[ModDetailPane] Failed to open issue tracker:', error);
+            });
+        } }] : []),
         { id: 'directory', label: t('mods.openDirectory'), onSelect: () => ops.openDirectory() },
         ...(canUninstall(item) && mod ? [{ id: 'uninstall', label: t('mods.view.uninstall'), onSelect: () => ops.uninstall(mod.id) }] : []),
     ];
 
     const primary = (() => {
         switch (action.kind) {
-            case 'open': return <Button variant="primary" icon={ExternalLink} onClick={() => { void openOutsideLink(action.url); }}>{t('mods.view.openRepository')}</Button>;
+            case 'open': return <Button variant="primary" icon={ExternalLink} onClick={() => {
+                void openOutsideLink(action.url).catch((error: unknown) => {
+                    console.error('[ModDetailPane] Failed to open repository:', error);
+                });
+            }}>{t('mods.view.openRepository')}</Button>;
             case 'busy': return <Button variant="primary" icon={Download} disabled onClick={() => {}}>{t(`mods.view.phase.${progress?.phase ?? 'download'}`)}</Button>;
             case 'install': return <Button variant="primary" icon={Download} onClick={() => ops.install(item.id)}>{t('mods.view.install')}</Button>;
             case 'update': return <Button variant="primary" icon={RefreshCw} onClick={() => ops.install(item.id)}>{t('mods.view.updateTo', { version: market?.version ?? '' })}</Button>;

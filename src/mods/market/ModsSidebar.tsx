@@ -30,7 +30,11 @@ const EntryAction: React.FC<{ item: ModViewItem; progress: ModMarketProgress | n
     const action = primaryActionOf(item, busy);
     switch (action.kind) {
         case 'open': return (
-            <button type="button" className={ICON_BUTTON} title={t('mods.view.openRepository')} aria-label={t('mods.view.openRepository')} onClick={() => { void openOutsideLink(action.url); }}>
+            <button type="button" className={ICON_BUTTON} title={t('mods.view.openRepository')} aria-label={t('mods.view.openRepository')} onClick={() => {
+                void openOutsideLink(action.url).catch((error: unknown) => {
+                    console.error('[ModsSidebar] Failed to open repository:', error);
+                });
+            }}>
                 <ExternalLink size={14} />
             </button>
         );

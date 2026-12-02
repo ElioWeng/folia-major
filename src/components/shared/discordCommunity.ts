@@ -7,5 +7,7 @@ export const DISCORD_INVITE_URL = 'https://discord.com/invite/dMDBTHxeKd';
 
 // Electron 里 <a target="_blank"> 会开一个新的 BrowserWindow，必须走主进程交给系统浏览器。
 export const openDiscordInvite = () => {
-    void openOutsideLink(DISCORD_INVITE_URL);
+    void openOutsideLink(DISCORD_INVITE_URL).catch((error: unknown) => {
+        console.error('[DiscordCommunity] Failed to open Discord invite:', error);
+    });
 };

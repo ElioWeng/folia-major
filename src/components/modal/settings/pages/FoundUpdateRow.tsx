@@ -58,7 +58,11 @@ export const FoundUpdateRow: React.FC<FoundUpdateRowProps> = ({ sub }) => {
             onSelect: () => void window.electron?.openUpdateReleasePage(version),
         },
         ...(isLinuxBuild && isStableChannel ? [
-            { id: 'aur', label: t('options.aurPackage'), onSelect: () => openOutsideLink(AUR_PACKAGE_URL) },
+            { id: 'aur', label: t('options.aurPackage'), onSelect: () => {
+                void openOutsideLink(AUR_PACKAGE_URL).catch((error: unknown) => {
+                    console.error('[FoundUpdateRow] Failed to open AUR package page:', error);
+                });
+            } },
         ] : []),
     ].map(source => ({ ...source, end: <ExternalLink size={14} /> }));
     const notes = [

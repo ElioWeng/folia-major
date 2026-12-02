@@ -195,7 +195,11 @@ export const HifiEngineGroup: React.FC = () => {
                                 hint={t(HIFI_PLATFORM === 'darwin' ? 'hifi.settings.driveDownloadHintMac' : 'hifi.settings.driveDownloadHint', { version: download?.version ?? '' })}
                             >
                                 {MPV_DRIVE_LINKS.map(link => (
-                                    <Button key={link.id} variant="quiet" onClick={() => void openOutsideLink(link.url)}>{t(link.labelKey)}</Button>
+                                    <Button key={link.id} variant="quiet" onClick={() => {
+                                        void openOutsideLink(link.url).catch((error: unknown) => {
+                                            console.error('[HifiEngineGroup] Failed to open drive download:', error);
+                                        });
+                                    }}>{t(link.labelKey)}</Button>
                                 ))}
                             </Row>
                         </Reveal>

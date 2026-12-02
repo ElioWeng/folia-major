@@ -18,7 +18,9 @@ export const Link: React.FC<LinkProps> = ({ href, children }) => (
         onClick={(event) => {
             if (opensThroughDesktopApp()) {
                 event.preventDefault();
-                void openOutsideLink(href);
+                void openOutsideLink(href).catch((error: unknown) => {
+                    console.error('[SettingsKit] Failed to open link:', error);
+                });
             }
         }}
         className="st-t-fast rounded-[3px] underline decoration-[var(--st-line2)] underline-offset-2 transition-colors hover:text-[color:var(--st-t1)] hover:decoration-current"

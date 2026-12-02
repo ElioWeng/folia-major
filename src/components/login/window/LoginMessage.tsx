@@ -219,7 +219,9 @@ export const LoginDetails: React.FC<LoginDetailsProps> = ({ providerId, provider
     const report = async () => {
         const text = await buildReport().catch(() => '');
         if (text) await copyText(text).catch(() => undefined);
-        void openOutsideLink(buildLoginIssueUrl({ providerId, report: text, pasteHint: t('home.qrDiagnosticsPasteHint') }));
+        void openOutsideLink(buildLoginIssueUrl({ providerId, report: text, pasteHint: t('home.qrDiagnosticsPasteHint') })).catch((error: unknown) => {
+            console.error('[LoginMessage] Failed to open login issue page:', error);
+        });
     };
 
     return (

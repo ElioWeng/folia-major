@@ -9,7 +9,9 @@ import { parseReadme, type ReadmeBlock, type ReadmeInline } from './readmeMarkdo
 const openLink = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!opensThroughDesktopApp()) return;
     event.preventDefault();
-    void openOutsideLink(event.currentTarget.href);
+    void openOutsideLink(event.currentTarget.href).catch((error: unknown) => {
+        console.error('[ReadmeView] Failed to open README link:', error);
+    });
 };
 
 const Inline: React.FC<{ nodes: ReadmeInline[] }> = ({ nodes }) => (

@@ -693,8 +693,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         await window.electron?.quitAndInstallUpdate?.();
     };
 
-    const handleOpenChinaDownload = () => openOutsideLink(QUARK_DOWNLOAD_URL);
-    const handleOpenBaiduDownload = () => openOutsideLink(BAIDU_DOWNLOAD_URL);
+    const handleOpenChinaDownload = () => {
+        void openOutsideLink(QUARK_DOWNLOAD_URL).catch((error: unknown) => {
+            console.error('[Settings] Failed to open Quark download:', error);
+        });
+    };
+    const handleOpenBaiduDownload = () => {
+        void openOutsideLink(BAIDU_DOWNLOAD_URL).catch((error: unknown) => {
+            console.error('[Settings] Failed to open Baidu download:', error);
+        });
+    };
 
     // Navidrome Settings State
     // One truth: this used to be a second copy kept in step with App.tsx's by hand.

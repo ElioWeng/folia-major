@@ -171,7 +171,11 @@ const HelpPage: React.FC<HelpPageProps> = ({ onOpenReleaseNotes, onOpenAiHelp, o
                         <button type="button" onClick={onProjectLabelClick} className="cursor-default">{t('help.madeBy')}</button>
                     )}
                 >
-                    <Button variant="quiet" onClick={() => openOutsideLink(REPOSITORY_URL)}>
+                    <Button variant="quiet" onClick={() => {
+                        void openOutsideLink(REPOSITORY_URL).catch((error: unknown) => {
+                            console.error('[HelpPage] Failed to open repository:', error);
+                        });
+                    }}>
                         {REPOSITORY_NAME}
                         <ExternalLink size={12} />
                     </Button>
