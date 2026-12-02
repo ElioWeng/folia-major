@@ -382,6 +382,7 @@ export default {
     "listeningMinutes_other": "Khoảng {{count}} phút",
     "listeningMinutesNote_one": "Ước tính từ {{count}} bài có thời lượng đã biết; bài chưa biết thời lượng không được tính.",
     "listeningMinutesNote_other": "Ước tính từ {{count}} bài có thời lượng đã biết; bài chưa biết thời lượng không được tính.",
+    "listeningMinutesUnknown": "Không có bài hát nào đã nghe có thời lượng đã biết, vì vậy không thể ước tính thời gian nghe.",
     "topArtists": "Nghệ sĩ nghe nhiều",
     "topSongs": "Bài hát nghe nhiều",
     "dailyTitle": "Lượt nghe mỗi ngày",

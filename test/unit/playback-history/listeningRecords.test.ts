@@ -55,6 +55,20 @@ describe('listening records', () => {
         expect(b.days).toEqual([]);
     });
 
+    it('refreshes the last-played time when the newest song is played again', () => {
+        noteSongPlayed(song('a'), 'me');
+        noteSongListened(song('a'), 'me', SONG_MS, false);
+        const scope = { kind: 'online', providerId: 'ytm', accountId: 'me' } as const;
+        expect(listeningRecordsOf(scope)[0].lastPlayedAt).toBe(START);
+        // Played again, with no new listening: the shortcut in `note` only moves its time in
+        // place, on the same list — the cached records must still read the new time.
+        vi.advanceTimersByTime(5 * MINUTE);
+        noteSongPlayed(song('a'), 'me');
+        const records = listeningRecordsOf(scope);
+        expect(records[0].lastPlayedAt).toBe(START + 5 * MINUTE);
+        expect(records[0].listenings).toBe(1);
+    });
+
     it('forgets songs not played in the last thirty days', () => {
         noteSongPlayed(song('a'), 'me');
         noteSongListened(song('a'), 'me', SONG_MS, false);

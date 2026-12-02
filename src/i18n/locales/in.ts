@@ -382,6 +382,7 @@ export default {
     "listeningMinutes_other": "Sekitar {{count}} menit",
     "listeningMinutesNote_one": "Diperkirakan dari {{count}} lagu dengan durasi yang diketahui; lagu tanpa durasi tidak dihitung.",
     "listeningMinutesNote_other": "Diperkirakan dari {{count}} lagu dengan durasi yang diketahui; lagu tanpa durasi tidak dihitung.",
+    "listeningMinutesUnknown": "Tidak ada lagu yang didengar memiliki durasi yang diketahui, jadi durasi mendengarkan tidak dapat diperkirakan.",
     "topArtists": "Artis yang sering didengar",
     "topSongs": "Lagu yang sering didengar",
     "dailyTitle": "Didengar per hari",

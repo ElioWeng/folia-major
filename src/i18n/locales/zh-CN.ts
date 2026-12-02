@@ -382,6 +382,7 @@ export default {
     "listeningMinutes_other": "约 {{count}} 分钟",
     "listeningMinutesNote_one": "按 {{count}} 首已知时长的歌估算，时长未知的歌不计入。",
     "listeningMinutesNote_other": "按 {{count}} 首已知时长的歌估算，时长未知的歌不计入。",
+    "listeningMinutesUnknown": "听过的歌都没有已知时长，听歌时长无法估算。",
     "topArtists": "常听歌手",
     "topSongs": "常听歌曲",
     "dailyTitle": "每天收听",

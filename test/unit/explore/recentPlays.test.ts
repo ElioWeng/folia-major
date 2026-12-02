@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import type { SongResult } from '@/types';
-import { DAY_BEGINS_HOUR, MAX_RECENT_PLAYS, MAX_REPLAYED_SONGS, PLAYS_KEPT_MS, RECENT_PLAYS_KEPT_MS, forgetPlays, navidromePlayAccount, noteSongListened, noteSongPlayed, recentPlayRecordsOf, recentPlaysOf, replayedSongsOf, resetRecentPlays, showRecordedSongsAs, watchRecentPlays } from '@/components/app/home/explore/recentPlays';
+import { DAY_BEGINS_HOUR, MAX_RECENT_PLAYS, MAX_REPLAYED_SONGS, PLAYS_KEPT_MS, RECENT_PLAYS_KEPT_MS, forgetPlays, listeningRecordsOf, navidromePlayAccount, noteSongListened, noteSongPlayed, recentPlayRecordsOf, recentPlaysOf, replayedSongsOf, resetRecentPlays, showRecordedSongsAs, watchRecentPlays } from '@/components/app/home/explore/recentPlays';
 import { whenHeard } from '@/components/app/home/explore/useRecentPlaysRecorder';
 import { readOwnExploreSections } from '@/components/app/home/explore/ownSections';
 
@@ -317,10 +317,28 @@ describe('recent plays', () => {
         noteSongListened(long, 'other', 20 * MINUTE, false);
         expect(counts('ytm:other')).toEqual([['long', 2], ['short', 2]]);
         // A listening counted ahead of the clock (the clock was set back a day with the app open)
-        // holds nothing back: the next one is counted.
+        // holds nothing back: the next one is counted, on the day the clock says. The listenings
+        // counted on the days ahead of it are kept in store, not counted, until those days come round.
         vi.setSystemTime(Date.now() - DAY);
         noteSongListened(long, 'other', 20 * MINUTE, false);
         expect(counts('ytm:other')).toEqual([['long', 3], ['short', 2]]);
+    });
+
+    it('keeps listenings counted ahead of the clock until their day comes round', () => {
+        listen('a');
+        later(5 * MINUTE);
+        noteSongListened(song('a'), 'me', SONG_MS, false);
+        const scope = { kind: 'online', providerId: 'ytm', accountId: 'me' } as const;
+        expect(listeningRecordsOf(scope)[0].listenings).toBe(2);
+        // The clock was set back a day with the app open: one more listening, counted on the
+        // day the clock says. The two on the day ahead are kept in store, not counted.
+        vi.setSystemTime(Date.now() - DAY);
+        noteSongListened(song('a'), 'me', SONG_MS, false);
+        expect(stored()['ytm:me'][0].days).toEqual([[TODAY, 2], [TODAY - 1, 1]]);
+        expect(listeningRecordsOf(scope)[0].listenings).toBe(1);
+        // Once the day comes round, they count again.
+        vi.setSystemTime(START);
+        expect(listeningRecordsOf(scope)[0].listenings).toBe(3);
     });
 
     it('lists the songs listened to more than once, the one with most listenings of a day first', () => {
@@ -417,8 +435,8 @@ describe('recent plays', () => {
         expect(idsOf(recentPlaysOf('ytm', 'me'))).toEqual(['old', 'new']);
         expect(again()).toEqual(['new', 'old']);
 
-        // A day ahead of today (the clock was set back a week since) weighs as today, not more:
-        // two listenings on it (1.58, and 3.17 if it weighed by how far ahead it is) against three of today (2).
+        // A day ahead of today (the clock was set back a week since) does not count yet: its
+        // listenings are not in the thirty days up to today. What was stored still holds them.
         vi.setSystemTime(START + 7 * DAY);
         storage.getItem.mockReturnValue(null);
         resetRecentPlays();
@@ -428,7 +446,11 @@ describe('recent plays', () => {
         vi.setSystemTime(START);
         for (let time = 0; time < 3; time += 1) { later(5 * MINUTE); listen('today'); }
         expect(counts()).toEqual([['today', 3], ['ahead', 2]]);
-        expect(again()).toEqual(['today', 'ahead']);
+        expect(again()).toEqual(['today']);
+        // Once the day reaches it, they count, weighing as that day: two of them (1.58) stand
+        // before three from a week ago (2, halved once).
+        later(7 * DAY);
+        expect(again()).toEqual(['ahead', 'today']);
     });
 
     it('takes a listening to count for thirty days, and an evening that runs past midnight for one day', () => {

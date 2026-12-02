@@ -226,7 +226,7 @@ export const PlaybackHistoryPage: React.FC<PlaybackHistoryPageProps> = ({ playba
                     )}
                 </span>
             )}
-            actions={tab === 'history' && plays.length > 0 ? (
+            actions={plays.length > 0 ? (
                 <Button variant="quiet" icon={Trash2} onClick={handleClear}>
                     {confirmingClear ? t('playbackHistory.confirmClear') : t('playbackHistory.clear')}
                 </Button>

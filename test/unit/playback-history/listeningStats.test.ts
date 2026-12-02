@@ -57,6 +57,17 @@ describe('listening stats', () => {
         expect(stats.artistCount).toBe(3);
     });
 
+    it('counts no listening time when every listened song has an unknown length', () => {
+        const unknown = [
+            record('s1', ['A'], 0, 2, [[TODAY, 2]], NOW),
+            record('s2', ['B'], 0, 1, [[TODAY, 1]], NOW - MINUTE),
+        ];
+        const stats = computeListeningStats(unknown, NOW);
+        expect(stats.totalListenings).toBe(3);
+        expect(stats.listeningMs).toBe(0);
+        expect(stats.songsWithDuration).toBe(0);
+    });
+
     it('ranks artists by listenings and counts each artist once per song', () => {
         const stats = computeListeningStats(records(), NOW);
         expect(stats.topArtists).toEqual([

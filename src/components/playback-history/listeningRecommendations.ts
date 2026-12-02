@@ -50,6 +50,7 @@ export const computeRecommendations = (records: readonly ListeningRecord[], limi
         picked.set(key, { song: record.song, reason });
     };
     // 同歌手：每位锚点、每位歌手取听得最多的那首还没推过的歌（只推听得比锚点少的）。
+    // 并列时不推是刻意的规则：听得和锚点一样多的歌不算“听得少”，不是漏推。
     for (const anchor of anchors) {
         for (const artist of listeningArtistNames(anchor.song)) {
             const best = listened.find(candidate => candidate.listenings < anchor.listenings

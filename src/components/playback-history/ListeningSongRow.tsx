@@ -31,7 +31,10 @@ export const ListeningSongRow: React.FC<ListeningSongRowProps> = memo(({ song, d
             tabIndex={0}
             onClick={() => onPlay(song)}
             onKeyDown={event => {
-                if (event.key === 'Enter' && event.target === event.currentTarget) onPlay(song);
+                if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
+                    event.preventDefault();
+                    onPlay(song);
+                }
             }}
             className={`st-t-fast group relative flex cursor-pointer items-center gap-3 rounded-lg py-1 pl-3 pr-1.5 transition-colors ${isPlaying ? 'bg-[var(--st-fill)]' : 'hover:bg-[var(--st-fill)] focus-visible:bg-[var(--st-fill)]'}`}
         >

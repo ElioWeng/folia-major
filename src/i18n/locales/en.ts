@@ -382,6 +382,7 @@ export default {
     "listeningMinutes_other": "About {{count}} minutes",
     "listeningMinutesNote_one": "Estimated from {{count}} song with a known length; songs without one are left out.",
     "listeningMinutesNote_other": "Estimated from {{count}} songs with a known length; songs without one are left out.",
+    "listeningMinutesUnknown": "None of the songs listened to has a known length, so no listening time can be estimated.",
     "topArtists": "Top artists",
     "topSongs": "Top songs",
     "dailyTitle": "Listenings per day",

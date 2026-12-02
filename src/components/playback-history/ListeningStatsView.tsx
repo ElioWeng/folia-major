@@ -48,11 +48,13 @@ export const ListeningStatsView: React.FC<ListeningStatsViewProps> = ({ records,
         return <EmptyState icon={<BarChart3 size={28} />}>{t('listeningStats.empty')}</EmptyState>;
     }
     const minutes = Math.round(stats.listeningMs / 60000);
+    // 没有已知时长的歌时听歌时长算不出来：卡片不写“约 0 分钟”，下面那行说明也不藏起来。
+    const hasKnownDuration = stats.songsWithDuration > 0;
     const overviews = [
         { label: t('listeningStats.songsPlayed'), value: String(stats.songsPlayed) },
         { label: t('listeningStats.listenings'), value: String(stats.totalListenings) },
         { label: t('listeningStats.artists'), value: String(stats.artistCount) },
-        { label: t('listeningStats.listeningTime'), value: t('listeningStats.listeningMinutes', { count: minutes }) },
+        { label: t('listeningStats.listeningTime'), value: hasKnownDuration ? t('listeningStats.listeningMinutes', { count: minutes }) : '—' },
     ];
     return (
         <div className="pb-10">
@@ -64,9 +66,13 @@ export const ListeningStatsView: React.FC<ListeningStatsViewProps> = ({ records,
                     </div>
                 ))}
             </div>
-            {stats.songsWithDuration > 0 && (
+            {hasKnownDuration ? (
                 <p className="px-4 pt-2 text-xs leading-[17px] text-[color:var(--st-t3)] sm:px-6">
                     {t('listeningStats.listeningMinutesNote', { count: stats.songsWithDuration })}
+                </p>
+            ) : (
+                <p className="px-4 pt-2 text-xs leading-[17px] text-[color:var(--st-t3)] sm:px-6">
+                    {t('listeningStats.listeningMinutesUnknown')}
                 </p>
             )}
             <DailyBars daily={stats.daily} language={i18n.language} />

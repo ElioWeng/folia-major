@@ -71,6 +71,22 @@ describe('recommendations', () => {
         expect(ids).not.toContain('d1');
     });
 
+    it('never recommends a song tied with its anchor on listenings from the same-artist channel', () => {
+        // x1 is the fifth anchor (3 listenings); x2, by the same artist X, also has 3 — tied,
+        // so the same-artist channel must not pick it, and it shares no day with any anchor,
+        // so the same-day channel must not pick it either.
+        const tied = [
+            record('a1', 'Hit A1', ['A'], 7, [TODAY], NOW),
+            record('a2', 'Hit A2', ['B'], 6, [TODAY - 1], NOW - MINUTE),
+            record('a3', 'Hit A3', ['C'], 5, [TODAY - 2], NOW - 2 * MINUTE),
+            record('a4', 'Hit A4', ['D'], 4, [TODAY - 3], NOW - 3 * MINUTE),
+            record('x1', 'Hit X1', ['X'], 3, [TODAY - 4], NOW - 4 * MINUTE),
+            record('x2', 'Deep X2', ['X'], 3, [TODAY - 5], NOW - 5 * MINUTE),
+            record('a5', 'Hit A5', ['E'], 2, [TODAY - 6], NOW - 6 * MINUTE),
+        ];
+        expect(computeRecommendations(tied)).toEqual([]);
+    });
+
     it('says nothing when nothing was listened to', () => {
         expect(computeRecommendations([])).toEqual([]);
         expect(frequentSongs([])).toEqual([]);

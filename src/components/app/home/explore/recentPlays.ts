@@ -75,21 +75,23 @@ const isKept = (play: Play, now: number) => now - play.at <= PLAYS_KEPT_MS;
 const isRecent = (play: Play, now: number) => now - play.at <= RECENT_PLAYS_KEPT_MS;
 // The number of the listener's day that a time falls in, by this device's clock and zone.
 const dayOf = (at: number) => Math.floor((at - new Date(at).getTimezoneOffset() * 60 * 1000 - DAY_BEGINS_HOUR * HOUR_MS) / DAY_MS);
-// The listenings that count on a day: those of the thirty days up to it.
-const countedOn = (days: DayCount[], day: number) => days.filter(([on]) => day - on < LISTENING_KEPT_DAYS);
+// The listenings that count on a day: those of the thirty days up to it, and none after it
+// (a day ahead of it, after the clock or the zone was set back, counts once the day reaches it).
+const countedOn = (days: DayCount[], day: number) => days.filter(([on]) => on <= day && day - on < LISTENING_KEPT_DAYS);
 const listeningsIn = (days: DayCount[]) => days.reduce((sum, [, count]) => sum + count, 0);
-// The listenings by day with one more on `day`, without those that count no longer.
+// The listenings by day with one more on `day`, without those that count no longer. A day
+// ahead of `day` is kept, not counted: it counts once the day reaches it (see `countedOn`).
 const withListening = (days: DayCount[], day: number): DayCount[] => {
     const counted = countedOn(days, day);
     const before = counted.find(([on]) => on === day)?.[1] ?? 0;
-    return [[day, before + 1], ...counted.filter(([on]) => on !== day)];
+    const ahead = days.filter(([on]) => on > day);
+    return [...ahead, [day, before + 1], ...counted.filter(([on]) => on !== day)];
 };
 // What listenings weigh on `day`, where the songs to play again are put in order. Two things are
 // held down. A liking of some time ago: a day's listenings weigh half as much with every seven
 // days since. And one evening on repeat: a day with n listenings weighs log2(1 + n), which is 1,
 // 1.6, 2, 2.3 ... and 5 for thirty of them. So a song come back to day after day stands before
 // one that was looped for a night after a few days: after four of them, for a night of thirty.
-// (A day ahead of `day`, after the clock or the zone was set back, weighs as that day itself.)
 const weightOf = (days: DayCount[], day: number) => days.reduce((sum, [on, count]) => (
     sum + Math.log2(1 + count) * 0.5 ** (Math.max(0, day - on) / LISTENING_HALF_LIFE_DAYS)
 ), 0);
@@ -358,6 +360,15 @@ const note = (song: SongResult, accountId: string, listening?: { lengthMs: numbe
     if (!isCounted && again !== undefined && again === before[0] && isRecent(again, now) && kept.length === before.length) {
         // The newest already and played lately, no listening to count, and nothing has become too old: the lists are the ones they were and nobody is told; only its time is new.
         again.at = now;
+        // The time is new in place, on the same list: the readings that are cached from that list
+        // would keep the old time. The songs themselves are the same ones, so the list of them
+        // stays; the listening records (whose last-played time is that time) and the songs to play
+        // again (ordered by it where their listenings weigh the same) are read anew.
+        const known = listed.get(before);
+        if (known) {
+            known.listening = undefined;
+            known.replayed = undefined;
+        }
         store(recall());
         return;
     }
