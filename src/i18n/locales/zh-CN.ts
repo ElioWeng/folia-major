@@ -37,7 +37,8 @@ export default {
     "playingOnNeteasePreview": "正在网易云试听，歌词跟着播放进度走。仅试听，登录会员账号可听整首。",
     "pauseAppleMusicFirst": "请先暂停上面 Apple Music 的播放，不然会两边同时响。",
     "playStartFailed": "网易云没能播起这首。",
-    "playAppleFallback": "仍可用上面的 Apple Music 听。"
+    "playAppleFallback": "仍可用上面的 Apple Music 听。",
+    "playSignInMember": "登录网易云会员账号可听整首。"
   },
   "songNotes": {
     "title": "时刻",
@@ -2160,6 +2161,7 @@ export default {
     "localServiceStopped": "{{provider}}本地服务未启动",
     "retryLater": "{{provider}}要求稍后再试",
     "signInNeeded": "{{provider}}登录已失效",
+    "signInRequired": "登录{{provider}}后才能播放这首歌",
     "noAudio": "{{provider}}未返回音频",
     "audioUnplayable": "音频无法播放",
     "refused": "请求被{{provider}}拒绝",

@@ -43,9 +43,12 @@ vi.mock('@/services/prefetchService', () => prefetchMock);
 import i18n from '@/i18n/config';
 import AppleMusicEmbedLyrics from '@/components/app/appleMusic/AppleMusicEmbedLyrics';
 import { parseAppleMusicLink } from '@/services/onlineMusic/appleMusic/appleMusicEmbed';
+import { noteOnlineFailure } from '@/services/onlineMusic/failure/onlineFailureCase';
 import { usePlaybackStore } from '@/stores/usePlaybackStore';
+import { useOnlineProviderAccountStore } from '@/stores/useOnlineProviderAccountStore';
 import { currentTime } from '@/stores/motionSignals';
 import type { UnifiedSong } from '@/types';
+import { OnlineProviderError } from '@/types/onlineMusic';
 
 // test/unit/appleMusic/appleMusicEmbedLyrics.test.ts
 // The lyrics panel under the Apple Music embed: loading, no-info, and no-lyrics
@@ -165,6 +168,8 @@ describe('the Apple Music lyrics panel', () => {
         place.remove();
         // The follow tests put a song in the player; leave the store empty for the next test.
         act(() => { usePlaybackStore.setState({ currentSong: null }); });
+        // The failure tests sign the account out; leave no account behind either.
+        act(() => { useOnlineProviderAccountStore.setState({ accounts: {} }); });
         currentTime.set(0);
         vi.useRealTimers();
         vi.restoreAllMocks();
@@ -326,6 +331,47 @@ describe('the Apple Music lyrics panel', () => {
         expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playAppleFallback'));
     });
 
+    it('tells a signed-out listener to sign in with a member account when the copy needs one', async () => {
+        // The probe's answer for a membership-only song: the provider's own
+        // -110 with fee 1, noted on the error the way omni notes it.
+        const error = new OnlineProviderError('not-playable', 'NetEase gave no URL for this song', 'netease', { itemCode: -110, fee: 1 });
+        noteOnlineFailure(error, { case: 'subscription-required', code: '-110' });
+        audioSourceMock.mockRejectedValueOnce(error);
+        act(() => {
+            useOnlineProviderAccountStore.setState({ accounts: { netease: { status: 'anonymous', user: null, collections: [], likedSongIds: [], wantedLikes: {}, hydration: 'ready', freshness: 'fresh' } } });
+        });
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        const { play } = drawWithPlay(targetOf(SONG_LINK));
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        expect(play).not.toHaveBeenCalled();
+        expect(place.querySelector('[role="alert"]')).not.toBeNull();
+        expect(place.textContent).toContain(i18n.t('status.songSubscriptionRequired', { provider: 'NetEase Cloud Music' }));
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playSignInMember'));
+    });
+
+    it('does not promise a sign-in will help when the copy simply has no audio', async () => {
+        // The answer an anonymous probe gets for a song with no audio address
+        // at all: code 200, no URL, item code 404, fee 0 — no membership
+        // signal in it, so the panel must not say signing in will fix it.
+        const error = new OnlineProviderError('not-playable', 'NetEase gave no URL for this song', 'netease', { itemCode: 404, fee: 0 });
+        noteOnlineFailure(error, { case: 'no-audio', code: '404' });
+        audioSourceMock.mockRejectedValueOnce(error);
+        act(() => {
+            useOnlineProviderAccountStore.setState({ accounts: { netease: { status: 'anonymous', user: null, collections: [], likedSongIds: [], wantedLikes: {}, hydration: 'ready', freshness: 'fresh' } } });
+        });
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        const { play } = drawWithPlay(targetOf(SONG_LINK));
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        expect(play).not.toHaveBeenCalled();
+        expect(place.querySelector('[role="alert"]')).not.toBeNull();
+        expect(place.textContent).toContain(i18n.t('failure.noAudio', { provider: 'NetEase Cloud Music' }));
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.playSignInMember'));
+    });
+
     it('says so when the play never lands on the song', async () => {
         resolveMock.mockResolvedValueOnce(readyResolution);
         const { play } = drawWithPlay(targetOf(SONG_LINK));
@@ -354,6 +400,7 @@ describe('the Apple Music lyrics panel', () => {
             vi.advanceTimersByTime(250);
         });
         expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNetease'));
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.manualHint'));
         expect(buttonNamed(i18n.t('appleMusicLyrics.start'))).toBeNull();
         expect(place.textContent).toContain('1:00 / 3:53');
     });
@@ -388,6 +435,7 @@ describe('the Apple Music lyrics panel', () => {
         });
         expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNeteasePreview'));
         expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.playingOnNetease'));
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.manualHint'));
     });
 
     it('says the copy is only a trial when its address is a known trial clip', async () => {

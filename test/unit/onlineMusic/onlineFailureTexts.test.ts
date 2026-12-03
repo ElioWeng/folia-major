@@ -68,6 +68,16 @@ describe('the texts of the cases', () => {
         expect(onlineFailureMessage(failure({ case: 'unreachable' }, 'audio', null), keys).title).toBe('status.playbackFailed');
     });
 
+    it('says to sign in when the request was made signed out', () => {
+        const signedOut = onlineFailureOf({ operation: 'audio', providerId: 'netease', signedOut: true }, { detail: { case: 'sign-in-needed' } });
+        expect(onlineFailureMessage(signedOut, keys).title).toBe('failure.signInRequired');
+        // The key the title names has to exist in every locale: a missing one
+        // renders as the key itself in the panel.
+        for (const texts of [en, zh, id]) {
+            expect(textOf(texts, 'failure.signInRequired')).toBeTruthy();
+        }
+    });
+
     it('keeps the refusals\' own sentences, and says 播放失败 or 加载失败 when nothing is known', () => {
         expect(onlineFailureMessage(failure({ case: 'subscription-required' }), keys)).toEqual({ title: 'status.songSubscriptionRequired' });
         expect(onlineFailureMessage(failure({ case: 'preview-only' }), keys)).toEqual({ title: 'status.songPreviewOnly' });

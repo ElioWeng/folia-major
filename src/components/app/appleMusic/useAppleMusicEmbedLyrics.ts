@@ -269,7 +269,15 @@ export const useAppleMusicEmbedLyrics = (
                 const failure = onlineFailureOf({ operation: 'audio', providerId: 'netease', signedOut }, { error });
                 logOnlineFailure(failure, error);
                 const message = onlineFailureMessage(failure, t);
-                setPlayFailure({ title: message.title, note: message.note });
+                // A copy the account cannot play for want of a membership, asked
+                // while signed out: the fix is signing in with the member account,
+                // so the panel says that instead of only naming the membership.
+                // A copy with no audio at all keeps its own wording — signing in
+                // is not promised to help it.
+                const note = failure.case === 'subscription-required' && signedOut
+                    ? t('appleMusicLyrics.playSignInMember')
+                    : message.note;
+                setPlayFailure({ title: message.title, note });
                 setPlayState('failed');
                 return;
             }
