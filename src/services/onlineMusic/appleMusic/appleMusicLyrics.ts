@@ -39,7 +39,7 @@ export interface AppleMusicTrackInfo {
 export type AppleMusicLyricsProvider = 'netease' | 'qq';
 
 export type AppleMusicLyricsResolution =
-    | { status: 'ready'; track: AppleMusicTrackInfo; matchedSongName: string; matchedArtistName: string; lyrics: LyricData; lyricsProvider: AppleMusicLyricsProvider }
+    | { status: 'ready'; track: AppleMusicTrackInfo; matchedSongName: string; matchedArtistName: string; matchedSong: UnifiedSong; lyrics: LyricData; lyricsProvider: AppleMusicLyricsProvider }
     | { status: 'no-info' }
     | { status: 'no-lyrics'; track: AppleMusicTrackInfo };
 
@@ -207,6 +207,9 @@ export const resolveAppleMusicLyrics = async (target: AppleMusicEmbedTarget): Pr
         track,
         matchedSongName: match.song.name,
         matchedArtistName: match.song.artists.map(artist => artist.name).join(', '),
+        // The song itself, so the panel can hand it to the player's own play path:
+        // the words came from this provider's copy, and that copy is the one to play.
+        matchedSong: match.song,
         lyrics: match.lyrics,
         lyricsProvider: match.provider,
     };

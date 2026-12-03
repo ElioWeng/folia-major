@@ -3,6 +3,7 @@ import { Pause, Play, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AppleMusicEmbedTarget } from '../../../services/onlineMusic/appleMusic/appleMusicEmbed';
 import { useAppleMusicEmbedLyrics } from './useAppleMusicEmbedLyrics';
+import type { UnifiedSong } from '../../../types';
 
 // src/components/app/appleMusic/AppleMusicEmbedLyrics.tsx
 // The lyrics panel under the Apple Music embed: the matched song's words over its
@@ -17,11 +18,15 @@ const formatClock = (seconds: number): string => {
 
 type AppleMusicEmbedLyricsProps = {
     target: AppleMusicEmbedTarget | null;
+    /** The app's own play path, handed down from the search page: without it there is no play button. */
+    onPlayTrack?: (track: UnifiedSong) => void;
+    /** The app's own seek, for a line tap once the NetEase copy is playing. */
+    onSeekTrack?: (seconds: number) => void;
 };
 
-const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target }) => {
+const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target, onPlayTrack, onSeekTrack }) => {
     const { t } = useTranslation();
-    const lyrics = useAppleMusicEmbedLyrics(target);
+    const lyrics = useAppleMusicEmbedLyrics(target, { onPlayTrack, onSeekTrack });
     const lineRefs = useRef<Array<HTMLButtonElement | null>>([]);
     const { activeLineIndex, autoScroll } = lyrics;
 
@@ -105,12 +110,48 @@ const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target })
                         </p>
                     </div>
                 </div>
-                <p className="text-xs opacity-70">{t('appleMusicLyrics.manualHint')}</p>
+                <p className="text-xs opacity-70">
+                    {lyrics.followingPlayer
+                        ? t('appleMusicLyrics.playingOnNetease')
+                        : t('appleMusicLyrics.manualHint')}
+                </p>
+                {lyrics.canPlayOnNetease && lyrics.playState !== 'following' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        {lyrics.playState === 'failed' && lyrics.playFailure && (
+                            <p role="alert" className="text-xs font-semibold opacity-90">
+                                {lyrics.playFailure.title}
+                                {lyrics.playFailure.note ? ` ${lyrics.playFailure.note}` : ''}
+                            </p>
+                        )}
+                        <button
+                            type="button"
+                            onClick={lyrics.playOnNetease}
+                            disabled={lyrics.playState === 'checking' || lyrics.playState === 'starting'}
+                            className="search-flat-button"
+                        >
+                            {lyrics.playState === 'checking' ? (
+                                t('appleMusicLyrics.playChecking')
+                            ) : lyrics.playState === 'starting' ? (
+                                t('appleMusicLyrics.playStarting')
+                            ) : (
+                                <>
+                                    <Play size={14} />
+                                    {t('appleMusicLyrics.playOnNetease')}
+                                </>
+                            )}
+                        </button>
+                        {lyrics.playState === 'failed' && (
+                            <span className="text-xs opacity-70">{t('appleMusicLyrics.playAppleFallback')}</span>
+                        )}
+                    </div>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={lyrics.toggleRunning} className="search-flat-button" aria-pressed={lyrics.running}>
-                        {lyrics.running ? <Pause size={14} /> : <Play size={14} />}
-                        {lyrics.running ? t('appleMusicLyrics.pause') : t('appleMusicLyrics.start')}
-                    </button>
+                    {!lyrics.followingPlayer && (
+                        <button type="button" onClick={lyrics.toggleRunning} className="search-flat-button" aria-pressed={lyrics.running}>
+                            {lyrics.running ? <Pause size={14} /> : <Play size={14} />}
+                            {lyrics.running ? t('appleMusicLyrics.pause') : t('appleMusicLyrics.start')}
+                        </button>
+                    )}
                     <span className="text-xs tabular-nums opacity-70">
                         {formatClock(lyrics.elapsedSec)} / {formatClock(lyrics.durationSec)}
                     </span>

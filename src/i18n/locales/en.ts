@@ -29,7 +29,13 @@ export default {
     "manualHint": "The lyrics do not follow the song by themselves: tap Start when you play, then tap any line to jump the timer to it. If you pause or seek in the Apple Music player, the lyrics will not move with it — tap the line being sung to line them up again.",
     "start": "Start timer",
     "pause": "Pause timer",
-    "autoScroll": "Auto-scroll"
+    "autoScroll": "Auto-scroll",
+    "playOnNetease": "Play on NetEase Cloud Music",
+    "playChecking": "Checking whether NetEase can play this…",
+    "playStarting": "Opening on NetEase Cloud Music…",
+    "playingOnNetease": "Playing on NetEase Cloud Music — the lyrics follow the playback position.",
+    "playStartFailed": "NetEase Cloud Music could not start this song.",
+    "playAppleFallback": "You can still listen to it on Apple Music above."
   },
   "songNotes": {
     "title": "Moments",

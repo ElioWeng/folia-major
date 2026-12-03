@@ -29,7 +29,13 @@ export default {
     "manualHint": "Lời bài hát không tự chạy theo nhạc: hãy nhấn Bắt đầu khi phát, rồi nhấn vào dòng bất kỳ để nhảy tới dòng đó. Nếu bạn tạm dừng hoặc tua trong trình phát Apple Music, lời sẽ không chạy theo — hãy nhấn vào dòng đang hát để căn lại.",
     "start": "Bắt đầu bấm giờ",
     "pause": "Tạm dừng bấm giờ",
-    "autoScroll": "Tự động cuộn"
+    "autoScroll": "Tự động cuộn",
+    "playOnNetease": "Phát trên NetEase Cloud Music",
+    "playChecking": "Đang kiểm tra xem NetEase có phát được bài này không…",
+    "playStarting": "Đang mở trên NetEase Cloud Music…",
+    "playingOnNetease": "Đang phát trên NetEase Cloud Music — lời bài hát chạy theo vị trí phát.",
+    "playStartFailed": "NetEase Cloud Music không phát được bài này.",
+    "playAppleFallback": "Bạn vẫn có thể nghe trên Apple Music ở trên."
   },
   "songNotes": {
     "title": "Khoảnh khắc",

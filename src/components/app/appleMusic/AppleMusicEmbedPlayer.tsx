@@ -3,16 +3,23 @@ import { ExternalLink, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AppleMusicEmbedControls } from './useAppleMusicEmbed';
 import AppleMusicEmbedLyrics from './AppleMusicEmbedLyrics';
+import type { UnifiedSong } from '../../../types';
 
 // src/components/app/appleMusic/AppleMusicEmbedPlayer.tsx
 // 官方嵌入播放器（embed.music.apple.com 的 iframe）与它下面的提示：「试听 · 无会员时仅 30 秒」
 // 与「在 Apple Music 打开」。iframe 跨域，加载失败测不出来，加载提示一直留着。
+// 下面的歌词面板还能把匹配到的网易云版本交给搜索页自己的播歌路径（“在网易云播放”）：
+// 声音进了 Folia 自己的播放器，歌词就跟着播放进度走；embed 本身留在原处。
 
 type AppleMusicEmbedPlayerProps = {
     controls: AppleMusicEmbedControls;
+    /** The search page's own play path: without it the panel has no play button. */
+    onPlayTrack?: (track: UnifiedSong) => void;
+    /** The app's own seek, for a line tap once the NetEase copy is playing. */
+    onSeekTrack?: (seconds: number) => void;
 };
 
-const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls }) => {
+const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls, onPlayTrack, onSeekTrack }) => {
     const { t } = useTranslation();
     const { target, openFailed } = controls;
     // SearchWorkspace only mounts the player once a link has loaded; without one there is
@@ -50,7 +57,7 @@ const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls 
             {/* The iframe is cross-origin, so a failed load cannot be detected
                 reliably; this hint stays visible either way. */}
             <p className="text-xs opacity-60">{t('appleMusicEmbed.loadHint')}</p>
-            <AppleMusicEmbedLyrics target={target} />
+            <AppleMusicEmbedLyrics target={target} onPlayTrack={onPlayTrack} onSeekTrack={onSeekTrack} />
         </div>
     );
 };

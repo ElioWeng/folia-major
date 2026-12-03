@@ -29,7 +29,13 @@ export default {
     "manualHint": "Lirik tidak mengikuti lagu dengan sendirinya: ketuk Mulai saat memutar, lalu ketuk baris mana pun untuk melompat ke baris itu. Jika kamu menjeda atau menggeser di pemutar Apple Music, lirik tidak akan ikut bergerak — ketuk baris yang sedang dinyanyikan untuk menyelaraskannya lagi.",
     "start": "Mulai penghitung",
     "pause": "Jeda penghitung",
-    "autoScroll": "Gulir otomatis"
+    "autoScroll": "Gulir otomatis",
+    "playOnNetease": "Putar di NetEase Cloud Music",
+    "playChecking": "Memeriksa apakah NetEase dapat memutar lagu ini…",
+    "playStarting": "Membuka di NetEase Cloud Music…",
+    "playingOnNetease": "Memutar di NetEase Cloud Music — lirik mengikuti posisi pemutaran.",
+    "playStartFailed": "NetEase Cloud Music tidak dapat memulai lagu ini.",
+    "playAppleFallback": "Kamu masih bisa mendengarkannya di Apple Music di atas."
   },
   "songNotes": {
     "title": "Momen",
