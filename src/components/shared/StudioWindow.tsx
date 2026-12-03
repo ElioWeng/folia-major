@@ -7,6 +7,7 @@ import { SettingsKitThemeContext, settingsTokens } from '../modal/settings/kit/k
 import { kitMotionTokens, kitTransition, useKitReducedMotion } from '../modal/settings/kit/motion';
 import { tabStops } from './Sheet';
 import { tabTarget } from './sheetKeys';
+import { LIQUID_GLASS_GLASS_STRONG_CLASS } from '../app/liquidGlass/liquidGlass';
 
 // src/components/shared/StudioWindow.tsx
 // The frame of a work window that shows what it edits: a header (back, title, a slot, actions), a
@@ -189,7 +190,7 @@ export const StudioWindow: React.FC<StudioWindowProps> = ({
                 initial={ARRIVE_FROM}
                 animate={{ opacity: 1, y: 0, scale: 1, transition: kitTransition('unfold', reduced) }}
                 exit={{ ...LEAVE_TO, transition: kitTransition('move', reduced) }}
-                className="lg-glass-strong st-window relative grid h-[780px] max-h-full w-[1240px] max-w-full grid-rows-[64px_minmax(0,1fr)] overflow-hidden rounded-2xl bg-[var(--st-win)] text-[color:var(--st-t1)] shadow-[0_36px_90px_rgba(0,0,0,0.5),0_0_0_1px_var(--st-line2)]"
+                className={`${LIQUID_GLASS_GLASS_STRONG_CLASS} st-window relative grid h-[780px] max-h-full w-[1240px] max-w-full grid-rows-[64px_minmax(0,1fr)] overflow-hidden rounded-2xl bg-[var(--st-win)] text-[color:var(--st-t1)] shadow-[0_36px_90px_rgba(0,0,0,0.5),0_0_0_1px_var(--st-line2)]`}
                 // The window holds focus without a mark of its own.
                 style={{ outline: 'none', ...settingsTokens(isDaylight, theme), ...kitMotionTokens(reduced) }}
             >

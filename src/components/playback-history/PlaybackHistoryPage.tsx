@@ -17,7 +17,7 @@ import { Button, Tabs } from '../modal/settings/kit';
 import { EmptyState } from '../panelTab/shell/EmptyState';
 import StudioWindow from '../shared/StudioWindow';
 import { historyDayLabel, historyTimeLabel } from './playbackHistoryModel';
-import { LIQUID_GLASS_PAGE_ENTER_CLASS, LIQUID_GLASS_TOUCH_CLASS, liquidGlassClass } from '../app/liquidGlass/liquidGlass';
+import { LIQUID_GLASS_PAGE_ENTER_CLASS, liquidGlassClass } from '../app/liquidGlass/liquidGlass';
 import { ListeningRecommendationsView } from './ListeningRecommendationsView';
 import { ListeningStatsView } from './ListeningStatsView';
 import { useListeningRecords } from './useListeningRecords';
@@ -93,7 +93,7 @@ const HistoryRow: React.FC<HistoryRowProps> = memo(({ play, isPlaying, timeLabel
                         event.stopPropagation();
                         playback.playNow(song);
                     }}
-                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')} ${LIQUID_GLASS_TOUCH_CLASS}`}
+                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')}`}
                 >
                     <Play size={15} />
                 </button>
@@ -105,7 +105,7 @@ const HistoryRow: React.FC<HistoryRowProps> = memo(({ play, isPlaying, timeLabel
                         event.stopPropagation();
                         playback.enqueue(song);
                     }}
-                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')} ${LIQUID_GLASS_TOUCH_CLASS}`}
+                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')}`}
                 >
                     <ListPlus size={15} />
                 </button>
@@ -117,7 +117,7 @@ const HistoryRow: React.FC<HistoryRowProps> = memo(({ play, isPlaying, timeLabel
                         event.stopPropagation();
                         onDelete(song);
                     }}
-                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')} ${LIQUID_GLASS_TOUCH_CLASS}`}
+                    className={`st-t-fast grid h-7 w-7 place-items-center rounded-md text-[color:var(--st-t2)] transition-colors hover:bg-[var(--st-fill2)] hover:text-[color:var(--st-t1)] ${liquidGlassClass('iconButton')}`}
                 >
                     <Trash2 size={15} />
                 </button>

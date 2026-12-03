@@ -1,11 +1,13 @@
 /* src/components/app/liquidGlass/liquidGlass.css */
 /* 黑色 Liquid Glass 视觉语言：深黑底上的毛玻璃表面。
  *
- * 在现有主题体系上扩展，不另起主题系统：底色 / 正文色沿用 AppShell 经 buildAppStyle
- * 下发的 --bg-color / --text-primary / --text-accent（后代继承），这里只用 color-mix
- * 从它们派生玻璃层、描边与阴影；明暗由 <html data-theme>（useThemeSettingsStore 同步）
- * 决定，日光模式下玻璃层改走白色系。已有的 iOS 27 material-thick（@ios27_design_system，
- * 播放器胶囊与 PanelShell 在用）不动，这里补的是它没覆盖的主界面表面。
+ * 在现有主题体系上扩展，不另起主题系统。底色 / 正文色（--bg-color / --text-primary /
+ * --text-accent）由 buildAppStyle 生成，只写在 AppShell 根 div（.lg-root）的内联 style
+ * 上，:root 上没有这两个变量——所以 --lg-* token 必须定义在 .lg-root 上（而不是 :root），
+ * 后代元素才能继承到有效的计算值。在 :root 上用 var(--bg-color) 定义 token，会在计算值
+ * 阶段即失效（玻璃面透明、无描边）；日光模式同理走 :root[data-theme='light'] .lg-root。
+ * 已有的 iOS 27 material-thick（@ios27_design_system，播放器胶囊与 PanelShell 在用）不动，
+ * 这里补的是它没覆盖的主界面表面。
  *
  * 动画克制：只有页面入场（240ms 一次）与按压（active 缩放）两处；悬停抬升只在
  * hover 指针下生效；:root[data-reduce-motion~='uiMicroMotion'] 时全部关掉（见文件末尾）。
@@ -14,7 +16,10 @@
  * 对齐（改那边时这里要一起改，见下面的注释）。
  */
 
-:root {
+/* 应用根：顶部一道极淡的高光，深黑底色本身由 --bg-color 给。
+   --lg-* token 也定义在这里：--bg-color / --text-primary 只存在于这个元素的内联
+   style 上，token 在这里才能用 color-mix 从它们派生出有效值。 */
+.lg-root {
     --lg-bg: color-mix(in srgb, var(--bg-color) 62%, transparent);
     --lg-bg-strong: color-mix(in srgb, var(--bg-color) 80%, transparent);
     --lg-bg-soft: color-mix(in srgb, var(--bg-color) 45%, transparent);
@@ -27,32 +32,20 @@
     --lg-radius-lg: 24px;
     --lg-radius-md: 16px;
     --lg-radius-sm: 12px;
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.035), rgb(255 255 255 / 0) 260px);
 }
 
 /* 日光模式：玻璃层走白色系，仍压在主题底色之上。 */
-:root[data-theme='light'] {
+:root[data-theme='light'] .lg-root {
     --lg-bg: color-mix(in srgb, #ffffff 58%, transparent);
     --lg-bg-strong: color-mix(in srgb, #ffffff 78%, transparent);
     --lg-bg-soft: color-mix(in srgb, #ffffff 42%, transparent);
 }
 
-/* 应用根：顶部一道极淡的高光，深黑底色本身由 --bg-color 给。 */
-.lg-root {
-    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.035), rgb(255 255 255 / 0) 260px);
-}
-
-/* 基础玻璃面：半透明底 + 毛玻璃 + 细描边 + 柔和阴影 + 顶部高光。 */
-.lg-glass {
-    background-color: var(--lg-bg);
-    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0) 72px);
-    -webkit-backdrop-filter: var(--lg-blur);
-    backdrop-filter: var(--lg-blur);
-    border: 1px solid var(--lg-border);
-    border-radius: var(--lg-radius-md);
-    box-shadow: var(--lg-shadow-sm);
-}
-
-/* 强玻璃面：弹窗、设置窗、曲库工作窗这类盖在内容上的大面板。 */
+/* 强玻璃面：弹窗、设置窗、曲库工作窗这类盖在内容上的大面板。
+   注意：这里的 box-shadow 会盖掉调用处 Tailwind 的 shadow 工具类（本文件不分层），
+   弹窗原来的 36px/90px 大阴影与 1px ring 会被收窄为 --lg-shadow，并由下面的 1px
+   描边代替 ring——实测见 liquidGlass.test.ts 旁的 Chromium 复现记录，视觉上仍可接受。 */
 .lg-glass-strong {
     background-color: var(--lg-bg-strong);
     background-image: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 96px);
@@ -63,37 +56,13 @@
     box-shadow: var(--lg-shadow);
 }
 
-/* 卡片：玻璃面 + 克制的悬停抬升（只在 hover 指针下，触屏不抬）。 */
-.lg-card {
-    background-color: var(--lg-bg);
-    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0) 72px);
-    -webkit-backdrop-filter: var(--lg-blur);
-    backdrop-filter: var(--lg-blur);
-    border: 1px solid var(--lg-border);
-    border-radius: var(--lg-radius-md);
-    box-shadow: var(--lg-shadow-sm);
-    transition: transform 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
-}
-
-@media (hover: hover) {
-    .lg-card:hover {
-        transform: translateY(-1px);
-        box-shadow: var(--lg-shadow);
-    }
-}
-
-/* 胶囊：页签、标签这类小药丸。 */
+/* 胶囊：页签、标签这类小药丸（首页「最近播放」入口用它）。 */
 .lg-chip {
     background-color: var(--lg-bg-soft);
     -webkit-backdrop-filter: var(--lg-blur);
     backdrop-filter: var(--lg-blur);
     border: 1px solid var(--lg-border);
     border-radius: 999px;
-}
-
-/* 列表行：只过渡背景色与按压缩放，不抬升、不改布局。 */
-.lg-row {
-    transition: background-color 160ms ease, transform 160ms ease;
 }
 
 /* 按压反馈：active 时轻微缩小，只加在可点的行、卡片、图标按钮上。 */
@@ -105,12 +74,31 @@
     transform: scale(0.97);
 }
 
-/* 图标按钮：圆形玻璃钮；尺寸由调用处定，这里只给形状与触屏最小目标。 */
+/* 列表行：只过渡背景色与按压缩放，不抬升、不改布局。
+   顺序有意：.lg-press 的 transition 会盖掉这里的背景色过渡，两者同用时以后面的
+   .lg-row 为准（它仍含 transform 过渡，按压缩放不受影响）。 */
+.lg-row {
+    transition: background-color 160ms ease, transform 160ms ease;
+}
+
+/* 图标按钮：圆形玻璃钮；尺寸由调用处定，这里给玻璃底、描边与触屏最小目标。
+   悬停时底色加深一档（本文件不分层，会盖掉调用处的 hover:bg 工具类，改用这里的
+   --lg-bg 作悬停底，悬停反馈仍在）。 */
 .lg-icon-btn {
+    background-color: var(--lg-bg-soft);
+    -webkit-backdrop-filter: var(--lg-blur);
+    backdrop-filter: var(--lg-blur);
+    border: 1px solid var(--lg-border);
     border-radius: 999px;
 }
 
-/* 触摸目标：粗指针（触屏）下最小 44px；细指针（鼠标）下不改变尺寸。 */
+.lg-icon-btn:hover {
+    background-color: var(--lg-bg);
+}
+
+/* 触摸目标：粗指针（触屏）下最小 44px；细指针（鼠标）下不改变尺寸。
+   只加在布局能吃下 44px 的独立控件上（页签、翻页按钮等）；不要加在行内 28px
+   小图标按钮上——min-height/min-width 会把按钮和整行都撑大（行本身才是触摸目标）。 */
 @media (pointer: coarse) {
     .lg-touch {
         min-height: 44px;
@@ -157,7 +145,7 @@
 }
 
 /* 焦点态：玻璃面上的可聚焦元素描出强调色边，不只靠颜色变化传达状态。 */
-.lg-card:focus-visible,
+.lg-glass-strong:focus-visible,
 .lg-chip:focus-visible,
 .lg-row:focus-visible,
 .lg-icon-btn:focus-visible {
@@ -165,22 +153,20 @@
     outline-offset: 2px;
 }
 
-/* 高对比偏好：描边加粗一档，玻璃面与文字的边界更清楚。 */
+/* 高对比偏好：描边加粗到 2px 并换更强的描边色，玻璃面与文字的边界更清楚。 */
 @media (prefers-contrast: more) {
-    .lg-glass,
     .lg-glass-strong,
-    .lg-card,
     .lg-chip {
         border-color: var(--lg-border-strong);
+        border-width: 2px;
     }
 }
 
-/* 降低动态效果：入场动画与按压、卡片过渡全部关掉，状态变化改为瞬时。 */
+/* 降低动态效果：入场动画与按压、行过渡全部关掉，状态变化改为瞬时。 */
 :root[data-reduce-motion~='uiMicroMotion'] .lg-page-enter {
     animation: none;
 }
 
-:root[data-reduce-motion~='uiMicroMotion'] .lg-card,
 :root[data-reduce-motion~='uiMicroMotion'] .lg-row,
 :root[data-reduce-motion~='uiMicroMotion'] .lg-press {
     transition: none;

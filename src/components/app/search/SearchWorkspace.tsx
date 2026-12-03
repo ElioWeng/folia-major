@@ -12,6 +12,7 @@ import {
     useSearchNavigationStore,
 } from '../../../stores/useSearchNavigationStore';
 import SearchResultsList from './SearchResultsList';
+import { LIQUID_GLASS_SAFE_BOTTOM_PAD_CLASS, LIQUID_GLASS_SAFE_TOP_PAD_CLASS } from '../liquidGlass/liquidGlass';
 import SearchComposition from './SearchComposition';
 import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
 import AppleMusicEmbedPanel from '../appleMusic/AppleMusicEmbedPanel';
@@ -153,7 +154,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                     initial={{ opacity: 0, y: 28 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 28 }}
-                    className={`search-workspace lg-safe-top-pad lg-safe-bottom-pad fixed inset-0 flex flex-col overflow-hidden px-4 py-5 sm:px-8 sm:py-7 ${
+                    className={`search-workspace ${LIQUID_GLASS_SAFE_TOP_PAD_CLASS} ${LIQUID_GLASS_SAFE_BOTTOM_PAD_CLASS} fixed inset-0 flex flex-col overflow-hidden px-4 py-5 sm:px-8 sm:py-7 ${
                         hasCollection ? 'z-[5]' : 'z-50'
                     }`}
                     style={{
