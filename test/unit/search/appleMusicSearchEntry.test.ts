@@ -36,6 +36,13 @@ vi.mock('@/components/app/search/searchSources', () => ({
     useSearchSources: () => ({ sources: ['netease', 'appleMusic'], activeProviderId: 'netease', linkPasteSources: ['appleMusic'] }),
 }));
 
+// The lyrics panel under the player resolves the link through the public lookup
+// and the lyric provider; the panel itself is covered by its own tests, so this
+// entry test keeps it from making real network calls.
+vi.mock('@/services/onlineMusic/appleMusic/appleMusicLyrics', () => ({
+    resolveAppleMusicLyrics: vi.fn(async () => ({ status: 'no-info' })),
+}));
+
 import i18n from '@/i18n/config';
 import type { Theme } from '@/types';
 import SearchWorkspace from '@/components/app/search/SearchWorkspace';

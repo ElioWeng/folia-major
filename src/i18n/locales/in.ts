@@ -19,6 +19,17 @@ export default {
     "errorNotSongOrAlbum": "Hanya tautan lagu dan album yang didukung; playlist, artis, dan tautan lain belum didukung.",
     "errorNoId": "Tidak dapat membaca nomor lagu atau album dari tautan itu. Periksa lalu tempel lagi."
   },
+  "appleMusicLyrics": {
+    "loading": "Mencari lirik lagu ini…",
+    "noInfo": "Tidak dapat mengenali lagu ini, jadi lirik tidak dapat ditampilkan.",
+    "noLyrics": "NetEase Cloud Music tidak memiliki lirik untuk lagu ini.",
+    "retry": "Coba lagi",
+    "source": "Lirik dari NetEase Cloud Music: “{{song}}” — {{artist}}",
+    "manualHint": "Lirik tidak mengikuti lagu dengan sendirinya: ketuk Mulai saat memutar, lalu ketuk baris mana pun untuk melompat ke baris itu. Jika kamu menjeda atau menggeser di pemutar Apple Music, lirik tidak akan ikut bergerak — ketuk baris yang sedang dinyanyikan untuk menyelaraskannya lagi.",
+    "start": "Mulai penghitung",
+    "pause": "Jeda penghitung",
+    "autoScroll": "Gulir otomatis"
+  },
   "songNotes": {
     "title": "Momen",
     "hint": "Beri tag lagu, tulis komentar, tinggalkan tanda di linimasa. Menghapus lagu dari buku catatan tidak menghapus komentarnya.",

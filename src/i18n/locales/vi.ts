@@ -19,6 +19,17 @@ export default {
     "errorNotSongOrAlbum": "Chỉ hỗ trợ liên kết bài hát và album; chưa hỗ trợ playlist, nghệ sĩ và các liên kết khác.",
     "errorNoId": "Không đọc được mã bài hát hoặc album từ liên kết này. Hãy kiểm tra rồi dán lại."
   },
+  "appleMusicLyrics": {
+    "loading": "Đang tìm lời cho bài hát này…",
+    "noInfo": "Không nhận diện được bài hát này nên không hiển thị được lời bài hát.",
+    "noLyrics": "NetEase Cloud Music không có lời cho bài hát này.",
+    "retry": "Thử lại",
+    "source": "Lời bài hát từ NetEase Cloud Music: “{{song}}” — {{artist}}",
+    "manualHint": "Lời bài hát không tự chạy theo nhạc: hãy nhấn Bắt đầu khi phát, rồi nhấn vào dòng bất kỳ để nhảy tới dòng đó. Nếu bạn tạm dừng hoặc tua trong trình phát Apple Music, lời sẽ không chạy theo — hãy nhấn vào dòng đang hát để căn lại.",
+    "start": "Bắt đầu bấm giờ",
+    "pause": "Tạm dừng bấm giờ",
+    "autoScroll": "Tự động cuộn"
+  },
   "songNotes": {
     "title": "Khoảnh khắc",
     "hint": "Gắn thẻ bài hát, viết bình luận, đánh dấu trên dòng thời gian. Xóa bài khỏi sổ ghi nhanh vẫn giữ bình luận của bài.",
