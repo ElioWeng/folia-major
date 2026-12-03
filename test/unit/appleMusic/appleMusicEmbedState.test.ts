@@ -3,13 +3,14 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useAppleMusicEmbed } from '@/components/app/appleMusic/useAppleMusicEmbed';
-import { useAppleMusicEmbedStore } from '@/components/app/appleMusic/appleMusicEmbedStore';
+import { appleMusicLyricsResolutionKey, useAppleMusicEmbedStore } from '@/components/app/appleMusic/appleMusicEmbedStore';
 
 // test/unit/appleMusic/appleMusicEmbedState.test.ts
 // The pasted link and the player it loaded live in the embed store, not in the
 // search page's local state: unmounting the search page (opening the fullscreen
 // player does that) and mounting it again must find the panel as it was left,
-// and only the X button clears it.
+// and only the X button clears it. A lyrics resolution remembered for a link
+// survives the same round trip and is dropped by the same clear.
 
 const LINK = 'https://music.apple.com/hk/album/%E6%B3%A1%E6%B2%AB/6775778892?i=6775779188';
 
@@ -40,7 +41,7 @@ describe('the Apple Music embed state', () => {
         place = document.createElement('div');
         document.body.appendChild(place);
         root = createRoot(place);
-        useAppleMusicEmbedStore.setState({ input: '', target: null, errorCode: null, openFailed: false });
+        useAppleMusicEmbedStore.setState({ input: '', target: null, errorCode: null, openFailed: false, lyricsResolutions: {} });
     });
 
     afterEach(() => {
@@ -50,7 +51,7 @@ describe('the Apple Music embed state', () => {
         }
         place.remove();
         controls = null;
-        useAppleMusicEmbedStore.setState({ input: '', target: null, errorCode: null, openFailed: false });
+        useAppleMusicEmbedStore.setState({ input: '', target: null, errorCode: null, openFailed: false, lyricsResolutions: {} });
     });
 
     it('keeps the pasted link and its player across an unmount and a remount', () => {
@@ -100,5 +101,25 @@ describe('the Apple Music embed state', () => {
         draw();
         expect(controls!.input).toBe('');
         expect(controls!.target).toBeNull();
+    });
+
+    it('keeps a remembered lyrics resolution across a remount and drops it on clear', () => {
+        draw();
+        submit(LINK);
+        const key = appleMusicLyricsResolutionKey(controls!.target!);
+        act(() => {
+            useAppleMusicEmbedStore.getState().setLyricsResolution(key, { status: 'no-info' });
+        });
+        expect(useAppleMusicEmbedStore.getState().lyricsResolutions[key]).toEqual({ status: 'no-info' });
+
+        act(() => root!.unmount());
+        root = createRoot(place);
+        draw();
+        expect(useAppleMusicEmbedStore.getState().lyricsResolutions[key]).toEqual({ status: 'no-info' });
+
+        act(() => {
+            controls!.handleClear();
+        });
+        expect(useAppleMusicEmbedStore.getState().lyricsResolutions).toEqual({});
     });
 });

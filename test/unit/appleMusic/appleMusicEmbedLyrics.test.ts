@@ -2,7 +2,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LyricData } from '@/types';
+import { PlayerState, type LyricData, type UnifiedSong } from '@/types';
 import type { AppleMusicLyricsResolution } from '@/services/onlineMusic/appleMusic/appleMusicLyrics';
 
 // Stores read localStorage at import time; see foliumUiRegistries.test.ts.
@@ -46,8 +46,8 @@ import { parseAppleMusicLink } from '@/services/onlineMusic/appleMusic/appleMusi
 import { noteOnlineFailure } from '@/services/onlineMusic/failure/onlineFailureCase';
 import { usePlaybackStore } from '@/stores/usePlaybackStore';
 import { useOnlineProviderAccountStore } from '@/stores/useOnlineProviderAccountStore';
+import { useAppleMusicEmbedStore } from '@/components/app/appleMusic/appleMusicEmbedStore';
 import { currentTime } from '@/stores/motionSignals';
-import type { UnifiedSong } from '@/types';
 import { OnlineProviderError } from '@/types/onlineMusic';
 
 // test/unit/appleMusic/appleMusicEmbedLyrics.test.ts
@@ -60,7 +60,12 @@ import { OnlineProviderError } from '@/types/onlineMusic';
 // why when the copy cannot be played. A trial clip is named as one while it
 // follows, and the panel tells the listener to pause the Apple Music playback
 // above first; a probe whose link has moved on is dropped, and a line tap while
-// following without a seek path does nothing.
+// following without a seek path does nothing. Coming back from the fullscreen
+// player remounts the panel: the resolution is remembered instead of resolved
+// again, and a copy still playing there is followed again without restarting it
+// — a trial clip stays named as one. While the play is being checked or started
+// the manual hint and the Start button stay hidden, and both come back if the
+// play fails to start.
 
 void i18n;
 void storage;
@@ -161,13 +166,18 @@ describe('the Apple Music lyrics panel', () => {
         previewAudioMock.mockReturnValue(false);
         prefetchMock.updatePrefetchedAudioUrl.mockClear();
         audioSourceMock.mockResolvedValue({ url: 'https://example.com/audio.mp3' });
+        // The lyrics resolution is remembered in the embed store: start each case without it.
+        useAppleMusicEmbedStore.setState({ lyricsResolutions: {} });
     });
 
     afterEach(() => {
         act(() => root.unmount());
         place.remove();
         // The follow tests put a song in the player; leave the store empty for the next test.
-        act(() => { usePlaybackStore.setState({ currentSong: null }); });
+        act(() => {
+            usePlaybackStore.setState({ currentSong: null, playerState: PlayerState.IDLE, audioSrc: null });
+            useAppleMusicEmbedStore.setState({ lyricsResolutions: {} });
+        });
         // The failure tests sign the account out; leave no account behind either.
         act(() => { useOnlineProviderAccountStore.setState({ accounts: {} }); });
         currentTime.set(0);
@@ -530,5 +540,133 @@ describe('the Apple Music lyrics panel', () => {
         click(lineButton('So the bar is where I go')!);
         expect(place.textContent).toContain('1:00 / 3:53');
         expect(place.textContent).not.toContain('0:02 / 3:53');
+    });
+
+    it('follows the player again after a remount without restarting it', async () => {
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        const play = vi.fn();
+        const seek = vi.fn();
+        const renderPanel = () => {
+            act(() => {
+                root.render(React.createElement(AppleMusicEmbedLyrics, { target: targetOf(SONG_LINK), onPlayTrack: play, onSeekTrack: seek }));
+            });
+        };
+        renderPanel();
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        act(() => {
+            usePlaybackStore.setState({ currentSong: matchedSong, playerState: PlayerState.PLAYING, audioSrc: 'https://example.com/audio.mp3' });
+            currentTime.set(60);
+        });
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNetease'));
+        // The fullscreen player unmounts the search page; coming back remounts it
+        // while the song is still playing there.
+        act(() => {
+            root.unmount();
+        });
+        root = createRoot(place);
+        renderPanel();
+        await flush();
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNetease'));
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.manualHint'));
+        expect(buttonNamed(i18n.t('appleMusicLyrics.start'))).toBeNull();
+        expect(place.textContent).toContain('1:00 / 3:53');
+        // The song was not restarted from the beginning: the play path was asked once.
+        expect(play).toHaveBeenCalledTimes(1);
+        // And the link was not resolved again either.
+        expect(resolveMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('still names a trial clip after a remount', async () => {
+        previewAudioMock.mockReturnValue(true);
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        const play = vi.fn();
+        const seek = vi.fn();
+        const renderPanel = () => {
+            act(() => {
+                root.render(React.createElement(AppleMusicEmbedLyrics, { target: targetOf(SONG_LINK), onPlayTrack: play, onSeekTrack: seek }));
+            });
+        };
+        renderPanel();
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        act(() => {
+            usePlaybackStore.setState({ currentSong: matchedSong, playerState: PlayerState.PLAYING, audioSrc: 'https://example.com/audio.mp3' });
+            currentTime.set(60);
+        });
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNeteasePreview'));
+        act(() => {
+            root.unmount();
+        });
+        root = createRoot(place);
+        renderPanel();
+        await flush();
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNeteasePreview'));
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.playingOnNetease'));
+    });
+
+    it('does not resolve the link again after a remount', async () => {
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        draw(targetOf(SONG_LINK));
+        await flush();
+        expect(resolveMock).toHaveBeenCalledTimes(1);
+        expect(place.textContent).toContain("The club isn't the best place");
+        act(() => {
+            root.unmount();
+        });
+        root = createRoot(place);
+        draw(targetOf(SONG_LINK));
+        // The words are there at once: no loading line, no second resolve.
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.loading'));
+        expect(place.textContent).toContain("The club isn't the best place");
+        await flush();
+        expect(resolveMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('hides the manual hint and the Start button while the play is starting', async () => {
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        drawWithPlay(targetOf(SONG_LINK));
+        await flush();
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.manualHint'));
+        expect(buttonNamed(i18n.t('appleMusicLyrics.start'))).not.toBeNull();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        // The probe is still running: the panel is checking, not on the manual clock.
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.manualHint'));
+        expect(buttonNamed(i18n.t('appleMusicLyrics.start'))).toBeNull();
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playChecking'));
+        await flush();
+        // The probe answered and the play was asked for: still starting, still hidden.
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.manualHint'));
+        expect(buttonNamed(i18n.t('appleMusicLyrics.start'))).toBeNull();
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playStarting'));
+    });
+
+    it('shows the manual hint and the Start button again when the play fails to start', async () => {
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        drawWithPlay(targetOf(SONG_LINK));
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.manualHint'));
+        act(() => {
+            vi.advanceTimersByTime(12000);
+        });
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playStartFailed'));
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.manualHint'));
+        expect(buttonNamed(i18n.t('appleMusicLyrics.start'))).not.toBeNull();
     });
 });

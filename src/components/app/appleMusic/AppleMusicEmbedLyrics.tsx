@@ -79,6 +79,11 @@ const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target, o
     const followingHint = lyrics.followingPlayer
         ? (lyrics.playingPreview ? 'appleMusicLyrics.playingOnNeteasePreview' : 'appleMusicLyrics.playingOnNetease')
         : 'appleMusicLyrics.manualHint';
+    // While the play is being checked or started, the manual hint and the Start
+    // button stay hidden: the play button itself already says what is happening,
+    // and the manual clock is not the state the panel is in. Both come back if
+    // the play fails.
+    const showManualControls = !lyrics.followingPlayer && lyrics.playState !== 'checking' && lyrics.playState !== 'starting';
     return (
         <div className="relative mt-2 overflow-hidden rounded-xl">
             {lyrics.track?.coverUrl ? (
@@ -114,9 +119,11 @@ const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target, o
                         </p>
                     </div>
                 </div>
-                <p className="text-xs opacity-70">
-                    {t(followingHint)}
-                </p>
+                {(lyrics.followingPlayer || showManualControls) && (
+                    <p className="text-xs opacity-70">
+                        {t(followingHint)}
+                    </p>
+                )}
                 {lyrics.canPlayOnNetease && (
                     <p className="text-xs opacity-70">
                         {t('appleMusicLyrics.pauseAppleMusicFirst')}
@@ -153,7 +160,7 @@ const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target, o
                     </div>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                    {!lyrics.followingPlayer && (
+                    {showManualControls && (
                         <button type="button" onClick={lyrics.toggleRunning} className="search-flat-button" aria-pressed={lyrics.running}>
                             {lyrics.running ? <Pause size={14} /> : <Play size={14} />}
                             {lyrics.running ? t('appleMusicLyrics.pause') : t('appleMusicLyrics.start')}

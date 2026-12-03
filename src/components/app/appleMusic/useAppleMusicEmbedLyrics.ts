@@ -16,8 +16,9 @@ import { updatePrefetchedAudioUrl } from '../../../services/prefetchService';
 import { useAudioSettingsStore } from '../../../stores/useAudioSettingsStore';
 import { useOnlineProviderAccountStore } from '../../../stores/useOnlineProviderAccountStore';
 import { currentTime } from '../../../stores/motionSignals';
-import { selectDisplaySong, usePlaybackStore } from '../../../stores/usePlaybackStore';
-import type { LyricData, UnifiedSong } from '../../../types';
+import { selectDisplayPlayerState, selectDisplaySong, usePlaybackStore } from '../../../stores/usePlaybackStore';
+import { PlayerState, type LyricData, type UnifiedSong } from '../../../types';
+import { appleMusicLyricsResolutionKey, useAppleMusicEmbedStore } from './appleMusicEmbedStore';
 
 // src/components/app/appleMusic/useAppleMusicEmbedLyrics.ts
 // The lyrics panel under the Apple Music embed: resolves the pasted link to
@@ -87,6 +88,13 @@ const TICK_MS = 250;
 // a play the player dropped after the probe said yes.
 const PLAY_START_TIMEOUT_MS = 12000;
 
+// A lyrics resolution remembered for a link, so coming back from the fullscreen
+// player reuses it instead of resolving the link all over again.
+const rememberedResolution = (target: AppleMusicEmbedTarget | null): AppleMusicLyricsResolution | null => {
+    if (!target) return null;
+    return useAppleMusicEmbedStore.getState().lyricsResolutions[appleMusicLyricsResolutionKey(target)] ?? null;
+};
+
 export const useAppleMusicEmbedLyrics = (
     target: AppleMusicEmbedTarget | null,
     callbacks: AppleMusicEmbedLyricsCallbacks = {},
@@ -94,8 +102,10 @@ export const useAppleMusicEmbedLyrics = (
     const { t } = useTranslation();
     const { onPlayTrack, onSeekTrack } = callbacks;
     const displaySong = usePlaybackStore(selectDisplaySong);
-    const [resolution, setResolution] = useState<AppleMusicLyricsResolution | null>(null);
-    const [loading, setLoading] = useState(false);
+    const displayPlayerState = usePlaybackStore(selectDisplayPlayerState);
+    const audioSrc = usePlaybackStore((state) => state.audioSrc);
+    const [resolution, setResolution] = useState<AppleMusicLyricsResolution | null>(() => rememberedResolution(target));
+    const [loading, setLoading] = useState(() => target !== null && rememberedResolution(target) === null);
     const [attempt, setAttempt] = useState(0);
     const [elapsedSec, setElapsedSec] = useState(0);
     const [running, setRunning] = useState(false);
@@ -128,6 +138,21 @@ export const useAppleMusicEmbedLyrics = (
             return;
         }
         let cancelled = false;
+        // A resolution remembered for this link: reuse it, no loading flash.
+        // A retry (attempt > 0) always asks again and replaces what is remembered.
+        if (attempt === 0) {
+            const remembered = rememberedResolution(target);
+            if (remembered) {
+                setResolution(remembered);
+                setLoading(false);
+                setElapsedSec(0);
+                elapsedRef.current = 0;
+                setRunning(false);
+                setPlayState('idle');
+                setPlayFailure(null);
+                return;
+            }
+        }
         setLoading(true);
         setElapsedSec(0);
         elapsedRef.current = 0;
@@ -136,6 +161,7 @@ export const useAppleMusicEmbedLyrics = (
         setPlayFailure(null);
         void resolveAppleMusicLyrics(target).then(resolved => {
             if (cancelled) return;
+            useAppleMusicEmbedStore.getState().setLyricsResolution(appleMusicLyricsResolutionKey(target), resolved);
             setResolution(resolved);
             setLoading(false);
         });
@@ -163,10 +189,16 @@ export const useAppleMusicEmbedLyrics = (
     // The player landed on the NetEase copy: follow it. It left (the song ended,
     // the listener played something else): back to the manual clock. A slow start
     // that lands after the timeout already said it failed still counts as a start.
+    // And a remount: the search page unmounts when the fullscreen player opens,
+    // so the play state restarts at 'idle' while the song keeps playing — when
+    // the player is already sounding this copy, follow it again instead of
+    // showing the manual clock for a song that is playing. Only the display
+    // state counts: a paused copy is not followed until it is actually playing.
     useEffect(() => {
         if (!matchedSong) return;
         const isIt = isSamePlaybackSong(displaySong, matchedSong);
-        if ((playState === 'starting' || playState === 'failed') && isIt) {
+        const resuming = playState === 'idle' && displayPlayerState === PlayerState.PLAYING && isIt;
+        if (resuming || ((playState === 'starting' || playState === 'failed') && isIt)) {
             setPlayFailure(null);
             setPlayState('following');
             const next = Math.max(0, Math.min(durationSec, currentTime.get()));
@@ -175,7 +207,17 @@ export const useAppleMusicEmbedLyrics = (
         } else if (playState === 'following' && !isIt) {
             setPlayState('idle');
         }
-    }, [playState, displaySong, matchedSong, durationSec]);
+    }, [playState, displaySong, matchedSong, durationSec, displayPlayerState]);
+
+    // While following, keep the trial flag honest: it is local state, so a remount
+    // forgets it — read it back off the address the player is sounding, which the
+    // probe registered when it handed it out. It only ever sets the flag, never
+    // clears it: the address registry may have forgotten an old URL, and that
+    // forgetfulness must not rename a trial clip as a whole song.
+    useEffect(() => {
+        if (playState !== 'following' || !audioSrc) return;
+        if (omni.isPreviewAudioSource(audioSrc)) setPlayIsPreview(true);
+    }, [playState, audioSrc]);
 
     // The play was asked for but the player has not landed on the song: say so.
     // Cleared when the state moves on (the song lands, or the listener retries).
