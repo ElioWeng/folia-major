@@ -11,7 +11,8 @@ import SearchCollectionRow from './SearchCollectionRow';
 const ROW_REVEAL_MS = 1000;
 
 type SongHandlers = {
-    onPlayTrack: (track: UnifiedSong) => void;
+    /** 点一行播时，附上整页结果：方案 A 下整页入队（见 handleSearchResultPlay）。 */
+    onPlayTrack: (track: UnifiedSong, pageTracks?: UnifiedSong[]) => void;
     onAddTrackToQueue: (track: UnifiedSong) => void;
     onCollectTrack?: (track: UnifiedSong) => void;
     canSaveTrackToPlaylist?: (track: UnifiedSong) => boolean;
@@ -66,7 +67,8 @@ const SearchResultsList: React.FC<SearchResultsListProps> = ({
     const rowCount = collections ? collections.length : tracks?.length ?? 0;
     const songRowProps = useMemo<SongRowProps>(() => ({
         tracks: tracks ?? [],
-        onPlayTrack,
+        // 行只点一首歌：把整页结果一起交给播放入口，由它整页入队；行本身不知道队列。
+        onPlayTrack: (track) => onPlayTrack(track, tracks ?? []),
         onAddTrackToQueue,
         onCollectTrack,
         canSaveTrackToPlaylist,
