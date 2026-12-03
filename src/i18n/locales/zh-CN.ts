@@ -19,6 +19,17 @@ export default {
     "errorNotSongOrAlbum": "只支持歌曲和专辑链接，歌单、艺人等链接暂不支持。",
     "errorNoId": "链接里没有可识别的歌曲或专辑编号，请检查后重新粘贴。"
   },
+  "appleMusicLyrics": {
+    "loading": "正在找这首歌的歌词…",
+    "noInfo": "没找到这首歌的信息，歌词显示不了。",
+    "noLyrics": "网易云没找到这首歌的歌词。",
+    "retry": "重试",
+    "source": "歌词来自网易云：《{{song}}》— {{artist}}",
+    "manualHint": "歌词不会自己跟着播：播的时候先点“开始”，点任意一行就对到那一行。",
+    "start": "开始计时",
+    "pause": "暂停计时",
+    "autoScroll": "自动滚动"
+  },
   "songNotes": {
     "title": "时刻",
     "hint": "给歌打标签、写评论、在时间轴上留记号。从速记簿移除一首歌，它的评论还在。",

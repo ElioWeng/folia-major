@@ -19,6 +19,17 @@ export default {
     "errorNotSongOrAlbum": "Only song and album links are supported; playlists, artists, and other links are not.",
     "errorNoId": "No song or album number could be read from that link. Check it and paste it again."
   },
+  "appleMusicLyrics": {
+    "loading": "Looking up lyrics for this song…",
+    "noInfo": "Could not identify this song, so no lyrics can be shown.",
+    "noLyrics": "NetEase Cloud Music has no lyrics for this song.",
+    "retry": "Retry",
+    "source": "Lyrics from NetEase Cloud Music: “{{song}}” — {{artist}}",
+    "manualHint": "The lyrics do not follow the song by themselves: tap Start when you play, then tap any line to jump the timer to it.",
+    "start": "Start timer",
+    "pause": "Pause timer",
+    "autoScroll": "Auto-scroll"
+  },
   "songNotes": {
     "title": "Moments",
     "hint": "Tag songs, write comments, leave marks on the timeline. Removing a song from the scratchpad keeps its comments.",

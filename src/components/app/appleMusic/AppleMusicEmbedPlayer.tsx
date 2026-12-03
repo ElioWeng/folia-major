@@ -2,6 +2,7 @@ import React from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AppleMusicEmbedControls } from './useAppleMusicEmbed';
+import AppleMusicEmbedLyrics from './AppleMusicEmbedLyrics';
 
 // src/components/app/appleMusic/AppleMusicEmbedPlayer.tsx
 // 官方嵌入播放器（embed.music.apple.com 的 iframe）与它下面的提示：「试听 · 无会员时仅 30 秒」
@@ -49,6 +50,7 @@ const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls 
             {/* The iframe is cross-origin, so a failed load cannot be detected
                 reliably; this hint stays visible either way. */}
             <p className="text-xs opacity-60">{t('appleMusicEmbed.loadHint')}</p>
+            <AppleMusicEmbedLyrics target={target} />
         </div>
     );
 };
