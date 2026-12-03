@@ -901,6 +901,7 @@ export default {
     "run": "Run",
     "recognized": "Recognized",
     "previewSearch": "Search {{source}} songs: {{query}}",
+    "searchLinkPasteHint": "Paste the Apple Music link on the search page instead.",
     "previewQueueSearch": "Search current queue: {{query}}",
     "previewQueueSearchEmpty": "Type a song name, artist, album, or queue index",
     "pickerFilterPlaceholder": "Type to filter, then click or press Enter",

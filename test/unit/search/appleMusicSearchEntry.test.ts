@@ -135,6 +135,12 @@ describe('the Apple Music search entry', () => {
         expect(place.querySelector('iframe')).toBeNull();
     });
 
+    it('shows the link hint only once: the empty state keeps just the icon', () => {
+        draw();
+        const hint = i18n.t('appleMusicEmbed.searchHint');
+        expect(place.textContent!.split(hint).length - 1).toBe(1);
+    });
+
     it('rejects a non-Apple Music link with a plain error and loads nothing', () => {
         draw();
         const input = pasteInput()!;

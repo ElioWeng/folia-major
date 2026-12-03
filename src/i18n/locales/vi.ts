@@ -901,6 +901,7 @@ export default {
     "run": "Chạy",
     "recognized": "Đã nhận diện",
     "previewSearch": "Tìm bài hát {{source}}: {{query}}",
+    "searchLinkPasteHint": "Hãy dán liên kết Apple Music trên trang tìm kiếm.",
     "previewQueueSearch": "Tìm trong hàng đợi: {{query}}",
     "previewQueueSearchEmpty": "Nhập tên bài hát, nghệ sĩ, album hoặc số thứ tự",
     "pickerFilterPlaceholder": "Nhập để lọc, sau đó nhấp hoặc nhấn Enter",

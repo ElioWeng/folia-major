@@ -901,6 +901,7 @@ export default {
     "run": "执行",
     "recognized": "识别结果",
     "previewSearch": "搜索{{source}}歌曲：{{query}}",
+    "searchLinkPasteHint": "请到搜索页粘贴 Apple Music 链接。",
     "previewQueueSearch": "搜索当前队列：{{query}}",
     "previewQueueSearchEmpty": "输入歌名、歌手、专辑或队列序号",
     "pickerFilterPlaceholder": "输入以筛选，然后点击或按回车",

@@ -1,4 +1,5 @@
 import { Search } from 'lucide-react';
+import { omni } from '../../../services/onlineMusic/omni';
 import type { SearchSource } from '../../../stores/useSearchNavigationStore';
 import type { CommandPaletteCommand, CommandPaletteContext, CommandPaletteSearchSource } from '../types';
 
@@ -42,6 +43,15 @@ const runSearch = async (
 ) => {
     const trimmedQuery = query.trim();
     if (!trimmedQuery) {
+        return false;
+    }
+
+    // 粘贴链接的来源没有关键词搜索：不提交、不跳页，留在命令面板里告诉一声去搜索页粘贴。
+    if (omni.isLinkPasteProvider(sourceTab)) {
+        context.shared.setStatusMsg({
+            type: 'info',
+            text: context.shared.t('commandPalette.searchLinkPasteHint', 'Paste the link on the search page instead.'),
+        });
         return false;
     }
 

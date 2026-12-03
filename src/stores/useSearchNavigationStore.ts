@@ -93,6 +93,8 @@ const getSearchCacheKey = (query: string, sourceTab: SearchSource, kind: SearchK
 /** 这个来源能搜的种类：在线平台问 omni，本地与 Navidrome 只有单曲。单曲总在第一个。 */
 export const getSearchKinds = (sourceTab: SearchSource): SearchKind[] => {
     if (sourceTab === 'local' || sourceTab === 'navidrome') return ['song'];
+    // 粘贴链接的来源没有关键词搜索：种类页签点了也不会搜，只留单曲，SearchTabs 在只有一种时不画那排。
+    if (omni.isLinkPasteProvider(sourceTab)) return ['song'];
     const kinds = omni.getProviderSearchKinds(sourceTab);
     return kinds.includes('song') ? kinds : ['song', ...kinds];
 };

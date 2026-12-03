@@ -901,6 +901,7 @@ export default {
     "run": "Jalankan",
     "recognized": "Dikenali",
     "previewSearch": "Cari lagu {{source}}: {{query}}",
+    "searchLinkPasteHint": "Tempel tautan Apple Music di halaman pencarian.",
     "previewQueueSearch": "Cari antrean saat ini: {{query}}",
     "previewQueueSearchEmpty": "Ketik nama lagu, artis, album, atau indeks antrean",
     "pickerFilterPlaceholder": "Ketik untuk menyaring, lalu klik atau tekan Enter",
