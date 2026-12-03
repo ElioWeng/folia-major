@@ -1,6 +1,6 @@
 import type { LyricData, UnifiedSong } from '../../../types';
 import { omni } from '../omni';
-import { calculateMatchScoreDetails } from '../../../utils/lyrics/matchScore';
+import { calculateMatchScoreDetails, normalizeLyricMatchText } from '../../../utils/lyrics/matchScore';
 import { buildLyricSearchQuery } from '../../../utils/lyrics/searchQuery';
 import { hasRenderableLyrics } from '../../../utils/lyrics/validity';
 import type { AppleMusicEmbedTarget } from './appleMusicEmbed';
@@ -12,6 +12,14 @@ import type { AppleMusicEmbedTarget } from './appleMusicEmbed';
 // scores). Sound stays in Apple's own embed player; these lyrics are a separate
 // panel driven by a local timer, because the cross-origin iframe never reports
 // where the song is playing.
+//
+// The ?i= value is Apple's own catalogue number, not the store track id: a Lookup
+// for it can answer nothing even though the link names a real song (Shape of You's
+// share link carries ?i=1193701080, but the store track id is 1193701392 and the
+// Lookup for 1193701080 answers resultCount 0). When the direct lookup comes back
+// empty, the album's track list is read instead and the link's title slug is
+// matched against the track names — the slug is the track's own slug on a ?i=
+// link, so the match names the song without guessing.
 
 export interface AppleMusicTrackInfo {
     trackId: string;
@@ -40,6 +48,45 @@ const SEARCH_LIMIT = 5;
 const hasLyricTiming = (lyrics: LyricData): boolean =>
     lyrics.lines.some(line => line.startTime > 0 || line.endTime > line.startTime);
 
+// An album's track list, read whole: albums rarely pass two hundred tracks, and
+// the slug match below needs the full list, not a first page.
+const ALBUM_TRACKS_LIMIT = 200;
+
+const toTrackInfo = (detail: UnifiedSong | null, trackId: string): AppleMusicTrackInfo | null => {
+    if (!detail || !detail.name) return null;
+    return {
+        trackId,
+        name: detail.name,
+        artist: detail.artists.map(artist => artist.name).join(', '),
+        albumName: detail.album.name,
+        coverUrl: detail.album.coverUrl ?? '',
+        durationMs: detail.durationMs,
+    };
+};
+
+/** A direct lookup by one id: a miss or a failure reads as no song, never an error. */
+const lookupTrack = async (songId: string): Promise<AppleMusicTrackInfo | null> => {
+    let detail: UnifiedSong | null;
+    try {
+        detail = await omni.getSongDetail('itunes', songId);
+    } catch {
+        return null;
+    }
+    return toTrackInfo(detail, songId);
+};
+
+/**
+ * A link slug names a track when it normalises to the track's title: hyphens are
+ * the slug's word separators, punctuation and case do not matter, and a version
+ * tag stays part of the name — "shape-of-you" matches "Shape of You" but not
+ * "Shape of You (Live)", so a live cut is never taken for the studio track.
+ */
+const slugMatchesTitle = (slug: string, title: string): boolean => {
+    const wanted = normalizeLyricMatchText(slug.replace(/-/g, ' '));
+    if (!wanted) return false;
+    return normalizeLyricMatchText(title) === wanted;
+};
+
 /**
  * The song a pasted link points at, read from the public metadata lookup. An album
  * link only names a song when it picks one track (?i=); a bare album link has no
@@ -48,22 +95,29 @@ const hasLyricTiming = (lyrics: LyricData): boolean =>
  */
 export const resolveAppleMusicTrack = async (target: AppleMusicEmbedTarget): Promise<AppleMusicTrackInfo | null> => {
     const songId = target.trackId ?? (target.kind === 'song' ? target.id : undefined);
-    if (!songId) return null;
-    let detail: UnifiedSong | null;
+    if (songId) {
+        const direct = await lookupTrack(songId);
+        if (direct) return direct;
+    }
+    // The ?i= value is not always a store track id, so the direct lookup above can
+    // come back empty for a real song. An album link still names its album and
+    // carries the track's slug: read the album's track list and take the one whose
+    // title the slug names. A /song/ link carries no album id, so there is nothing
+    // to fall back to there — its id is the track id by Apple's own URL form.
+    if (target.kind !== 'album' || !target.trackId || !target.slug) return null;
+    const slug = target.slug;
+    let page;
     try {
-        detail = await omni.getSongDetail('itunes', songId);
+        page = await omni.getCollectionTracks(
+            { providerId: 'itunes', id: target.id, name: slug, type: 'album' },
+            { limit: ALBUM_TRACKS_LIMIT, offset: 0 },
+        );
     } catch {
         return null;
     }
-    if (!detail || !detail.name) return null;
-    return {
-        trackId: songId,
-        name: detail.name,
-        artist: detail.artists.map(artist => artist.name).join(', '),
-        albumName: detail.album.name,
-        coverUrl: detail.album.coverUrl ?? '',
-        durationMs: detail.durationMs,
-    };
+    const match = page.items.find(song => slugMatchesTitle(slug, song.name));
+    if (!match) return null;
+    return toTrackInfo(match, String(match.id));
 };
 
 /**
