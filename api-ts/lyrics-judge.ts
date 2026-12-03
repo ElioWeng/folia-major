@@ -15,7 +15,7 @@
  *
  * 模型用 `@cf/meta/llama-3.2-1b-instruct`（最便宜的一档，一道选择题约 3.4
  * Neurons，免费额度每天 10,000 Neurons）。请求体与返回结构按 Cloudflare
- * Workers AI 的 REST API 文档（2026-12-02 更新）：POST
+ * Workers AI 的 REST API 文档（2026-09-15 更新）：POST
  * `https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/run/{model}`，
  * `Authorization: Bearer {API_TOKEN}`，成功时答
  * `{ success: true, result: { response: "..." }, errors: [], messages: [] }`，
@@ -223,16 +223,19 @@ const buildPrompt = (request: ValidatedRequest): string => [
 ].join('\n');
 
 /**
- * 从上游的答里读序号：`result.response` 里出现的第一个数字，1 到候选数之间
- * 才算数；答的不是序号、序号越界、或者上游自己说失败了，都读作答不上来。
+ * 从上游的答里读序号：整串去空白后就是单个数字的直接用它（啰嗦回答如
+ * “There are 5 candidates, I pick 2” 先读到 5 会误选），否则取出现的第一个
+ * 数字；1 到候选数之间才算数，答的不是序号、序号越界、或者上游自己说失败
+ * 了，都读作答不上来。
  */
 const parseChoice = (response: unknown, candidateCount: number): number | null => {
     if (!isRecord(response) || response.success !== true) return null;
     const result = response.result;
     if (!isRecord(result) || typeof result.response !== 'string') return null;
-    const match = result.response.match(/\d+/);
-    if (!match) return null;
-    const choice = Number(match[0]);
+    const text = result.response.trim();
+    const whole = /^\d+$/.test(text) ? text : result.response.match(/\d+/)?.[0];
+    if (!whole) return null;
+    const choice = Number(whole);
     if (!Number.isInteger(choice) || choice < 1 || choice > candidateCount) return null;
     return choice - 1;
 };

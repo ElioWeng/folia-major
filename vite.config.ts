@@ -176,20 +176,20 @@ function devLyricProxyPlugin() {
 }
 
 function devLyricsJudgePlugin() {
-  return {
-    name: 'folia-dev-lyrics-judge',
-    apply: 'serve' as const,
-    configureServer(server: ViteDevServer) {
-      server.middlewares.use((req, res, next) => {
-        const requestUrl = new URL(req.url ?? '/', 'http://localhost');
-        if (requestUrl.pathname !== '/api/lyrics-judge') {
-          next();
-          return;
-        }
-        void handleLyricsJudgeDevRequest(req, res);
-      });
-    },
-  };
+    return {
+        name: 'folia-dev-lyrics-judge',
+        apply: 'serve' as const,
+        configureServer(server: ViteDevServer) {
+            server.middlewares.use((req, res, next) => {
+                const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+                if (requestUrl.pathname !== '/api/lyrics-judge') {
+                    next();
+                    return;
+                }
+                void handleLyricsJudgeDevRequest(req, res);
+            });
+        },
+    };
 }
 
 // vite dev 下的 /api/lyrics-judge：没有这层中间件，浏览器在开发环境里 POST 同源
@@ -199,34 +199,34 @@ function devLyricsJudgePlugin() {
 // 请求体，开发环境里没有这一步，得手动补上。凭据照样读进程环境变量，开发机上
 // 没有配就回 503，前端静默回落，不影响开发。
 async function handleLyricsJudgeDevRequest(
-  req: IncomingMessage,
-  res: ServerResponse,
+    req: IncomingMessage,
+    res: ServerResponse,
 ): Promise<void> {
-  try {
-    const raw = await readDevRequestBody(req);
-    let body: unknown;
     try {
-      body = raw.length ? JSON.parse(new TextDecoder().decode(raw)) : undefined;
-    } catch {
-      body = undefined;
-    }
-    (req as unknown as { body?: unknown }).body = body;
+        const raw = await readDevRequestBody(req);
+        let body: unknown;
+        try {
+            body = raw.length ? JSON.parse(new TextDecoder().decode(raw)) : undefined;
+        } catch {
+            body = undefined;
+        }
+        (req as unknown as { body?: unknown }).body = body;
 
-    // Dev runs the same generated entry Vercel runs (api/lyrics-judge.js): edit
-    // api-ts/lyrics-judge.ts, then run `npm run build:vercel-api` to refresh it. The
-    // specifier is computed at runtime so the config bundler does not try to
-    // bundle the wrapper.
-    const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'lyrics-judge.js')).href;
-    const { default: lyricsJudgeHandler } = await import(entryUrl) as {
-      default: (req: unknown, res: unknown) => Promise<void>;
-    };
-    await lyricsJudgeHandler(req, res);
-  } catch (error) {
-    console.error('Vite lyrics judge request failed:', error);
-    res.statusCode = 500;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: 'Lyrics judge request failed' }));
-  }
+        // Dev runs the same generated entry Vercel runs (api/lyrics-judge.js): edit
+        // api-ts/lyrics-judge.ts, then run `npm run build:vercel-api` to refresh it. The
+        // specifier is computed at runtime so the config bundler does not try to
+        // bundle the wrapper.
+        const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'lyrics-judge.js')).href;
+        const { default: lyricsJudgeHandler } = await import(entryUrl) as {
+            default: (req: unknown, res: unknown) => Promise<void>;
+        };
+        await lyricsJudgeHandler(req, res);
+    } catch (error) {
+        console.error('Vite lyrics judge request failed:', error);
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Lyrics judge request failed' }));
+    }
 }
 
 function devQqApiPlugin() {
@@ -453,7 +453,7 @@ export default async function viteConfig(_config: ConfigEnv): Promise<UserConfig
       devQqApiPlugin(),
       devKugouApiPlugin(),
       devLyricProxyPlugin(),
-      devLyricsJudgePlugin(),
+            devLyricsJudgePlugin(),
       commandPinyinPlugin(),
       traditionalLocalePlugin(),
       icuFoliaDataPlugin(),
