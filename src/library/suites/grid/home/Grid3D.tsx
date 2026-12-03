@@ -15,6 +15,8 @@ import SwitcherPill from '../../../../components/login/SwitcherPill';
 import ExploreSurface from '../../../../components/app/home/explore/ExploreSurface';
 import { createOnlineGridViewCollection } from '../../../../components/app/home/gridViewCollectionAdapters';
 import { hasExploreWallEntries } from '../../../../components/app/lattice/exploreWall';
+import { PlaybackHistoryHomeButton } from '../../../../components/playback-history/playbackHistoryHomeEntry';
+import { LIQUID_GLASS_TOUCH_CLASS, liquidGlassClass } from '../../../../components/app/liquidGlass/liquidGlass';
 import type { ProviderCollection, ProviderUser } from '../../../../types/onlineMusic';
 import { useThemeSettingsStore } from '../../../../stores/useThemeSettingsStore';
 import type { LatticeSource } from '../../../../stores/useAppViewStore';
@@ -453,6 +455,11 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                                         </span>
                                     </button>
                                 )}
+                                {/* 最近播放：与命令台同一面板的可见入口（点开就是最近播放 / 听歌统计 / 为你推荐三页签），
+                                    不是新页签；胶囊样式走 Liquid Glass（lg-chip + 按压反馈）。 */}
+                                <PlaybackHistoryHomeButton
+                                    className={`relative inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-full text-xs md:text-sm font-medium transition-colors duration-300 whitespace-nowrap ${navPillInactiveText} ${liquidGlassClass('chip')} ${LIQUID_GLASS_TOUCH_CLASS}`}
+                                />
                             </div>
                         </div>
                     </div>

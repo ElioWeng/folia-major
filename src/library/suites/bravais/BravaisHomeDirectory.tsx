@@ -24,6 +24,7 @@ import { useBravaisUiStore } from './bravaisUiStore';
 import { openBravaisFilter, useBravaisSeamFilter } from './useBravaisSeamFilter';
 import { closeBravaisPanel, openBravaisPanel } from './bravaisPanelHistory';
 import { useBravaisSeamStore } from './bravaisSeamLevel';
+import { buildPlaybackHistoryHomeEntry } from '../../../components/playback-history/playbackHistoryHomeEntry';
 import { useLibraryWallLookStore } from '../../../stores/useLibraryWallLookStore';
 
 // src/library/suites/bravais/BravaisHomeDirectory.tsx
@@ -320,6 +321,9 @@ const BravaisHomeDirectory: React.FC<BravaisHomeDirectoryProps> = ({
         : isLoading
             ? t('playlist.loading')
             : effectiveQuery ? t('libraryBravaisHome.noMatch') : emptyMessage;
+    // 直达入口后面的动作入口：和网格首页头部胶囊按钮同一份「最近播放」（点了直接打开最近播放面板），
+    // 不是平台声明的偏好设置那类——缝里竖排显示，窄缝放不下时和直达入口一起挪进「⋯」菜单。
+    const homeEntries = useMemo(() => [buildPlaybackHistoryHomeEntry(t)], [t]);
     const seam = useMemo<BravaisSeamModel>(() => ({
         title: chrome.title,
         crumb: chrome.title,
@@ -333,6 +337,7 @@ const BravaisHomeDirectory: React.FC<BravaisHomeDirectoryProps> = ({
             onSelectSection,
             shortcuts,
             shortcutsLabel: t('libraryBravaisHome.shortcuts'),
+            entries: homeEntries,
             tools,
             menu,
             menuLabel: t('libraryBravaisHome.more'),
@@ -341,7 +346,7 @@ const BravaisHomeDirectory: React.FC<BravaisHomeDirectoryProps> = ({
             search: chrome.search,
             account,
         },
-    }), [account, chrome.onSelectTab, chrome.scan, chrome.search, chrome.tabs, chrome.title, filter, manage, menu, meta, onSelectSection, sections, shortcuts, status, t, tools]);
+    }), [account, chrome.onSelectTab, chrome.scan, chrome.search, chrome.tabs, chrome.title, filter, homeEntries, manage, menu, meta, onSelectSection, sections, shortcuts, status, t, tools]);
 
     const entriesModel = useMemo<BravaisLayerEntries>(() => ({
         hasPanel: Boolean(batchConfig),

@@ -17,6 +17,7 @@ import { isSongUnavailable } from '../../../services/onlineMusic/songAvailabilit
 import type { BravaisLayer, BravaisSeamModel } from './bravaisLayer';
 import type { BravaisHomeEntry, BravaisHomeTool } from './bravaisHomeModels';
 import { openRecommendationPreferences, useRecommendationPreferencesEntry } from '../../../components/recommendationPreferences/recommendationPreferencesEntry';
+import { buildPlaybackHistoryHomeEntry } from '../../../components/playback-history/playbackHistoryHomeEntry';
 import { projectExploreHeadings, projectExploreItems } from './bravaisExploreProjection';
 import type { BravaisHomeChrome } from './useBravaisHomeChrome';
 import { useBravaisHomeAccount } from './useBravaisHomeAccount';
@@ -174,12 +175,17 @@ const BravaisHomeExplore: React.FC<{
         ...chrome.appTools,
     ], [chrome.appTools, chrome.searchTool, refreshTool]);
     const offersPreferences = useRecommendationPreferencesEntry('explore');
-    const entries = useMemo<BravaisHomeEntry[] | undefined>(() => (offersPreferences ? [{
-        id: 'recommendation-preferences',
-        label: t('recommendationPreferences.open'),
-        icon: SlidersHorizontal,
-        run: openRecommendationPreferences,
-    }] : undefined), [offersPreferences, t]);
+    // 直达入口后面的动作入口：最前面是和网格首页头部胶囊按钮同一份「最近播放」
+    // （点了直接打开最近播放面板），后面才是平台声明的偏好设置入口。
+    const entries = useMemo<BravaisHomeEntry[] | undefined>(() => ([
+        buildPlaybackHistoryHomeEntry(t),
+        ...(offersPreferences ? [{
+            id: 'recommendation-preferences',
+            label: t('recommendationPreferences.open'),
+            icon: SlidersHorizontal,
+            run: openRecommendationPreferences,
+        }] : []),
+    ]), [offersPreferences, t]);
     const seam = useMemo<BravaisSeamModel>(() => ({
         title: chrome.title,
         crumb: chrome.title,
