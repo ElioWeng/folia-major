@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useTransform } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import type { Theme, UnifiedSong } from '../../../types';
 import type { MediaId, OmniCollection } from '../../../types/onlineMusic';
+import { playerBottomBarLiveOffset } from '../../../stores/motionSignals';
+import { usePlaybackStore } from '../../../stores/usePlaybackStore';
+import { PLAYER_BOTTOM_BAR_SUBTITLE_CLEARANCE_PX } from '../../../utils/playerBottomBarLayout';
 import {
     getSearchKinds,
     type SearchKind,
@@ -115,6 +118,14 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     const { sources, activeProviderId } = useSearchSources(hasLocalSongs);
     const kinds = useMemo(() => getSearchKinds(searchSourceTab), [searchSourceTab]);
     const hasCollection = useCollectionNavigationStore(state => Boolean(state.snapshot?.stack.length));
+    // 播放条浮在搜索页之上（z-60 盖过搜索页的 z-50）：有歌在播时，底部留出胶囊的净空，
+    // 否则滚到底的“加载更多”会被进度条盖住。净空跟字幕同一组数（基线 32 + 净空 80，
+    // 见 PLAYER_SUBTITLE_BOTTOM_PX = 112），抬升量跟全局偏移走；没歌时不留，底部不留白。
+    const hasCurrentSong = usePlaybackStore(state => state.currentSong !== null);
+    const playerBarClearancePx = useTransform(
+        playerBottomBarLiveOffset,
+        value => value + PLAYER_BOTTOM_BAR_SUBTITLE_CLEARANCE_PX,
+    );
     const getSourceLabel = useSearchSourceLabel();
     const collectTrack = useCallback((track: UnifiedSong) => {
         collectToScratchpad([track], submittedQuery.trim() ? { label: t('scratchpad.originSearch', { query: submittedQuery.trim() }) } : undefined);
@@ -287,6 +298,9 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                             {isLoadingMore ? t('localMusic.searching') : t('home.loadMore')}
                                         </button>
                                     </div>
+                                )}
+                                {hasCurrentSong && (
+                                    <motion.div aria-hidden="true" className="shrink-0" style={{ height: playerBarClearancePx }} />
                                 )}
                             </div>
                         )}

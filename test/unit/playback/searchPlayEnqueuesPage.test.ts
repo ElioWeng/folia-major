@@ -211,4 +211,31 @@ describe('search play enqueues the whole page (scheme A)', () => {
         await vi.waitFor(() => expect(idsOf(usePlaybackStore.getState().playQueue)).toEqual(['b']));
         expect(usePlaybackStore.getState().currentSong?.id).toBe('b');
     });
+
+    it('enqueues a full 30-track page and replaces a stale queue', async () => {
+        // The search page is 30 tracks (DEFAULT_SEARCH_LIMIT); the browser's "15 rows"
+        // was only the virtualized DOM window (react-window renders ~visible + overscan).
+        // A stale queue left over from an earlier session must not survive the tap:
+        // scheme A replaces the whole queue with the page.
+        const { queue } = mount();
+        const stale = ['x', 'y', 'z'].map(song);
+        const page = Array.from({ length: 30 }, (_, i) => song(`p${i}`));
+        usePlaybackStore.setState({ playQueue: stale, currentSong: stale[0] });
+        queue.handleSearchResultPlay(page[5], page);
+        await vi.waitFor(() => expect(idsOf(usePlaybackStore.getState().playQueue)).toEqual(page.map(item => item.id)));
+        expect(usePlaybackStore.getState().currentSong?.id).toBe('p5');
+    });
+
+    it('advances to the next page track inside a full 30-track page', async () => {
+        const { queue } = mount();
+        const page = Array.from({ length: 30 }, (_, i) => song(`q${i}`));
+        queue.handleSearchResultPlay(page[5], page);
+        await vi.waitFor(() => expect(usePlaybackStore.getState().currentSong?.id).toBe('q5'));
+        // A fresh render reads the queue the play landed; this is what the audio
+        // element's `ended` handler calls (via shouldAdvanceOnTrackEnd in App.tsx).
+        const fresh = mount();
+        await fresh.queue.handleNextTrack();
+        await vi.waitFor(() => expect(usePlaybackStore.getState().currentSong?.id).toBe('q6'));
+        expect(usePlaybackStore.getState().playQueue).toHaveLength(30);
+    });
 });
