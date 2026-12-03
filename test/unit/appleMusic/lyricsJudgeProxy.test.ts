@@ -264,6 +264,11 @@ describe('Lyrics judge Vercel wrapper', () => {
             const unparseable = createFakeUpstream({ apiBehavior: () => upstreamChoice('none of these') });
             await run(unparseable, postReq(validBody()));
             expect(logged.some(line => line.includes('upstream answer unparseable') && line.includes('result.response') && line.includes('none of these'))).toBe(true);
+            expect(logged.some(line => line.includes('upstream answer unparseable') && line.includes('success=true') && line.includes('errors=[]') && line.includes('resultKeys=["response"]') && line.includes('result={"response":"none of these"}'))).toBe(true);
+
+            const refusedFlag = createFakeUpstream({ apiBehavior: () => jsonResponse(200, { success: false, result: { response: '1' }, errors: [{ message: 'nope' }] }) });
+            await run(refusedFlag, postReq(validBody()));
+            expect(logged.some(line => line.includes('upstream answer unparseable') && line.includes('success=false') && line.includes('nope') && line.includes('resultKeys=["response"]') && line.includes('result={"response":"1"}'))).toBe(true);
         } finally {
             spy.mockRestore();
         }
