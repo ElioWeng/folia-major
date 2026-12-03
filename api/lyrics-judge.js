@@ -33,6 +33,11 @@
  * 话但答的不是可用序号 → 502；没答上话（网络错、超时）→ 502/504。调用方
  * （歌词匹配）把任何非 200 都当作“裁判没答”，静默回落确定性结果，歌词
  * 绝不能因为裁判挂了就没有。
+ *
+ * 诊断日志：上游非 2xx、JSON 解析失败、答不上序号三处记 console.error，
+ * 只记上游状态码、响应体前 500 字符与 JSON 顶层 key，绝不记凭据、账号 id、
+ * 提示词；客户端返回的状态码与错误体一字不改，方便下次实测从 Vercel
+ * 日志看上游到底回了什么。
  */
 export const config = { runtime: 'nodejs' };
 /** 默认的上游调用时限（毫秒）：留在平台默认函数时长之内。 */
@@ -88,6 +93,19 @@ const sendJson = (res, status, body, headers = {}) => {
 const sendInvalidRequest = (res, message) => {
     sendJson(res, 400, { error: { code: 'invalid-request', message } });
 };
+/**
+ * 读上游响应体文本：读不到时返回 null，调用处按“读不到”记一笔，不当成别的错。
+ */
+const readUpstreamText = async (upstream) => {
+    try {
+        return await upstream.text();
+    }
+    catch {
+        return null;
+    }
+};
+/** 日志里的上游 body 片段：最多 500 字符，读不到就记读不到。 */
+const upstreamBodySnippet = (body) => (body === null ? '<unreadable>' : body.slice(0, 500));
 const isValidText = (value, required) => {
     if (typeof value !== 'string')
         return false;
@@ -301,19 +319,30 @@ export const createLyricsJudgeHandler = (options = {}) => {
             return;
         }
         if (upstream.status < 200 || upstream.status >= 300) {
+            const bodyText = await readUpstreamText(upstream);
+            console.error(`[lyrics-judge] upstream non-2xx: status=${upstream.status} body=${JSON.stringify(upstreamBodySnippet(bodyText))}`);
             sendJson(res, 502, { error: { code: 'judge-unavailable', message: 'The lyric judge did not answer' } });
             return;
         }
+        const responseText = await readUpstreamText(upstream);
         let responseBody;
         try {
-            responseBody = await upstream.json();
+            responseBody = JSON.parse(responseText ?? '');
         }
         catch {
+            console.error(`[lyrics-judge] upstream JSON parse failed: body=${JSON.stringify(upstreamBodySnippet(responseText))}`);
             sendJson(res, 502, { error: { code: 'judge-unavailable', message: 'The lyric judge did not answer' } });
             return;
         }
         const choice = parseChoice(responseBody, request.candidates.length);
         if (choice === null) {
+            const keys = isRecord(responseBody) ? Object.keys(responseBody) : [];
+            const result = isRecord(responseBody) ? responseBody.result : undefined;
+            const resultResponse = isRecord(result) ? result.response : undefined;
+            const resultResponseNote = typeof resultResponse === 'string'
+                ? `present, first 200 chars: ${JSON.stringify(resultResponse.slice(0, 200))}`
+                : 'absent or not a string';
+            console.error(`[lyrics-judge] upstream answer unparseable: keys=${JSON.stringify(keys)} result.response ${resultResponseNote}`);
             sendJson(res, 502, { error: { code: 'judge-unparseable', message: 'The lyric judge did not answer with a choice' } });
             return;
         }

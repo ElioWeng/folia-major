@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // test/unit/appleMusic/lyricsJudgeProxy.test.ts
 // Vercel 歌词裁判入口（api-ts/lyrics-judge.ts）的中间层行为：入参校验、提示词只由
@@ -38,7 +38,14 @@ const bodyOf = (res: { bodyText: string }): any => JSON.parse(res.bodyText);
 const jsonResponse = (status: number, data: unknown, retryAfter: string | null = null): LyricsJudgeFetchResponse => ({
     status,
     headers: { get: (name: string) => (name.toLowerCase() === 'retry-after' ? retryAfter : null) },
-    json: async () => data,
+    text: async () => JSON.stringify(data),
+});
+
+/** 上游 200 但 body 不是 JSON：走 JSON 解析失败那条路。 */
+const textResponse = (status: number, text: string): LyricsJudgeFetchResponse => ({
+    status,
+    headers: { get: () => null },
+    text: async () => text,
 });
 
 const upstreamChoice = (response: string): LyricsJudgeFetchResponse => jsonResponse(200, { success: true, result: { response }, errors: [], messages: [] });
@@ -231,6 +238,35 @@ describe('Lyrics judge Vercel wrapper', () => {
         const refused = await run(noSuccess, postReq(validBody()));
         expect(refused.res.statusCode).toBe(502);
         expect(refused.body.error.code).toBe('judge-unparseable');
+    });
+
+    it('maps a 200 with a non-JSON body to 502', async () => {
+        const notJson = createFakeUpstream({ apiBehavior: () => textResponse(200, 'not json') });
+        const { res, body } = await run(notJson, postReq(validBody()));
+        expect(res.statusCode).toBe(502);
+        expect(body.error.code).toBe('judge-unavailable');
+    });
+
+    it('logs the upstream status and body when the answer cannot be used', async () => {
+        const logged: string[] = [];
+        const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+            logged.push(args.map(String).join(' '));
+        });
+        try {
+            const failing = createFakeUpstream({ apiBehavior: () => jsonResponse(500, { success: false, errors: [{ message: 'boom' }] }) });
+            await run(failing, postReq(validBody()));
+            expect(logged.some(line => line.includes('upstream non-2xx') && line.includes('status=500') && line.includes('boom'))).toBe(true);
+
+            const notJson = createFakeUpstream({ apiBehavior: () => textResponse(200, 'not json') });
+            await run(notJson, postReq(validBody()));
+            expect(logged.some(line => line.includes('upstream JSON parse failed') && line.includes('not json'))).toBe(true);
+
+            const unparseable = createFakeUpstream({ apiBehavior: () => upstreamChoice('none of these') });
+            await run(unparseable, postReq(validBody()));
+            expect(logged.some(line => line.includes('upstream answer unparseable') && line.includes('result.response') && line.includes('none of these'))).toBe(true);
+        } finally {
+            spy.mockRestore();
+        }
     });
 
     it('maps a timeout to 504 and a dropped upstream to 502', async () => {
