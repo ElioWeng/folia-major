@@ -50,6 +50,20 @@ const textResponse = (status: number, text: string): LyricsJudgeFetchResponse =>
 
 const upstreamChoice = (response: string): LyricsJudgeFetchResponse => jsonResponse(200, { success: true, result: { response }, errors: [], messages: [] });
 
+/** granite 模型实际回的 chat.completion 形状：答案在 choices[0].message.content 里。 */
+const chatCompletionChoice = (content: string): LyricsJudgeFetchResponse => jsonResponse(200, {
+    success: true,
+    result: {
+        id: 'chatcmpl-test',
+        object: 'chat.completion',
+        created: 1796323796,
+        model: '@cf/ibm-granite/granite-4.0-h-micro',
+        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+    },
+    errors: [],
+    messages: [],
+});
+
 interface FakeUpstream {
     fetchImpl: LyricsJudgeFetch;
     apiCalls: Array<{ url: string; init: Parameters<LyricsJudgeFetch>[1] }>;
@@ -158,6 +172,52 @@ describe('Lyrics judge Vercel wrapper', () => {
         const rejected = await run(outOfRange, postReq(validBody()));
         expect(rejected.res.statusCode).toBe(502);
         expect(rejected.body.error.code).toBe('judge-unparseable');
+    });
+
+    it('reads the answer out of a chat.completion choices shape, response first', async () => {
+        const first = createFakeUpstream({ apiBehavior: () => chatCompletionChoice('1.') });
+        const { res, body } = await run(first, postReq(validBody()));
+        expect(res.statusCode).toBe(200);
+        expect(body).toEqual({ choice: 0 });
+
+        const second = createFakeUpstream({ apiBehavior: () => chatCompletionChoice('2') });
+        const picked = await run(second, postReq(validBody()));
+        expect(picked.res.statusCode).toBe(200);
+        expect(picked.body).toEqual({ choice: 1 });
+
+        const noNumber = createFakeUpstream({ apiBehavior: () => chatCompletionChoice('none of these') });
+        const rejected = await run(noNumber, postReq(validBody()));
+        expect(rejected.res.statusCode).toBe(502);
+        expect(rejected.body.error.code).toBe('judge-unparseable');
+
+        const malformed: Array<[string, unknown]> = [
+            ['empty choices', { success: true, result: { choices: [] }, errors: [], messages: [] }],
+            ['choice without a message', { success: true, result: { choices: [{ index: 0 }] }, errors: [], messages: [] }],
+            ['message content not a string', { success: true, result: { choices: [{ index: 0, message: { role: 'assistant', content: 1 } }] }, errors: [], messages: [] }],
+        ];
+        for (const [name, data] of malformed) {
+            const { res: malformedRes, body: malformedBody } = await run(
+                createFakeUpstream({ apiBehavior: () => jsonResponse(200, data) }),
+                postReq(validBody()),
+            );
+            expect(malformedRes.statusCode, name).toBe(502);
+            expect(malformedBody.error.code, name).toBe('judge-unparseable');
+        }
+
+        const both = createFakeUpstream({
+            apiBehavior: () => jsonResponse(200, {
+                success: true,
+                result: {
+                    response: '2',
+                    choices: [{ index: 0, message: { role: 'assistant', content: '1' } }],
+                },
+                errors: [],
+                messages: [],
+            }),
+        });
+        const preferred = await run(both, postReq(validBody()));
+        expect(preferred.res.statusCode).toBe(200);
+        expect(preferred.body).toEqual({ choice: 1 });
     });
 
     it('answers 503 without credentials and never calls upstream then', async () => {
