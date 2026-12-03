@@ -250,6 +250,13 @@ export interface ProviderCollection {
     trackCount?: number;
     albumCount?: number;
     isOwned?: boolean;
+    /**
+     * The storefront (two-letter country, lower case, as the share link
+     * carries it) this collection was opened from: the lyrics path hands it
+     * to the metadata lookup so a track is read from its own store, not
+     * from the US store. Left out everywhere else.
+     */
+    storefront?: string;
     creator?: ProviderUser;
     artists?: ProviderArtistSummary[];
     aliases?: string[];
@@ -402,12 +409,21 @@ export interface OnlineSearchProvider {
     searchPlaylists?(query: string, limit: number, offset: number): Promise<ProviderPage<ProviderCollection>>;
 }
 
+/**
+ * Options for looking a song up by id: `country` is the storefront
+ * (two-letter country code, any case) to read the song from. Left out, the
+ * provider reads its default store.
+ */
+export interface SongDetailOptions {
+    country?: string;
+}
+
 export interface OnlinePlaybackProvider {
     /**
      * The song by id, or null where the platform has no song by it. Takes the song's `UnifiedSong.id`
      * and also its `sourceRef.mediaId`; a platform whose two differ accepts both, in its own folder.
      */
-    getSongDetail(id: MediaId): Promise<UnifiedSong | null>;
+    getSongDetail(id: MediaId, options?: SongDetailOptions): Promise<UnifiedSong | null>;
     /**
      * Songs by id, many at once, in the order of `ids`: null for an id the platform has no song
      * by. An id is either kind `getSongDetail` takes. Left out where the platform looks songs up

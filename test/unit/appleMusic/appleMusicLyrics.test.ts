@@ -96,7 +96,7 @@ describe('resolving Apple Music lyrics', () => {
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
 
-        expect(omniMock.getSongDetail).toHaveBeenCalledWith('itunes', '1193701080');
+        expect(omniMock.getSongDetail).toHaveBeenCalledWith('itunes', '1193701080', { country: 'us' });
         expect(omniMock.searchProviderSongs).toHaveBeenCalledWith('netease', expect.stringContaining('Shape of You'), { limit: 5, offset: 0 });
         expect(resolved.status).toBe('ready');
         if (resolved.status !== 'ready') return;
@@ -237,7 +237,7 @@ describe('resolving Apple Music lyrics', () => {
         omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
-        expect(omniMock.getSongDetail).toHaveBeenCalledWith('itunes', '1193701080');
+        expect(omniMock.getSongDetail).toHaveBeenCalledWith('itunes', '1193701080', { country: 'us' });
         expect(omniMock.getCollectionTracks).not.toHaveBeenCalled();
         expect(resolved.status).toBe('ready');
     });
@@ -252,7 +252,7 @@ describe('resolving Apple Music lyrics', () => {
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
         expect(omniMock.getCollectionTracks).toHaveBeenCalledWith(
-            { providerId: 'itunes', id: '1193701079', name: 'shape-of-you', type: 'album' },
+            { providerId: 'itunes', id: '1193701079', name: 'shape-of-you', type: 'album', storefront: 'us' },
             { limit: 200, offset: 0 },
         );
         expect(resolved.status).toBe('ready');
@@ -260,6 +260,63 @@ describe('resolving Apple Music lyrics', () => {
         expect(resolved.track.trackId).toBe('1193701392');
         expect(resolved.track.name).toBe('Shape of You');
         expect(resolved.track.artist).toBe('Ed Sheeran');
+    });
+
+    it('looks a Taiwan link up in the Taiwan store, not the US store', async () => {
+        // A track that only exists in the Taiwan store answers nothing from the US
+        // store: the link's own storefront, not a default, has to reach the lookup.
+        const taiwanLink = 'https://music.apple.com/tw/album/shape-of-you/1193701079?i=1193701080';
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(taiwanLink));
+        expect(omniMock.getSongDetail).toHaveBeenCalledWith('itunes', '1193701080', { country: 'tw' });
+        expect(resolved.status).toBe('ready');
+    });
+
+    it('reads the album track list from the link’s own store when ?i= is not a store track id', async () => {
+        const taiwanLink = 'https://music.apple.com/tw/album/shape-of-you/1193701079?i=1193701080';
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage(albumTracks()));
+        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(taiwanLink));
+        expect(omniMock.getCollectionTracks).toHaveBeenCalledWith(
+            { providerId: 'itunes', id: '1193701079', name: 'shape-of-you', type: 'album', storefront: 'tw' },
+            { limit: 200, offset: 0 },
+        );
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.track.trackId).toBe('1193701392');
+    });
+
+    it('matches an encoded Chinese slug against the album track list', async () => {
+        // A share link carries a Chinese title percent-encoded (%E6%B3%A1%E6%B2%AB);
+        // the slug has to be decoded before it can name the track 泡沫 in the
+        // album's track list, or the fallback misses every Chinese song.
+        const foamLink = 'https://music.apple.com/hk/album/%E6%B3%A1%E6%B2%AB/6775778892?i=6775779188';
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage([
+            song({ id: '6775779188', name: '泡沫', durationMs: 258866, artists: [{ id: '1', name: 'G.E.M.' }], album: { id: '1', name: 'Xposed', coverUrl: '' } }),
+        ]));
+        omniMock.searchProviderSongs.mockResolvedValueOnce({
+            items: [neteaseSong({ id: '233931', name: '泡沫', durationMs: 258866, artists: [{ id: '1', name: 'G.E.M.邓紫棋' }], album: { id: '1', name: 'Xposed', coverUrl: '' } })],
+            hasMore: false,
+            nextOffset: 1,
+        });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(foamLink));
+        expect(omniMock.getCollectionTracks).toHaveBeenCalledWith(
+            { providerId: 'itunes', id: '6775778892', name: '泡沫', type: 'album', storefront: 'hk' },
+            { limit: 200, offset: 0 },
+        );
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.track.trackId).toBe('6775779188');
+        expect(resolved.track.name).toBe('泡沫');
     });
 
     it('has no song info when the album track list names no slug match', async () => {
@@ -340,7 +397,7 @@ describe('resolving Apple Music lyrics', () => {
         omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_ONLY_LINK));
-        expect(omniMock.getSongDetail).toHaveBeenCalledWith('itunes', '1193701080');
+        expect(omniMock.getSongDetail).toHaveBeenCalledWith('itunes', '1193701080', { country: 'us' });
         expect(resolved.status).toBe('ready');
     });
 

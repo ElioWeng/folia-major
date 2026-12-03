@@ -80,8 +80,10 @@ export const itunesProvider: OnlineMusicProvider = {
         // interface offers no higher tier for iTunes songs.
         audioQualityLevels: ['standard'],
         previewNoticeKey: 'status.itunesPreviewOnly',
-        async getSongDetail(id) {
-            const detail = await requestItunes<Record<string, unknown> | null>('track_detail', { id: String(id) });
+        async getSongDetail(id, options) {
+            const detail = await requestItunes<Record<string, unknown> | null>(
+                'track_detail', { id: String(id), country: options?.country },
+            );
             if (!detail) return null;
             return normalizeItunesSong(detail);
         },
@@ -113,8 +115,10 @@ export const itunesProvider: OnlineMusicProvider = {
             if (!detail) return null;
             return normalizeItunesCollection(detail, 'album');
         },
-        async getAlbumTracks(id, limit = 20, offset = 0) {
-            const page = await requestItunes<ProviderPage<unknown>>('album_tracks', { id: String(id), limit, offset });
+        async getAlbumTracks(id, limit = 20, offset = 0, collection) {
+            const page = await requestItunes<ProviderPage<unknown>>(
+                'album_tracks', { id: String(id), limit, offset, country: collection?.storefront },
+            );
             return { ...page, items: page.items.map(normalizeItunesSong) };
         },
         async getArtistDetail(id) {

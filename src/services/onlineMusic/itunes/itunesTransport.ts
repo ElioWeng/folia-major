@@ -67,6 +67,15 @@ const numberParam = (params: unknown, key: string, fallback: number): number => 
 
 const clampLimit = (limit: number): number => Math.min(MAX_LIMIT, Math.max(1, limit));
 
+// A two-letter storefront country (tw, us, …): the caller hands the link's own,
+// anything else reads as the US store, which is what every call has used so far.
+// The API takes upper case; the check keeps the shape, the value itself is the
+// caller's to name.
+const countryParam = (params: unknown): string => {
+    const value = stringParam(params, 'country').toUpperCase();
+    return /^[A-Z]{2}$/.test(value) ? value : 'US';
+};
+
 // Reads a 429 Retry-After (delta seconds or HTTP date); anything unreadable is left out.
 const retryAfterMs = (response: Response): number | undefined => {
     const raw = response.headers.get('Retry-After')?.trim();
@@ -148,10 +157,11 @@ const searchOf = async (operation: ItunesOperation, params: unknown): Promise<Pr
 };
 
 // 详情回答：`results` 只有一条（查无此 id 时 `resultCount` 为 0），取第一条；
-// 没有第一条就是“没有这首歌”，回 null，不算失败。
+// 没有第一条就是“没有这首歌”，回 null，不算失败。按调用方给的地区查：不给
+// 地区就是美国区，和以前一样。
 const detailOf = async (operation: ItunesOperation, params: unknown): Promise<unknown> => {
     const id = stringParam(params, 'id');
-    const searchParams = new URLSearchParams({ id });
+    const searchParams = new URLSearchParams({ id, country: countryParam(params) });
     const payload = await fetchItunes('/lookup', searchParams);
     const results = Array.isArray(record(payload).results) ? (record(payload).results as unknown[]) : [];
     return results.length > 0 ? results[0] : null;
@@ -170,6 +180,7 @@ const listOf = async (operation: ItunesOperation, params: unknown): Promise<Prov
         id,
         entity: operation === 'artist_albums' ? 'album' : 'song',
         limit: String(fetchLimit),
+        country: countryParam(params),
     });
     const payload = await fetchItunes('/lookup', searchParams);
     const results = Array.isArray(record(payload).results) ? (record(payload).results as unknown[]) : [];

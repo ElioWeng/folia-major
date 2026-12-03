@@ -63,6 +63,23 @@ describe('parseAppleMusicLink', () => {
         expect(result.target.embedUrl).toBe('https://embed.music.apple.com/cn/album/%E5%91%A8%E6%9D%B0%E4%BC%A6%E7%9A%84%E5%BA%8A%E8%BE%B9%E6%95%85%E4%BA%8B/123456789?i=123456790');
     });
 
+    it('decodes a percent-encoded slug for matching, while the embed address stays encoded', () => {
+        const result = parseAppleMusicLink('https://music.apple.com/hk/album/%E6%B3%A1%E6%B2%AB/6775778892?i=6775779188');
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.target.storefront).toBe('hk');
+        expect(result.target.slug).toBe('泡沫');
+        expect(result.target.embedUrl).toBe('https://embed.music.apple.com/hk/album/%E6%B3%A1%E6%B2%AB/6775778892?i=6775779188');
+    });
+
+    it('keeps a malformed slug escape as-is instead of rejecting the link', () => {
+        const result = parseAppleMusicLink('https://music.apple.com/hk/album/%E6%B3%A1%E6/6775778892?i=6775779188');
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.target.slug).toBe('%E6%B3%A1%E6');
+        expect(result.target.embedUrl).toBe('https://embed.music.apple.com/hk/album/%25E6%25B3%25A1%25E6/6775778892?i=6775779188');
+    });
+
     it('tolerates an http:// link, normalizing it to https://', () => {
         const result = parseAppleMusicLink('http://music.apple.com/us/album/blinding-lights/1499378108');
         expect(result.ok).toBe(true);
