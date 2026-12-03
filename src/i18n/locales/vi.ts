@@ -22,9 +22,10 @@ export default {
   "appleMusicLyrics": {
     "loading": "Đang tìm lời cho bài hát này…",
     "noInfo": "Không nhận diện được bài hát này nên không hiển thị được lời bài hát.",
-    "noLyrics": "NetEase Cloud Music không có lời cho bài hát này.",
+    "noLyrics": "Cả NetEase Cloud Music lẫn QQ Music đều không có lời cho bài hát này.",
     "retry": "Thử lại",
     "source": "Lời bài hát từ NetEase Cloud Music: “{{song}}” — {{artist}}",
+    "sourceQq": "Lời bài hát từ QQ Music: “{{song}}” — {{artist}}",
     "manualHint": "Lời bài hát không tự chạy theo nhạc: hãy nhấn Bắt đầu khi phát, rồi nhấn vào dòng bất kỳ để nhảy tới dòng đó. Nếu bạn tạm dừng hoặc tua trong trình phát Apple Music, lời sẽ không chạy theo — hãy nhấn vào dòng đang hát để căn lại.",
     "start": "Bắt đầu bấm giờ",
     "pause": "Tạm dừng bấm giờ",

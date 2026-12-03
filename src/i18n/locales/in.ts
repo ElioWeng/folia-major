@@ -22,9 +22,10 @@ export default {
   "appleMusicLyrics": {
     "loading": "Mencari lirik lagu ini…",
     "noInfo": "Tidak dapat mengenali lagu ini, jadi lirik tidak dapat ditampilkan.",
-    "noLyrics": "NetEase Cloud Music tidak memiliki lirik untuk lagu ini.",
+    "noLyrics": "NetEase Cloud Music maupun QQ Music tidak memiliki lirik untuk lagu ini.",
     "retry": "Coba lagi",
     "source": "Lirik dari NetEase Cloud Music: “{{song}}” — {{artist}}",
+    "sourceQq": "Lirik dari QQ Music: “{{song}}” — {{artist}}",
     "manualHint": "Lirik tidak mengikuti lagu dengan sendirinya: ketuk Mulai saat memutar, lalu ketuk baris mana pun untuk melompat ke baris itu. Jika kamu menjeda atau menggeser di pemutar Apple Music, lirik tidak akan ikut bergerak — ketuk baris yang sedang dinyanyikan untuk menyelaraskannya lagi.",
     "start": "Mulai penghitung",
     "pause": "Jeda penghitung",

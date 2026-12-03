@@ -3,6 +3,7 @@ import { findLatestActiveLineIndex } from '../../../utils/appPlaybackHelpers';
 import type { AppleMusicEmbedTarget } from '../../../services/onlineMusic/appleMusic/appleMusicEmbed';
 import {
     resolveAppleMusicLyrics,
+    type AppleMusicLyricsProvider,
     type AppleMusicLyricsResolution,
     type AppleMusicTrackInfo,
 } from '../../../services/onlineMusic/appleMusic/appleMusicLyrics';
@@ -23,6 +24,7 @@ export interface AppleMusicEmbedLyricsControls {
     matchedSongName: string;
     matchedArtistName: string;
     lyrics: LyricData | null;
+    lyricsProvider: AppleMusicLyricsProvider | '';
     elapsedSec: number;
     durationSec: number;
     running: boolean;
@@ -124,6 +126,7 @@ export const useAppleMusicEmbedLyrics = (target: AppleMusicEmbedTarget | null): 
         matchedSongName: resolution?.status === 'ready' ? resolution.matchedSongName : '',
         matchedArtistName: resolution?.status === 'ready' ? resolution.matchedArtistName : '',
         lyrics: resolution?.status === 'ready' ? resolution.lyrics : null,
+        lyricsProvider: resolution?.status === 'ready' ? resolution.lyricsProvider : '',
         elapsedSec,
         durationSec,
         running,

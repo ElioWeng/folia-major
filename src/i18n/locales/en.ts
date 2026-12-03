@@ -22,9 +22,10 @@ export default {
   "appleMusicLyrics": {
     "loading": "Looking up lyrics for this song…",
     "noInfo": "Could not identify this song, so no lyrics can be shown.",
-    "noLyrics": "NetEase Cloud Music has no lyrics for this song.",
+    "noLyrics": "Neither NetEase Cloud Music nor QQ Music has lyrics for this song.",
     "retry": "Retry",
     "source": "Lyrics from NetEase Cloud Music: “{{song}}” — {{artist}}",
+    "sourceQq": "Lyrics from QQ Music: “{{song}}” — {{artist}}",
     "manualHint": "The lyrics do not follow the song by themselves: tap Start when you play, then tap any line to jump the timer to it. If you pause or seek in the Apple Music player, the lyrics will not move with it — tap the line being sung to line them up again.",
     "start": "Start timer",
     "pause": "Pause timer",
