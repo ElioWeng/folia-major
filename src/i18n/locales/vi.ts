@@ -34,6 +34,8 @@ export default {
     "playChecking": "Đang kiểm tra xem NetEase có phát được bài này không…",
     "playStarting": "Đang mở trên NetEase Cloud Music…",
     "playingOnNetease": "Đang phát trên NetEase Cloud Music — lời bài hát chạy theo vị trí phát.",
+    "playingOnNeteasePreview": "Đang nghe thử trên NetEase Cloud Music — lời bài hát chạy theo vị trí phát. Chỉ nghe thử: đăng nhập tài khoản thành viên để nghe cả bài.",
+    "pauseAppleMusicFirst": "Hãy tạm dừng phần phát Apple Music ở trên trước — nó vẫn phát tiếp.",
     "playStartFailed": "NetEase Cloud Music không phát được bài này.",
     "playAppleFallback": "Bạn vẫn có thể nghe trên Apple Music ở trên."
   },

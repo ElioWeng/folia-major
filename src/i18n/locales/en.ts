@@ -34,6 +34,8 @@ export default {
     "playChecking": "Checking whether NetEase can play this…",
     "playStarting": "Opening on NetEase Cloud Music…",
     "playingOnNetease": "Playing on NetEase Cloud Music — the lyrics follow the playback position.",
+    "playingOnNeteasePreview": "Playing a preview on NetEase Cloud Music — the lyrics follow the playback position. Only a preview: sign in with a member account to hear the whole song.",
+    "pauseAppleMusicFirst": "Pause the Apple Music playback above first — it keeps playing on its own.",
     "playStartFailed": "NetEase Cloud Music could not start this song.",
     "playAppleFallback": "You can still listen to it on Apple Music above."
   },

@@ -34,6 +34,8 @@ export default {
     "playChecking": "正在确认网易云能不能播…",
     "playStarting": "正在网易云打开…",
     "playingOnNetease": "正在网易云播放，歌词跟着播放进度走。",
+    "playingOnNeteasePreview": "正在网易云试听，歌词跟着播放进度走。仅试听，登录会员账号可听整首。",
+    "pauseAppleMusicFirst": "请先暂停上面 Apple Music 的播放，不然会两边同时响。",
     "playStartFailed": "网易云没能播起这首。",
     "playAppleFallback": "仍可用上面的 Apple Music 听。"
   },

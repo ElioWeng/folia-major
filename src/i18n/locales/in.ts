@@ -34,6 +34,8 @@ export default {
     "playChecking": "Memeriksa apakah NetEase dapat memutar lagu ini…",
     "playStarting": "Membuka di NetEase Cloud Music…",
     "playingOnNetease": "Memutar di NetEase Cloud Music — lirik mengikuti posisi pemutaran.",
+    "playingOnNeteasePreview": "Memutar cuplikan di NetEase Cloud Music — lirik mengikuti posisi pemutaran. Hanya cuplikan: masuk dengan akun anggota untuk mendengar lagu utuh.",
+    "pauseAppleMusicFirst": "Jeda dulu pemutaran Apple Music di atas — pemutar itu terus berbunyi sendiri.",
     "playStartFailed": "NetEase Cloud Music tidak dapat memulai lagu ini.",
     "playAppleFallback": "Kamu masih bisa mendengarkannya di Apple Music di atas."
   },

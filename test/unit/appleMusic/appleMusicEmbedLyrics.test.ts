@@ -24,6 +24,7 @@ const storage = vi.hoisted(() => {
 
 const resolveMock = vi.hoisted(() => vi.fn());
 const audioSourceMock = vi.hoisted(() => vi.fn());
+const previewAudioMock = vi.hoisted(() => vi.fn(() => false));
 const prefetchMock = vi.hoisted(() => ({ updatePrefetchedAudioUrl: vi.fn() }));
 
 // The panel itself is real (words, clock, buttons); only the resolution behind it
@@ -34,8 +35,9 @@ vi.mock('@/services/onlineMusic/appleMusic/appleMusicLyrics', () => ({
 
 // The play probe asks NetEase for the audio address through omni; the prefetch
 // cache is told the answer so the play that follows does not ask again.
-// The failure texts ask omni for the provider's display name too.
-vi.mock('@/services/onlineMusic/omni', () => ({ omni: { getAudioSource: audioSourceMock, getProviderLabel: () => 'NetEase Cloud Music' } }));
+// The failure texts ask omni for the provider's display name too. A trial clip is
+// told by the address itself or by the probe's preview flag.
+vi.mock('@/services/onlineMusic/omni', () => ({ omni: { getAudioSource: audioSourceMock, getProviderLabel: () => 'NetEase Cloud Music', isPreviewAudioSource: previewAudioMock } }));
 vi.mock('@/services/prefetchService', () => prefetchMock);
 
 import i18n from '@/i18n/config';
@@ -52,7 +54,10 @@ import type { UnifiedSong } from '@/types';
 // Pause stops it, and the auto-scroll switch flips. The "play on NetEase" button
 // appears only for a NetEase match with a play path: it probes the audio address
 // and plays the matched copy, follows the player once it is playing, and says
-// why when the copy cannot be played.
+// why when the copy cannot be played. A trial clip is named as one while it
+// follows, and the panel tells the listener to pause the Apple Music playback
+// above first; a probe whose link has moved on is dropped, and a line tap while
+// following without a seek path does nothing.
 
 void i18n;
 void storage;
@@ -149,6 +154,8 @@ describe('the Apple Music lyrics panel', () => {
         root = createRoot(place);
         resolveMock.mockReset();
         audioSourceMock.mockReset();
+        previewAudioMock.mockReset();
+        previewAudioMock.mockReturnValue(false);
         prefetchMock.updatePrefetchedAudioUrl.mockClear();
         audioSourceMock.mockResolvedValue({ url: 'https://example.com/audio.mp3' });
     });
@@ -362,6 +369,118 @@ describe('the Apple Music lyrics panel', () => {
         });
         click(lineButton('So the bar is where I go')!);
         expect(seek).toHaveBeenCalledWith(2);
+        expect(place.textContent).not.toContain('0:02 / 3:53');
+    });
+
+    it('says the copy is only a trial when the probe says the address is one', async () => {
+        audioSourceMock.mockResolvedValueOnce({ url: 'https://example.com/audio.mp3', preview: true });
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        drawWithPlay(targetOf(SONG_LINK));
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        act(() => {
+            usePlaybackStore.setState({ currentSong: matchedSong });
+            currentTime.set(60);
+        });
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNeteasePreview'));
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.playingOnNetease'));
+    });
+
+    it('says the copy is only a trial when its address is a known trial clip', async () => {
+        previewAudioMock.mockReturnValueOnce(true);
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        drawWithPlay(targetOf(SONG_LINK));
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        act(() => {
+            usePlaybackStore.setState({ currentSong: matchedSong });
+            currentTime.set(60);
+        });
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNeteasePreview'));
+    });
+
+    it('tells the listener to pause the Apple Music playback first', async () => {
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        drawWithPlay(targetOf(SONG_LINK));
+        await flush();
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.pauseAppleMusicFirst'));
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        act(() => {
+            usePlaybackStore.setState({ currentSong: matchedSong });
+            currentTime.set(60);
+        });
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playingOnNetease'));
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.pauseAppleMusicFirst'));
+    });
+
+    it('drops the probe answer when a new link is pasted while it is running', async () => {
+        let resolveProbe: (source: { url: string }) => void = () => {};
+        audioSourceMock.mockReturnValueOnce(new Promise<{ url: string }>(resolve => {
+            resolveProbe = resolve;
+        }));
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        const play = vi.fn();
+        const seek = vi.fn();
+        act(() => {
+            root.render(React.createElement(AppleMusicEmbedLyrics, { target: targetOf(SONG_LINK), onPlayTrack: play, onSeekTrack: seek }));
+        });
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.playChecking'));
+        // A new link while the probe is still running: the panel resolves the new song.
+        const otherSong: UnifiedSong = {
+            ...matchedSong,
+            id: '654321',
+            name: 'Shape of You (Live)',
+            sourceRef: { kind: 'online', providerId: 'netease', mediaId: '654321' },
+        };
+        resolveMock.mockResolvedValueOnce({ ...readyResolution, matchedSong: otherSong, matchedSongName: 'Shape of You (Live)' });
+        act(() => {
+            root.render(React.createElement(AppleMusicEmbedLyrics, { target: targetOf('https://music.apple.com/us/album/shape-of-you-live/1193701079?i=1193701081'), onPlayTrack: play, onSeekTrack: seek }));
+        });
+        await flush();
+        expect(place.textContent).toContain('Shape of You (Live)');
+        await act(async () => {
+            resolveProbe({ url: 'https://example.com/audio.mp3' });
+        });
+        await flush();
+        expect(play).not.toHaveBeenCalled();
+        expect(place.querySelector('[role="alert"]')).toBeNull();
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.playStarting'));
+    });
+
+    it('a line tap while following without a seek path does nothing', async () => {
+        resolveMock.mockResolvedValueOnce(readyResolution);
+        const play = vi.fn();
+        act(() => {
+            root.render(React.createElement(AppleMusicEmbedLyrics, { target: targetOf(SONG_LINK), onPlayTrack: play }));
+        });
+        await flush();
+        click(buttonNamed(i18n.t('appleMusicLyrics.playOnNetease'))!);
+        await flush();
+        act(() => {
+            usePlaybackStore.setState({ currentSong: matchedSong });
+            currentTime.set(60);
+        });
+        act(() => {
+            vi.advanceTimersByTime(250);
+        });
+        expect(place.textContent).toContain('1:00 / 3:53');
+        click(lineButton('So the bar is where I go')!);
+        expect(place.textContent).toContain('1:00 / 3:53');
         expect(place.textContent).not.toContain('0:02 / 3:53');
     });
 });

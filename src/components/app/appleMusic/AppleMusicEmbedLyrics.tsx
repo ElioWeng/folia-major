@@ -75,6 +75,10 @@ const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target, o
     }
 
     const lines = lyrics.lyrics?.lines ?? [];
+    // The following line names the trial when the copy is only a clip.
+    const followingHint = lyrics.followingPlayer
+        ? (lyrics.playingPreview ? 'appleMusicLyrics.playingOnNeteasePreview' : 'appleMusicLyrics.playingOnNetease')
+        : 'appleMusicLyrics.manualHint';
     return (
         <div className="relative mt-2 overflow-hidden rounded-xl">
             {lyrics.track?.coverUrl ? (
@@ -111,10 +115,13 @@ const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target, o
                     </div>
                 </div>
                 <p className="text-xs opacity-70">
-                    {lyrics.followingPlayer
-                        ? t('appleMusicLyrics.playingOnNetease')
-                        : t('appleMusicLyrics.manualHint')}
+                    {t(followingHint)}
                 </p>
+                {lyrics.canPlayOnNetease && (
+                    <p className="text-xs opacity-70">
+                        {t('appleMusicLyrics.pauseAppleMusicFirst')}
+                    </p>
+                )}
                 {lyrics.canPlayOnNetease && lyrics.playState !== 'following' && (
                     <div className="flex flex-wrap items-center gap-2">
                         {lyrics.playState === 'failed' && lyrics.playFailure && (
