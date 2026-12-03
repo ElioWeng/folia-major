@@ -102,7 +102,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/services/onlineMusic/account/accountRead.ts': { n: { netease: 2 }, kind: 'doc' },
     'src/services/onlineMusic/account/keptAfterRead.ts': { n: { qq: 1, kugou: 1, ytm: 1 }, kind: 'doc' },
     'src/services/onlineMusic/appleMusic/appleMusicEmbed.ts': { n: { itunes: 2 }, kind: 'stored', why: 'the legacy itunes.apple.com host a pasted share link may still carry' },
-    'src/services/onlineMusic/appleMusic/appleMusicLyrics.ts': { n: { netease: 1, itunes: 1 }, kind: 'question', why: 'the pasted link resolves through the metadata lookup, and its words are searched on the lyric provider the panel names, both by id through omni (2026-12-03)' },
+    'src/services/onlineMusic/appleMusic/appleMusicLyrics.ts': { n: { netease: 1, itunes: 2 }, kind: 'question', why: 'the pasted link resolves through the metadata lookup, and its words are searched on the lyric provider the panel names, both by id through omni; the album fallback reads the album track list through omni too (2026-12-03)' },
     'src/services/onlineMusic/appleMusic/appleMusicProvider.ts': { n: { itunes: 1 }, kind: 'lyric', why: 'the TTML `itunes:timing` attribute, not the iTunes store' },
     'src/services/onlineMusic/spotifyWeb/spotifyWebAuth.ts': { n: { spotify: 31 }, kind: 'text', why: 'the platform\'s own name in its PKCE and token sentences' },
     'src/services/onlineMusic/spotifyWeb/spotifyWebExternalPlayback.ts': { n: { spotify: 26 }, kind: 'text', why: 'the platform\'s own name in its player and error sentences' },

@@ -10,6 +10,7 @@ import { parseAppleMusicLink } from '@/services/onlineMusic/appleMusic/appleMusi
 
 const omniMock = vi.hoisted(() => ({
     getSongDetail: vi.fn(),
+    getCollectionTracks: vi.fn(),
     searchProviderSongs: vi.fn(),
     getLyrics: vi.fn(),
 }));
@@ -21,6 +22,7 @@ const { resolveAppleMusicLyrics } = await import('@/services/onlineMusic/appleMu
 const SONG_LINK = 'https://music.apple.com/us/album/shape-of-you/1193701079?i=1193701080';
 const ALBUM_LINK = 'https://music.apple.com/us/album/shape-of-you/1193701079';
 const SONG_ONLY_LINK = 'https://music.apple.com/us/song/shape-of-you/1193701080';
+const NO_SLUG_LINK = 'https://music.apple.com/us/album/1193701079?i=1193701080';
 
 const targetOf = (link: string) => {
     const parsed = parseAppleMusicLink(link);
@@ -47,6 +49,15 @@ const neteaseSong = (overrides: Partial<UnifiedSong> = {}): UnifiedSong => ({
     sourceRef: { kind: 'online', providerId: 'netease', mediaId: '123456' },
     ...overrides,
 });
+
+const albumTracks = (): UnifiedSong[] => [
+    song({ id: '1193701326', name: 'Eraser', durationMs: 227000 }),
+    song({ id: '1193701328', name: 'Castle on the Hill', durationMs: 261000 }),
+    song({ id: '1193701392', name: 'Shape of You', durationMs: 233000 }),
+    song({ id: '1193701400', name: 'Perfect', durationMs: 263000 }),
+];
+
+const albumTracksPage = (items: UnifiedSong[]) => ({ items, hasMore: false, nextOffset: items.length });
 
 const timedLyrics = (): LyricData => ({
     lines: [
@@ -94,7 +105,100 @@ describe('resolving Apple Music lyrics', () => {
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
         expect(omniMock.getSongDetail).toHaveBeenCalledWith('itunes', '1193701080');
+        expect(omniMock.getCollectionTracks).not.toHaveBeenCalled();
         expect(resolved.status).toBe('ready');
+    });
+
+    it('falls back to the album track list when ?i= is not a store track id', async () => {
+        // The share link's ?i=1193701080 answers resultCount 0 on the real Lookup;
+        // the store track id is 1193701392, found in the album's track list by slug.
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage(albumTracks()));
+        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.getCollectionTracks).toHaveBeenCalledWith(
+            { providerId: 'itunes', id: '1193701079', name: 'shape-of-you', type: 'album' },
+            { limit: 200, offset: 0 },
+        );
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.track.trackId).toBe('1193701392');
+        expect(resolved.track.name).toBe('Shape of You');
+        expect(resolved.track.artist).toBe('Ed Sheeran');
+    });
+
+    it('has no song info when the album track list names no slug match', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage([
+            song({ id: '1193701326', name: 'Eraser', durationMs: 227000 }),
+            song({ id: '1193701328', name: 'Castle on the Hill', durationMs: 261000 }),
+        ]));
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.getLyrics).not.toHaveBeenCalled();
+        expect(resolved).toEqual({ status: 'no-info' });
+    });
+
+    it('has no song info when the album track list fails to load', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockRejectedValueOnce(new Error('album tracks down'));
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(resolved).toEqual({ status: 'no-info' });
+    });
+
+    it('does not read an album for a /song/ link whose lookup answers nothing', async () => {
+        // A /song/ link carries no album id, so there is nothing to fall back to:
+        // its id is the track id by Apple's own URL form.
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_ONLY_LINK));
+        expect(omniMock.getCollectionTracks).not.toHaveBeenCalled();
+        expect(resolved).toEqual({ status: 'no-info' });
+    });
+
+    it('does not fall back without a slug to match against', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(NO_SLUG_LINK));
+        expect(omniMock.getCollectionTracks).not.toHaveBeenCalled();
+        expect(resolved).toEqual({ status: 'no-info' });
+    });
+
+    it('matches the studio track by slug, not a live cut of the same name', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage([
+            song({ id: '1784251799', name: 'Shape of You (Live)', durationMs: 236000 }),
+            song({ id: '1193701392', name: 'Shape of You', durationMs: 233000 }),
+        ]));
+        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.track.trackId).toBe('1193701392');
+    });
+
+    it('matches a hyphenated title by slug', async () => {
+        // A hyphen inside the title is a word separator on both sides: without the
+        // title-side replacement, "Re-Write the Stars" normalises to "rewrite the
+        // stars" while the slug gives "re write the stars", and the song is missed.
+        const hyphenatedLink = 'https://music.apple.com/us/album/re-write-the-stars/1193701079?i=1193701080';
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage([
+            song({ id: '1193701444', name: 'Re-Write the Stars', durationMs: 233000 }),
+        ]));
+        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong({ name: 'Re-Write the Stars' })], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(hyphenatedLink));
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.track.trackId).toBe('1193701444');
+        expect(resolved.track.name).toBe('Re-Write the Stars');
     });
 
     it('reads the id straight from a /song/ link', async () => {
@@ -115,12 +219,14 @@ describe('resolving Apple Music lyrics', () => {
 
     it('has no song info when the lookup answers nothing', async () => {
         omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage([]));
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
         expect(resolved).toEqual({ status: 'no-info' });
     });
 
     it('has no song info when the lookup fails', async () => {
         omniMock.getSongDetail.mockRejectedValueOnce(new Error('lookup down'));
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage([]));
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
         expect(resolved).toEqual({ status: 'no-info' });
     });
