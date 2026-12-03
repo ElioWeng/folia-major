@@ -8,6 +8,7 @@ import {
     useLibraryAccountSelector,
 } from '../../library/core/account/useLibraryAccount';
 import { omni } from '../../services/onlineMusic/omni';
+import { useSearchNavigationStore } from '../../stores/useSearchNavigationStore';
 import { useKitReducedMotion } from '../modal/settings/kit/motion';
 import { loginDoneLanding, loginDonePlays } from './done/loginDoneFrame';
 import { createLoginHostState } from './loginHostState';
@@ -139,6 +140,12 @@ const LoginHost: React.FC<LoginHostProps> = ({ account }) => {
             onRestartService={() => void account.restartLocalService()}
             onSwitch={host.switchToChosen}
             onSignOut={host.signOutChosen}
+            // 粘贴链接的平台那一幅的「去粘贴链接」：关掉窗口，打开搜索页那个平台；不切换当前平台、不开始登录。
+            onOpenLinkPaste={() => {
+                host.doneEnded();
+                closeLoginWindow();
+                if (providerId) useSearchNavigationStore.getState().openSearchSource(providerId);
+            }}
             // 同步选中的这个平台（不一定是正在用的那个），结果用一句提示说。
             onSync={() => { if (providerId) void syncAccountData(account, providerId, t); }}
             syncingProviderId={syncingProviderId}

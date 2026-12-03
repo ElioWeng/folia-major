@@ -2071,6 +2071,8 @@ export default {
     "rowSignedIn": "已登录",
     "rowRanOut": "登录已过期",
     "rowSignedOut": "未登录",
+    "linkPasteNote": "粘贴 music.apple.com 的歌曲或专辑链接就能听。浏览器里登着会员 Apple ID 就是整首，否则只有 30 秒试听。",
+    "linkPasteOpen": "去粘贴链接",
     "signInRanOut": "登录已过期",
     "readingAccount": "正在读取账号…",
     "checkingAccount": "正在检查这个账号能否播放…",

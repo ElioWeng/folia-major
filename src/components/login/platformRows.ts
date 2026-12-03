@@ -4,25 +4,27 @@ import type { OnlineProviderId, ProviderAccountSummary } from '../../types/onlin
 // 一个平台作为一行时的规则，主页的登录按钮、切换器和登录窗口的那一列共用：它此刻是什么状态，
 // 它们排成什么顺序，切换器上画哪一个。都是纯函数。
 
-/** 一行（一个平台）此刻的状态。'off'：这个构建够不着它（没有配置），不能选。 */
-export type RowStatus = 'signed-in' | 'ran-out' | 'signed-out' | 'accountless' | 'off';
+/** 一行（一个平台）此刻的状态。'off'：这个构建够不着它（没有配置），不能选；'link-paste'：粘贴链接的平台，伴侣没配好时不用登录、能选，右边是粘贴链接的说明。 */
+export type RowStatus = 'signed-in' | 'ran-out' | 'signed-out' | 'accountless' | 'link-paste' | 'off';
 
 export const rowStatus = (provider: ProviderAccountSummary): RowStatus => {
+    // 粘贴链接的平台在伴侣没配好时不用登录：能选，不走登录流程。伴侣配好了就还是按账号走。
+    if (provider.linkPaste === true && !provider.availability.configured) return 'link-paste';
     if (!provider.availability.configured) return 'off';
     if (provider.requiresAccount === false) return 'accountless';
     if (provider.status === 'authenticated') return 'signed-in';
     return provider.error === 'auth-required' ? 'ran-out' : 'signed-out';
 };
 
-const RANK: Record<RowStatus, number> = { 'signed-in': 1, 'ran-out': 2, 'signed-out': 3, accountless: 3, off: 3 };
+const RANK: Record<RowStatus, number> = { 'signed-in': 1, 'ran-out': 2, 'signed-out': 3, accountless: 3, 'link-paste': 3, off: 3 };
 
 /**
  * 那一列的顺序：正在用的（也就是上次用的）平台在最前，然后是已登录的、登录失效的，其余按注册的顺序。
- * 这个运行环境根本用不了的平台（runtime-unavailable）不列出来。
+ * 这个运行环境根本用不了的平台（runtime-unavailable）不列出来，粘贴链接的除外：它不用伴侣也能用。
  */
 export const orderRows = (providers: readonly ProviderAccountSummary[], firstId: OnlineProviderId | null): ProviderAccountSummary[] => (
     providers
-        .filter(provider => provider.availability.reason !== 'runtime-unavailable')
+        .filter(provider => provider.availability.reason !== 'runtime-unavailable' || provider.linkPaste === true)
         .map((provider, index) => ({ provider, index, rank: provider.providerId === firstId ? 0 : RANK[rowStatus(provider)] }))
         .sort((a, b) => a.rank - b.rank || a.index - b.index)
         .map(entry => entry.provider)

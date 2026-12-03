@@ -21,6 +21,8 @@ const ROWS = [
     row('out', { error: 'auth-required' }),
     row('free', { requiresAccount: false }),
     row('off', { availability: { configured: false, reason: 'not-configured' } }),
+    // 粘贴链接的行：伴侣没配好，不用登录。
+    row('paste', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } }),
     // Signs in with a form (account and password): choosing it starts no sign-in.
     row('form'),
 ];
@@ -107,6 +109,14 @@ describe('the sign-in window\'s host', () => {
         host.choose('out');
         expect(host.getState().chosen).toEqual({ providerId: 'out', lead: 'sign-in' });
         expect(said).toEqual(['stop', 'start code-a', 'stop', 'stop', 'start out']);
+    });
+
+    it('a link-paste row shows its pane without starting a sign-in', () => {
+        const { host, said } = setup();
+        host.opened(null);
+        host.choose('paste');
+        expect(host.getState().chosen).toEqual({ providerId: 'paste', lead: 'link-paste' });
+        expect(said).toEqual(['stop', 'stop']);
     });
 
     it('a row out of reach, and a platform that is not listed, cannot be chosen', () => {

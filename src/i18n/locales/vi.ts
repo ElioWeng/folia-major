@@ -2071,6 +2071,8 @@ export default {
     "rowSignedIn": "Đã đăng nhập",
     "rowRanOut": "Đăng nhập đã hết hạn",
     "rowSignedOut": "Chưa đăng nhập",
+    "linkPasteNote": "Dán liên kết bài hát hoặc album music.apple.com để phát. Nếu trình duyệt đã đăng nhập Apple ID có gói thành viên, bạn nghe full bài; nếu không, chỉ nghe thử 30 giây.",
+    "linkPasteOpen": "Đi dán liên kết",
     "signInRanOut": "Đăng nhập đã hết hạn",
     "readingAccount": "Đang đọc thông tin tài khoản…",
     "checkingAccount": "Đang kiểm tra tài khoản này có phát được không…",

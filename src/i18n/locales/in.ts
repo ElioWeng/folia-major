@@ -2071,6 +2071,8 @@ export default {
     "rowSignedIn": "Sudah login",
     "rowRanOut": "Login kedaluwarsa",
     "rowSignedOut": "Belum login",
+    "linkPasteNote": "Tempel tautan lagu atau album music.apple.com untuk memutar. Kalau browser masuk dengan Apple ID anggota, kamu mendengar lagu lengkap; kalau tidak, hanya cuplikan 30 detik.",
+    "linkPasteOpen": "Tempel tautan",
     "signInRanOut": "Login kedaluwarsa",
     "readingAccount": "Membaca akun…",
     "checkingAccount": "Memeriksa apakah akun ini dapat memutar…",

@@ -81,6 +81,11 @@ interface SearchNavigationState {
      * 输入框里正在打的字留着：切回关键词来源时还能接着用；已提交的词清掉，顶上的构图不再显示旧词。
      */
     selectSearchSource: (sourceTab: SearchSource) => void;
+    /**
+     * 打开搜索页并选中这个来源（登录窗口里粘贴链接的平台跳过来用）：只换页签、打开搜索页，不发起关键词搜索。
+     * 已经是这个来源时结果留着，只打开。
+     */
+    openSearchSource: (sourceTab: SearchSource) => void;
     /** `kind` 不给就沿用当前的；来源搜不到这一种时退回单曲（resolveSearchKind）。 */
     submitSearch: (payload: { query?: string; sourceTab: SearchSource; kind?: SearchKind; deps: SearchExecutorDeps; returnView?: SearchReturnView; }) => Promise<boolean>;
     loadMoreSearchResults: (payload: { deps: SearchExecutorDeps; }) => Promise<void>;
@@ -323,6 +328,10 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
             hasMore: false,
             scrollTop: 0,
         });
+    },
+    openSearchSource: (sourceTab) => {
+        get().selectSearchSource(sourceTab);
+        set({ isSearchOpen: true });
     },
     keepSearchSourceWithin: (sources, fallback) => {
         const state = get();

@@ -528,6 +528,46 @@ describe('useSearchNavigationStore', () => {
         }
     });
 
+    it('openSearchSource opens the search page on a link-paste source without searching', () => {
+        const searchSpy = vi.spyOn(omni, 'searchProviderSongs');
+        useSearchNavigationStore.setState({
+            searchQuery: 'Shape of You',
+            submittedQuery: 'Shape of You',
+            searchSourceTab: 'netease',
+            searchKind: 'album',
+            searchResults: [],
+            collectionResults: [],
+            resultTotal: 3,
+            hasMore: true,
+            requestId: 4,
+            isSearchOpen: false,
+        });
+        try {
+            useSearchNavigationStore.getState().openSearchSource('appleMusic');
+            expect(useSearchNavigationStore.getState()).toMatchObject({
+                searchSourceTab: 'appleMusic',
+                searchKind: 'song',
+                searchQuery: 'Shape of You',
+                submittedQuery: '',
+                searchResults: null,
+                collectionResults: null,
+                resultTotal: null,
+                isSearching: false,
+                searchError: null,
+                hasMore: false,
+                requestId: 5,
+                isSearchOpen: true,
+            });
+            expect(searchSpy).not.toHaveBeenCalled();
+            // Already on that source: the results stay, only the page opens.
+            useSearchNavigationStore.setState({ searchResults: [], isSearchOpen: false });
+            useSearchNavigationStore.getState().openSearchSource('appleMusic');
+            expect(useSearchNavigationStore.getState()).toMatchObject({ searchSourceTab: 'appleMusic', isSearchOpen: true, searchResults: [] });
+        } finally {
+            searchSpy.mockRestore();
+        }
+    });
+
     it('getSearchKinds gives a link-paste source only the song kind, so no kind tabs render', () => {
         // 粘贴链接的来源没有关键词搜索：种类页签点了也不会搜。Apple Music 本来也只声明了单曲搜索，
         // 这里把“只留单曲”写成一条显式规则，免得以后有来源既粘贴链接又声明了专辑/歌单搜索时页签变死控件。

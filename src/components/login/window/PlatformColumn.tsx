@@ -61,7 +61,7 @@ const RowNote: React.FC<{ row: ProviderAccountSummary; status: RowStatus }> = ({
         );
     }
     const text = status === 'ran-out' ? t('login.rowRanOut')
-        : status === 'accountless' ? t('home.providerNoAccount')
+        : status === 'accountless' || status === 'link-paste' ? t('home.providerNoAccount')
             : status === 'off' ? t(row.availability.messageKey ?? 'home.providerNotConfigured') : t('login.rowSignedOut');
     return (
         <span className={`truncate text-[11.5px] leading-4 ${status === 'ran-out' ? 'text-[color:var(--st-warn)]' : 'text-[color:var(--st-t3)]'}`}>{text}</span>
