@@ -342,7 +342,13 @@ export const createLyricsJudgeHandler = (options = {}) => {
             const resultResponseNote = typeof resultResponse === 'string'
                 ? `present, first 200 chars: ${JSON.stringify(resultResponse.slice(0, 200))}`
                 : 'absent or not a string';
-            console.error(`[lyrics-judge] upstream answer unparseable: keys=${JSON.stringify(keys)} result.response ${resultResponseNote}`);
+            const successValue = isRecord(responseBody) ? responseBody.success : undefined;
+            const successNote = successValue === undefined ? 'absent' : JSON.stringify(successValue);
+            const errorsValue = isRecord(responseBody) ? responseBody.errors : undefined;
+            const errorsNote = errorsValue === undefined ? 'absent' : JSON.stringify(errorsValue).slice(0, 500);
+            const resultKeys = isRecord(result) ? Object.keys(result) : [];
+            const resultNote = result === undefined ? 'absent' : JSON.stringify(result).slice(0, 300);
+            console.error(`[lyrics-judge] upstream answer unparseable: keys=${JSON.stringify(keys)} result.response ${resultResponseNote} success=${successNote} errors=${errorsNote} resultKeys=${JSON.stringify(resultKeys)} result=${resultNote}`);
             sendJson(res, 502, { error: { code: 'judge-unparseable', message: 'The lyric judge did not answer with a choice' } });
             return;
         }
