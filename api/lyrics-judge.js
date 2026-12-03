@@ -12,9 +12,13 @@
  * 变量（Vercel 上只配 Preview 范围），浏览器里永远看不到它们；报错里也不带
  * token、账号 id、上游地址和上游原文。
  *
- * 模型用 `@cf/meta/llama-3.2-1b-instruct`（最便宜的一档，一道选择题约 3.4
- * Neurons，免费额度每天 10,000 Neurons）。请求体与返回结构按 Cloudflare
- * Workers AI 的 REST API 文档（2026-09-15 更新）：POST
+ * 模型用 `@cf/ibm-granite/granite-4.0-h-micro`（定价页上最便宜的一档，
+ * 一道选择题不到 1 Neuron，免费额度每天 10,000 Neurons）。原来用的
+ * `@cf/meta/llama-3.2-1b-instruct` 已于 2026-11-20 被 Cloudflare 标为
+ * Deprecated，2026-12-04 的一次实测回 502。请求体是
+ * `{ messages: [{ role: 'system', ... }, { role: 'user', content: <选择题> }] }`，
+ * 按该模型官方页上的 REST 例子（Worker/Python/curl 三例全是 messages）。
+ * 返回结构按 Cloudflare Workers AI 的 REST API 文档：POST
  * `https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/run/{model}`，
  * `Authorization: Bearer {API_TOKEN}`，成功时答
  * `{ success: true, result: { response: "..." }, errors: [], messages: [] }`，
@@ -33,8 +37,8 @@
 export const config = { runtime: 'nodejs' };
 /** 默认的上游调用时限（毫秒）：留在平台默认函数时长之内。 */
 export const DEFAULT_LYRICS_JUDGE_TIMEOUT_MS = 8000;
-/** 裁判用的模型：最便宜的一档，够答一道选择题。 */
-export const LYRICS_JUDGE_MODEL = '@cf/meta/llama-3.2-1b-instruct';
+/** 裁判用的模型：定价页上最便宜的一档，够答一道选择题。 */
+export const LYRICS_JUDGE_MODEL = '@cf/ibm-granite/granite-4.0-h-micro';
 /** Workers AI 的 REST 入口。 */
 export const LYRICS_JUDGE_API_BASE_URL = 'https://api.cloudflare.com/client/v4';
 /** 一道题最少、最多个候选：少于两个没什么可挑，多了提示词变长、也贵。 */
@@ -148,6 +152,8 @@ const validateRequest = (body) => {
     };
 };
 const secondsOf = (durationMs) => Math.max(0, Math.round(durationMs / 1000));
+/** 发给模型的固定系统指令：只答序号，不解释。 */
+const LYRICS_JUDGE_SYSTEM_PROMPT = 'You are a lyric-matching judge. Reply with only the number of the best match, nothing else.';
 const describeSong = (song) => (`"${song.title}" by ${song.artist}${song.album ? `, album "${song.album}"` : ''}, ${secondsOf(song.durationMs)} seconds`);
 /**
  * 提示词按固定模板拼：目标歌在上，候选按序号排在下，只让模型答一个序号。
@@ -266,7 +272,12 @@ export const createLyricsJudgeHandler = (options = {}) => {
                     'Content-Type': 'application/json',
                     Accept: 'application/json',
                 },
-                body: JSON.stringify({ prompt: buildPrompt(request) }),
+                body: JSON.stringify({
+                    messages: [
+                        { role: 'system', content: LYRICS_JUDGE_SYSTEM_PROMPT },
+                        { role: 'user', content: buildPrompt(request) },
+                    ],
+                }),
             });
         }
         catch (error) {
