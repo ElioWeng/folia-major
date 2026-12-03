@@ -19,6 +19,9 @@ export default {
     "errorNotSongOrAlbum": "Hanya tautan lagu dan album yang didukung; playlist, artis, dan tautan lain belum didukung.",
     "errorNoId": "Tidak dapat membaca nomor lagu atau album dari tautan itu. Periksa lalu tempel lagi."
   },
+  "appleMusicResolve": {
+    "resolving": "Mengidentifikasi lagu ini…"
+  },
   "appleMusicLyrics": {
     "loading": "Mencari lirik lagu ini…",
     "noInfo": "Tidak dapat mengenali lagu ini, jadi lirik tidak dapat ditampilkan.",

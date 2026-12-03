@@ -19,6 +19,9 @@ export default {
     "errorNotSongOrAlbum": "Chỉ hỗ trợ liên kết bài hát và album; chưa hỗ trợ playlist, nghệ sĩ và các liên kết khác.",
     "errorNoId": "Không đọc được mã bài hát hoặc album từ liên kết này. Hãy kiểm tra rồi dán lại."
   },
+  "appleMusicResolve": {
+    "resolving": "Đang nhận diện bài hát này…"
+  },
   "appleMusicLyrics": {
     "loading": "Đang tìm lời cho bài hát này…",
     "noInfo": "Không nhận diện được bài hát này nên không hiển thị được lời bài hát.",

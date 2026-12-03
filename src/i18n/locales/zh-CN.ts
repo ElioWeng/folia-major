@@ -19,6 +19,9 @@ export default {
     "errorNotSongOrAlbum": "只支持歌曲和专辑链接，歌单、艺人等链接暂不支持。",
     "errorNoId": "链接里没有可识别的歌曲或专辑编号，请检查后重新粘贴。"
   },
+  "appleMusicResolve": {
+    "resolving": "正在识别这首歌…"
+  },
   "appleMusicLyrics": {
     "loading": "正在找这首歌的歌词…",
     "noInfo": "没找到这首歌的信息，歌词显示不了。",
