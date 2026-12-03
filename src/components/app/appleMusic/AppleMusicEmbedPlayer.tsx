@@ -21,7 +21,7 @@ type AppleMusicEmbedPlayerProps = {
 
 const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls, onPlayTrack, onSeekTrack }) => {
     const { t } = useTranslation();
-    const { target, openFailed } = controls;
+    const { target, openFailed, resolvedTrack, resolving } = controls;
     // SearchWorkspace only mounts the player once a link has loaded; without one there is
     // nothing to show.
     if (!target) return null;
@@ -37,6 +37,28 @@ const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls,
                 loading="lazy"
                 style={{ width: '100%', border: 0, borderRadius: 10, overflow: 'hidden' }}
             />
+            {/* What /api/apple/resolve said this link is: the name, the artist and the
+                cover, nothing else. The answer is display-only — no audio comes with
+                it, and it never reaches the player. */}
+            {resolving && !resolvedTrack && (
+                <p className="text-sm opacity-70">{t('appleMusicResolve.resolving')}</p>
+            )}
+            {resolvedTrack && (
+                <div className="flex items-center gap-3">
+                    {resolvedTrack.cover && (
+                        <img
+                            src={resolvedTrack.cover}
+                            alt=""
+                            loading="lazy"
+                            className="h-12 w-12 shrink-0 rounded-md object-cover"
+                        />
+                    )}
+                    <div className="min-w-0">
+                        <p className="truncate text-sm font-bold">{resolvedTrack.title}</p>
+                        <p className="truncate text-sm opacity-70">{resolvedTrack.artist}</p>
+                    </div>
+                </div>
+            )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                 <span className="font-bold">{t('appleMusicEmbed.previewLabel')}</span>
                 <span className="opacity-70">{t('appleMusicEmbed.previewHint')}</span>

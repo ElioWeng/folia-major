@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { parseAppleMusicLink, type AppleMusicEmbedErrorCode, type AppleMusicEmbedTarget } from '../../../services/onlineMusic/appleMusic/appleMusicEmbed';
+import { resolveAppleMusicTrackInfo, type AppleMusicResolvedTrack } from '../../../services/onlineMusic/appleMusic/appleMusicResolve';
 import { openOutsideLink } from '../../../utils/system/outsideLink';
 import { useAppleMusicEmbedStore } from './appleMusicEmbedStore';
 
@@ -15,6 +16,10 @@ export interface AppleMusicEmbedControls {
     target: AppleMusicEmbedTarget | null;
     errorCode: AppleMusicEmbedErrorCode | null;
     openFailed: boolean;
+    /** What /api/apple/resolve said the pasted link is (name, artist, cover); null while unasked or when the endpoint said no. */
+    resolvedTrack: AppleMusicResolvedTrack | null;
+    /** A resolve request is in flight for the current target. */
+    resolving: boolean;
     handleInputChange: (value: string) => void;
     handleSubmit: (event: React.SyntheticEvent) => void;
     handleClear: () => void;
@@ -26,6 +31,8 @@ export const useAppleMusicEmbed = (): AppleMusicEmbedControls => {
     const target = useAppleMusicEmbedStore(state => state.target);
     const errorCode = useAppleMusicEmbedStore(state => state.errorCode);
     const openFailed = useAppleMusicEmbedStore(state => state.openFailed);
+    const resolvedTrack = useAppleMusicEmbedStore(state => state.resolvedTrack);
+    const resolving = useAppleMusicEmbedStore(state => state.resolving);
 
     const handleInputChange = useCallback((value: string) => {
         useAppleMusicEmbedStore.getState().setInput(value);
@@ -44,6 +51,23 @@ export const useAppleMusicEmbed = (): AppleMusicEmbedControls => {
             return;
         }
         store.setLoaded(result.target, null);
+        // Ask the same-origin endpoint what song this link is, and show its
+        // name, artist and cover under the player. Only a link that names one
+        // track is asked: a plain album link has no single song to identify.
+        // The answer is display-only — it never reaches the player or the
+        // lyrics matching, which keep resolving the link their own way.
+        const target = result.target;
+        if (target.kind !== 'song' && !target.trackId) return;
+        store.setResolving(true);
+        const finish = (resolved: AppleMusicResolvedTrack | null): void => {
+            const current = useAppleMusicEmbedStore.getState();
+            // Another link in the meantime (or a clear) drops this answer: the
+            // store only keeps the target it was asked for, by object identity.
+            if (current.target !== target) return;
+            current.setResolvedTrack(resolved);
+            current.setResolving(false);
+        };
+        void resolveAppleMusicTrackInfo(target.sourceUrl).then(finish, () => finish(null));
     }, []);
 
     const handleClear = useCallback(() => {
@@ -62,5 +86,5 @@ export const useAppleMusicEmbed = (): AppleMusicEmbedControls => {
         }
     }, []);
 
-    return { input, target, errorCode, openFailed, handleInputChange, handleSubmit, handleClear, openInAppleMusic };
+    return { input, target, errorCode, openFailed, resolvedTrack, resolving, handleInputChange, handleSubmit, handleClear, openInAppleMusic };
 };

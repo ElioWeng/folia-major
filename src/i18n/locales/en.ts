@@ -19,6 +19,9 @@ export default {
     "errorNotSongOrAlbum": "Only song and album links are supported; playlists, artists, and other links are not.",
     "errorNoId": "No song or album number could be read from that link. Check it and paste it again."
   },
+  "appleMusicResolve": {
+    "resolving": "Identifying this song…"
+  },
   "appleMusicLyrics": {
     "loading": "Looking up lyrics for this song…",
     "noInfo": "Could not identify this song, so no lyrics can be shown.",

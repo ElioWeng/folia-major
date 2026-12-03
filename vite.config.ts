@@ -229,6 +229,49 @@ async function handleLyricsJudgeDevRequest(
     }
 }
 
+function devAppleResolvePlugin() {
+    return {
+        name: 'folia-dev-apple-resolve',
+        apply: 'serve' as const,
+        configureServer(server: ViteDevServer) {
+            server.middlewares.use((req, res, next) => {
+                const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+                if (requestUrl.pathname !== '/api/apple/resolve') {
+                    next();
+                    return;
+                }
+                void handleAppleResolveDevRequest(req, res);
+            });
+        },
+    };
+}
+
+// vite dev 下的 /api/apple/resolve：没有这层中间件，浏览器在开发环境里 GET 同源
+// 地址会在 SPA fallback 返回 index.html 后解析失败。与歌词裁判的 dev 中间件同款做法，
+// 直接跑 Vercel 用的生成入口（api/apple/resolve.js）。这个入口是 GET、无请求体，
+// 不用像裁判那样先读 body。
+async function handleAppleResolveDevRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+): Promise<void> {
+    try {
+        // Dev runs the same generated entry Vercel runs (api/apple/resolve.js): edit
+        // api-ts/apple/resolve.ts, then run `npm run build:vercel-api` to refresh it. The
+        // specifier is computed at runtime so the config bundler does not try to
+        // bundle the wrapper.
+        const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'apple', 'resolve.js')).href;
+        const { default: appleResolveHandler } = await import(entryUrl) as {
+            default: (req: unknown, res: unknown) => Promise<void>;
+        };
+        await appleResolveHandler(req, res);
+    } catch (error) {
+        console.error('Vite apple resolve request failed:', error);
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Apple resolve request failed' }));
+    }
+}
+
 function devQqApiPlugin() {
   return {
     name: 'folia-dev-qq-api',
@@ -454,6 +497,7 @@ export default async function viteConfig(_config: ConfigEnv): Promise<UserConfig
       devKugouApiPlugin(),
       devLyricProxyPlugin(),
             devLyricsJudgePlugin(),
+            devAppleResolvePlugin(),
       commandPinyinPlugin(),
       traditionalLocalePlugin(),
       icuFoliaDataPlugin(),
