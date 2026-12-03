@@ -15,6 +15,8 @@ export interface AppleMusicEmbedTarget {
     trackId?: string;
     /** The slug from the share link, decoded for matching against the track's title; the embed builder re-encodes it, so the embed address keeps Apple's own form. */
     slug?: string;
+    /** Whether the slug survived decoding, only set when a slug is present: a malformed escape is kept as-is (false), and the embed builder then passes it through instead of re-encoding it. */
+    slugDecoded?: boolean;
     /** The share link, normalized to https, for the "open in Apple Music" button. */
     sourceUrl: string;
     /** The address the iframe loads. */
@@ -33,18 +35,18 @@ const NUMERIC_ID = /^\d+$/;
 // Storefronts are two-letter country codes (us, cn, jp, gb, …): the link carries its own.
 const STOREFRONT = /^[a-z]{2}$/;
 
-// Decodes a percent-encoded slug for matching; a malformed escape is kept as-is.
-const decodeLinkSlug = (value: string): string => {
+// Decodes a percent-encoded slug for matching, and says whether the decode worked: a malformed escape is kept as-is, and the caller must not re-encode it (that would double-encode the % into %25).
+const decodeLinkSlug = (value: string): { value: string; decoded: boolean } => {
     try {
-        return decodeURIComponent(value);
+        return { value: decodeURIComponent(value), decoded: true };
     } catch {
-        return value;
+        return { value, decoded: false };
     }
 };
 
-/** The address the iframe loads for a parsed target. The slug is re-encoded here: the parsed slug is decoded for matching, and a bare Chinese title in the address would break the embed. */
-export const buildAppleMusicEmbedUrl = (target: Pick<AppleMusicEmbedTarget, 'kind' | 'storefront' | 'id' | 'trackId' | 'slug'>): string => {
-    const slugPart = target.slug ? `${encodeURIComponent(target.slug)}/` : '';
+/** The address the iframe loads for a parsed target. The slug is re-encoded here when it decoded cleanly: the parsed slug is decoded for matching, and a bare Chinese title in the address would break the embed. A slug whose escape was malformed is passed through as-is instead — re-encoding it would turn % into %25. */
+export const buildAppleMusicEmbedUrl = (target: Pick<AppleMusicEmbedTarget, 'kind' | 'storefront' | 'id' | 'trackId' | 'slug' | 'slugDecoded'>): string => {
+    const slugPart = target.slug ? `${target.slugDecoded === false ? target.slug : encodeURIComponent(target.slug)}/` : '';
     const trackPart = target.kind === 'album' && target.trackId ? `?i=${target.trackId}` : '';
     return `https://embed.music.apple.com/${target.storefront}/${target.kind}/${slugPart}${target.id}${trackPart}`;
 };
@@ -85,8 +87,11 @@ export const parseAppleMusicLink = (input: string): AppleMusicEmbedResult => {
     // A share link carries the slug percent-encoded (a Chinese title arrives as
     // %E6%B3%A1%E6%B2%AB); the slug is matched against the track's own title,
     // so it has to be decoded first. A malformed escape is kept as-is rather
-    // than rejecting the whole link.
-    const slug = rest.length === 2 ? decodeLinkSlug(rest[0]) : undefined;
+    // than rejecting the whole link, and the flag tells the embed builder to
+    // pass it through instead of re-encoding it.
+    const decodedSlug = rest.length === 2 ? decodeLinkSlug(rest[0]) : undefined;
+    const slug = decodedSlug?.value;
+    const slugDecoded = decodedSlug?.decoded;
     if (!id || !NUMERIC_ID.test(id)) return { ok: false, code: 'noId' };
     const trackParam = url.searchParams.get('i');
     // An empty ?i= carries no track: treat it as missing instead of rejecting the whole link.
@@ -100,6 +105,7 @@ export const parseAppleMusicLink = (input: string): AppleMusicEmbedResult => {
         id,
         trackId,
         slug,
+        slugDecoded,
         sourceUrl: url.toString(),
     };
     return { ok: true, target: { ...base, embedUrl: buildAppleMusicEmbedUrl(base) } };
