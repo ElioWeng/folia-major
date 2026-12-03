@@ -22,7 +22,11 @@
  * `https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/run/{model}`，
  * `Authorization: Bearer {API_TOKEN}`，成功时答
  * `{ success: true, result: { response: "..." }, errors: [], messages: [] }`，
- * 答案在 `result.response` 里。
+ * 答案在 `result.response` 里。granite-4.0-h-micro 实际回的却是 OpenAI 风格
+ * 的 chat.completion：`result.choices[0].message.content` 里才是答案
+ * （2026-12-04 实测：success=true、errors=[]，答案 "1." 在 choices 里，
+ * 只读 result.response 会误判成答不上来），所以两种形状都认，
+ * `result.response` 在先。
  *
  * Node Runtime：只用全局 `fetch`，不依赖任何 npm 包。
  *
@@ -188,6 +192,25 @@ const buildPrompt = (request) => [
     'Pick the candidate whose title, artist, album and duration match the target best. A live, remix or cover version with a different duration is a worse match even when the title matches.',
 ].join('\n');
 /**
+ * 从上游的答里读出模型答的那串字：先认经典形状 `result.response`，再认
+ * granite 实际回的 chat.completion 形状 `result.choices[0].message.content`
+ * —— 两种形状都只是“答案在哪”，读到字之后再由同一套数字提取判序号。
+ */
+const extractAnswerText = (result) => {
+    if (typeof result.response === 'string')
+        return result.response;
+    const choices = result.choices;
+    if (!Array.isArray(choices))
+        return null;
+    const first = choices[0];
+    if (!isRecord(first))
+        return null;
+    const message = first.message;
+    if (!isRecord(message))
+        return null;
+    return typeof message.content === 'string' ? message.content : null;
+};
+/**
  * 从上游的答里读序号：整串去空白后就是单个数字的直接用它（啰嗦回答如
  * “There are 5 candidates, I pick 2” 先读到 5 会误选），否则取出现的第一个
  * 数字；1 到候选数之间才算数，答的不是序号、序号越界、或者上游自己说失败
@@ -197,10 +220,13 @@ const parseChoice = (response, candidateCount) => {
     if (!isRecord(response) || response.success !== true)
         return null;
     const result = response.result;
-    if (!isRecord(result) || typeof result.response !== 'string')
+    if (!isRecord(result))
         return null;
-    const text = result.response.trim();
-    const whole = /^\d+$/.test(text) ? text : result.response.match(/\d+/)?.[0];
+    const answer = extractAnswerText(result);
+    if (answer === null)
+        return null;
+    const text = answer.trim();
+    const whole = /^\d+$/.test(text) ? text : answer.match(/\d+/)?.[0];
     if (!whole)
         return null;
     const choice = Number(whole);
