@@ -2071,6 +2071,8 @@ export default {
     "rowSignedIn": "Signed in",
     "rowRanOut": "Sign-in expired",
     "rowSignedOut": "Not signed in",
+    "linkPasteNote": "Paste a music.apple.com song or album link to play. If the browser is signed in with a member Apple ID, you hear the full song — otherwise it's a 30-second preview.",
+    "linkPasteOpen": "Go paste a link",
     "signInRanOut": "Sign-in expired",
     "readingAccount": "Reading your account…",
     "checkingAccount": "Checking whether this account can play…",

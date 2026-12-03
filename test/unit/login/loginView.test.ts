@@ -36,6 +36,9 @@ describe('the platform column', () => {
         expect(rowStatus(row('a', ranOut))).toBe('ran-out');
         expect(rowStatus(row('a'))).toBe('signed-out');
         expect(rowStatus(row('a', { requiresAccount: false }))).toBe('accountless');
+        // 粘贴链接的行在伴侣没配好时不用登录、能选；伴侣配好了就还是按账号走。
+        expect(rowStatus(row('a', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } }))).toBe('link-paste');
+        expect(rowStatus(row('a', { linkPaste: true }))).toBe('signed-out');
         // Out of reach wins over everything: such a row cannot be chosen, whoever was signed in there.
         expect(rowStatus(row('a', { ...signedIn, ...off }))).toBe('off');
     });
@@ -51,6 +54,9 @@ describe('the platform column', () => {
     it('leaves out a platform this runtime cannot use at all, and keeps one that is only not configured', () => {
         const rows = [row('a'), row('b', { availability: { configured: false, reason: 'runtime-unavailable' } }), row('c', off)];
         expect(orderRows(rows, 'b').map(entry => entry.providerId)).toEqual(['a', 'c']);
+        // 粘贴链接的平台不用伴侣也能用：这个运行环境够不着它也列出来。
+        const paste = row('p', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } });
+        expect(orderRows([row('a'), row('b', { availability: { configured: false, reason: 'runtime-unavailable' } }), paste], null).map(entry => entry.providerId)).toEqual(['a', 'p']);
     });
 
     it('filters by a piece of the short or the long name, whatever the case', () => {
@@ -145,6 +151,7 @@ describe('what a chosen row leads to', () => {
     it('the account, no sign-in, or a sign-in; a row out of reach leads nowhere', () => {
         expect(rowLeadsTo('signed-in')).toBe('account');
         expect(rowLeadsTo('accountless')).toBe('accountless');
+        expect(rowLeadsTo('link-paste')).toBe('link-paste');
         expect(rowLeadsTo('signed-out')).toBe('sign-in');
         expect(rowLeadsTo('ran-out')).toBe('sign-in');
         expect(rowLeadsTo('off')).toBeNull();
@@ -165,6 +172,8 @@ describe('the scene on the right of the column', () => {
         expect(scene('sign-in', 'ready', { inBrowser: true })).toBe('browser-ready');
         expect(scene('account', null)).toBe('account');
         expect(scene('accountless', 'error', { failed: true })).toBe('accountless');
+        expect(scene('link-paste', null)).toBe('link-paste');
+        expect(scene('link-paste', 'error', { failed: true })).toBe('link-paste');
     });
 
     it('follows a sign-in: preparing, the code or the browser, scanned, reading the account', () => {
@@ -189,6 +198,7 @@ describe('the scene on the right of the column', () => {
     // these (its `statusText`); the rule that a sign-in in the browser has its own sentences is kept here.
     it('gives each scene its headline: a sentence, the platform\'s own title, a name or the case', () => {
         expect(sceneHeadline('none', false)).toBe('login.choosePlatform');
+        expect(sceneHeadline('link-paste', false)).toBe('name');
         expect(sceneHeadline('methods', false)).toBe('home.loginMethodTitle');
         expect(sceneHeadline('preparing', false)).toBe('title');
         expect(sceneHeadline('code', false)).toBe('title');

@@ -51,6 +51,8 @@ export type LoginScreenProps = {
     onRestartService: () => void;
     onSwitch: () => void;
     onSignOut: () => void;
+    /** 粘贴链接的平台那一幅的「去粘贴链接」：关掉窗口，打开搜索页那个平台。 */
+    onOpenLinkPaste?: () => void;
     /** 账号那一幅的「同步数据」：重新读选中的这个平台的账号、歌单与红心。 */
     onSync: () => void;
     /** 正在同步数据的平台（同一时间一个）：是选中的这个就转圈，是别的就只是不可按。 */
@@ -96,6 +98,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     isOpen, onClose, rows, activeProviderId, chosen, login, onChoose, onStart, onSubmitForm, onSelectMethod, onReopenBrowser, onRestartService, onSwitch, onSignOut,
     onSync, syncingProviderId = null, buildReport, origin, done = false, onDoneLeave = nothing, onDoneEnd = nothing,
     setup = null, canOpenSetup = false, onOpenSetup = nothing, onSetupAction = nothingDone, onFinishSetup = nothing,
+    onOpenLinkPaste = nothing,
 }) => {
     const { t } = useTranslation();
     const still = useKitReducedMotion();
@@ -186,6 +189,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         headline = label;
         note = t('home.providerNoAccount');
         actions = switchAction;
+    } else if (scene === 'link-paste' && providerId) {
+        // 粘贴链接的平台：不用登录，也不切换当前平台；右边是粘贴链接的说明，按钮跳到搜索页那个平台。
+        headline = label;
+        note = t('login.linkPasteNote');
+        actions = [{ label: t('login.linkPasteOpen'), primary: true, onClick: onOpenLinkPaste }];
     } else {
         const key = sceneHeadline(scene, inBrowser);
         // 'title'：平台自己的登录标题；没有声明的平台是「登录到 平台名」。

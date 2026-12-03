@@ -24,15 +24,17 @@ export const filterRows = (
 };
 
 /**
- * 选中一行之后右边是什么：账号；不用登录；或者登录（先选登录方式、浏览器登录先等用的人点按钮、扫码登录当场取
- * 二维码，由账户 controller 按平台定）。不能选的行是 null。
+ * 选中一行之后右边是什么：账号；不用登录；粘贴链接（不用登录，右边是粘贴链接的说明和跳过去的按钮）；
+ * 或者登录（先选登录方式、浏览器登录先等用的人点按钮、扫码登录当场取二维码，由账户 controller 按平台定）。
+ * 不能选的行是 null。
  */
-export type RowLead = 'account' | 'accountless' | 'sign-in';
+export type RowLead = 'account' | 'accountless' | 'sign-in' | 'link-paste';
 
 export const rowLeadsTo = (status: RowStatus): RowLead | null => {
     if (status === 'off') return null;
     if (status === 'signed-in') return 'account';
     if (status === 'accountless') return 'accountless';
+    if (status === 'link-paste') return 'link-paste';
     return 'sign-in';
 };
 
@@ -41,6 +43,7 @@ export type LoginScene =
     | 'none'            // 还没有选平台
     | 'account'
     | 'accountless'
+    | 'link-paste'      // 粘贴链接的平台：不用登录，右边是粘贴链接的说明和跳过去的按钮
     | 'methods'         // 等用的人选登录方式
     | 'form'            // 账号密码类平台：表单式登录（字段按 provider 声明的 getLoginForm 渲染）
     | 'browser-ready'   // 浏览器登录，等用的人点按钮
@@ -76,7 +79,7 @@ export const loginScene = ({ lead, phase, inBrowser, failed, providerId, setup =
 }): LoginScene => {
     if (lead === null) return 'none';
     if (setup) return 'setup';
-    if (lead === 'account' || lead === 'accountless') return lead;
+    if (lead === 'account' || lead === 'accountless' || lead === 'link-paste') return lead;
     if (failed) return 'failed';
     // 表单式登录平台：弹窗右侧直接给账号密码表单，不在弹窗里自动开始登录。
     if (lead === 'sign-in' && providerId && omni.getLoginForm(providerId)) return 'form';
@@ -98,7 +101,7 @@ export const loginScene = ({ lead, phase, inBrowser, failed, providerId, setup =
 export const sceneHeadline = (scene: LoginScene, inBrowser: boolean): string => {
     switch (scene) {
         case 'none': return 'login.choosePlatform';
-        case 'account': case 'accountless': return 'name';
+        case 'account': case 'accountless': case 'link-paste': return 'name';
         case 'methods': return 'home.loginMethodTitle';
         case 'preparing': return inBrowser ? 'home.loginBrowserLoading' : 'title';
         case 'browser': return 'home.loginCodeWaiting';
