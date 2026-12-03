@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveCommandPaletteSearchSource, useSearchNavigationStore } from '@/stores/useSearchNavigationStore';
+import { getSearchKinds, resolveCommandPaletteSearchSource, useSearchNavigationStore } from '@/stores/useSearchNavigationStore';
+import { omni } from '@/services/onlineMusic/omni';
 import { neteaseApi } from '@/services/onlineMusic/netease/netease';
 import { getNavidromeConfig, navidromeApi } from '@/services/navidromeService';
 import type { LocalLibraryAssignment, LocalLibraryEntity } from '@/types/localLibrary';
@@ -491,5 +492,66 @@ describe('useSearchNavigationStore', () => {
         useSearchNavigationStore.setState({ searchSourceTab: 'local' });
         useSearchNavigationStore.getState().keepSearchSourceWithin(['netease'], 'netease');
         expect(useSearchNavigationStore.getState()).toMatchObject({ searchSourceTab: 'netease', searchKind: 'song' });
+    });
+
+    it('selectSearchSource switches to a link-paste source without searching and keeps the typed query', () => {
+        const searchSpy = vi.spyOn(omni, 'searchProviderSongs');
+        useSearchNavigationStore.setState({
+            searchQuery: 'Shape of You',
+            submittedQuery: 'Shape of You',
+            searchSourceTab: 'netease',
+            searchKind: 'album',
+            searchResults: [],
+            collectionResults: [],
+            resultTotal: 3,
+            hasMore: true,
+            requestId: 4,
+        });
+        try {
+            useSearchNavigationStore.getState().selectSearchSource('appleMusic');
+            expect(useSearchNavigationStore.getState()).toMatchObject({
+                searchSourceTab: 'appleMusic',
+                searchKind: 'song',
+                searchQuery: 'Shape of You',
+                submittedQuery: '',
+                searchResults: null,
+                collectionResults: null,
+                resultTotal: null,
+                isSearching: false,
+                searchError: null,
+                hasMore: false,
+                requestId: 5,
+            });
+            expect(searchSpy).not.toHaveBeenCalled();
+        } finally {
+            searchSpy.mockRestore();
+        }
+    });
+
+    it('getSearchKinds gives a link-paste source only the song kind, so no kind tabs render', () => {
+        // 粘贴链接的来源没有关键词搜索：种类页签点了也不会搜。Apple Music 本来也只声明了单曲搜索，
+        // 这里把“只留单曲”写成一条显式规则，免得以后有来源既粘贴链接又声明了专辑/歌单搜索时页签变死控件。
+        expect(getSearchKinds('appleMusic')).toEqual(['song']);
+    });
+
+    it('submitSearch on a link-paste source calls no provider search and reports no error', async () => {
+        const searchSpy = vi.spyOn(omni, 'searchProviderSongs');
+        try {
+            const didSearch = await useSearchNavigationStore.getState().submitSearch({
+                query: 'Shape of You',
+                sourceTab: 'appleMusic',
+                deps,
+            });
+            expect(didSearch).toBe(true);
+            expect(useSearchNavigationStore.getState()).toMatchObject({
+                searchResults: [],
+                searchError: null,
+                isSearching: false,
+                hasMore: false,
+            });
+            expect(searchSpy).not.toHaveBeenCalled();
+        } finally {
+            searchSpy.mockRestore();
+        }
     });
 });

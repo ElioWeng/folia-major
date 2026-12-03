@@ -76,6 +76,11 @@ interface SearchNavigationState {
      * 结果与在途的搜索一起作废。还在里面就什么都不动（切换当前平台不重置搜索）。
      */
     keepSearchSourceWithin: (sources: readonly SearchSource[], fallback: SearchSource) => boolean;
+    /**
+     * 切到粘贴链接的来源：只换页签、清掉上一组结果，不发起关键词搜索（这个来源没有能接关键词的接口）。
+     * 输入框里正在打的字留着：切回关键词来源时还能接着用；已提交的词清掉，顶上的构图不再显示旧词。
+     */
+    selectSearchSource: (sourceTab: SearchSource) => void;
     /** `kind` 不给就沿用当前的；来源搜不到这一种时退回单曲（resolveSearchKind）。 */
     submitSearch: (payload: { query?: string; sourceTab: SearchSource; kind?: SearchKind; deps: SearchExecutorDeps; returnView?: SearchReturnView; }) => Promise<boolean>;
     loadMoreSearchResults: (payload: { deps: SearchExecutorDeps; }) => Promise<void>;
@@ -88,6 +93,8 @@ const getSearchCacheKey = (query: string, sourceTab: SearchSource, kind: SearchK
 /** 这个来源能搜的种类：在线平台问 omni，本地与 Navidrome 只有单曲。单曲总在第一个。 */
 export const getSearchKinds = (sourceTab: SearchSource): SearchKind[] => {
     if (sourceTab === 'local' || sourceTab === 'navidrome') return ['song'];
+    // 粘贴链接的来源没有关键词搜索：种类页签点了也不会搜，只留单曲，SearchTabs 在只有一种时不画那排。
+    if (omni.isLinkPasteProvider(sourceTab)) return ['song'];
     const kinds = omni.getProviderSearchKinds(sourceTab);
     return kinds.includes('song') ? kinds : ['song', ...kinds];
 };
@@ -213,6 +220,11 @@ const executeSearch = async (
         return searchNavidromeSongs(query);
     }
 
+    // 粘贴链接的来源没有关键词搜索：不调任何接口、不报错，返回空页。
+    if (omni.isLinkPasteProvider(sourceTab)) {
+        return { results: [], collections: [], hasMore: false, nextOffset: 0 };
+    }
+
     return kind === 'song'
         ? searchOnlineProviderSongs(sourceTab, query, limit, offset)
         : searchOnlineProviderCollections(sourceTab, kind, query, limit, offset);
@@ -293,6 +305,25 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
         };
     }),
     hideSearchOverlay: () => set({ isSearchOpen: false, searchReturnView: 'home' }),
+    selectSearchSource: (sourceTab) => {
+        const state = get();
+        if (state.searchSourceTab === sourceTab) return;
+        set({
+            searchSourceTab: sourceTab,
+            searchKind: resolveSearchKind(sourceTab, state.searchKind),
+            submittedQuery: '',
+            searchResults: null,
+            collectionResults: null,
+            resultTotal: null,
+            isSearching: false,
+            isLoadingMore: false,
+            searchError: null,
+            requestId: state.requestId + 1,
+            offset: 0,
+            hasMore: false,
+            scrollTop: 0,
+        });
+    },
     keepSearchSourceWithin: (sources, fallback) => {
         const state = get();
         if (sources.includes(state.searchSourceTab)) return false;

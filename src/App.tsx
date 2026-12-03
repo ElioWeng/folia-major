@@ -784,11 +784,13 @@ export default function App() {
         searchSourceTab,
         submitSearch,
         loadMoreSearchResults,
+        selectSearchSource,
     } = useSearchNavigationStore(useShallow(state => ({
         isSearchOpen: state.isSearchOpen,
         searchSourceTab: state.searchSourceTab,
         submitSearch: state.submitSearch,
         loadMoreSearchResults: state.loadMoreSearchResults,
+        selectSearchSource: state.selectSearchSource,
     })));
 
     // Netease Library Hook
@@ -1070,6 +1072,7 @@ export default function App() {
         searchDeps: {
             submitSearch,
             loadMoreSearchResults,
+            selectSearchSource,
         },
         audioRef,
         blobUrlRef,

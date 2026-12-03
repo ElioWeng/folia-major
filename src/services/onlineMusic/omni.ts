@@ -539,6 +539,7 @@ export const omni = {
                 shortNameKey: provider.shortNameKey,
                 availability: provider.getAvailability?.() ?? { configured: true },
                 requiresAccount: provider.capabilities.auth,
+                linkPaste: provider.capabilities.linkPaste === true,
                 status: account?.status || 'unknown',
                 user: account?.user || null,
                 collections: account?.collections || [],
@@ -628,6 +629,17 @@ export const omni = {
             ...(search.searchAlbums && providerSupports(provider, 'albums') ? ['album' as const] : []),
             ...(search.searchPlaylists && providerSupports(provider, 'playlists') ? ['playlist' as const] : []),
         ];
+    },
+
+    /**
+     * Whether this provider's search page takes a pasted link instead of a keyword search: the
+     * provider declares the link-paste capability, and its keyword search is not usable here
+     * (its runtime is not configured, so there is no interface a keyword could be sent to).
+     */
+    isLinkPasteProvider(providerId: OmniProviderId): boolean {
+        const provider = getOnlineMusicProvider(providerId);
+        if (!provider || !providerSupports(provider, 'linkPaste')) return false;
+        return provider.getAvailability?.().configured !== true;
     },
 
     // Albums or playlists found at one provider (`getProviderSearchKinds` says which it finds); an

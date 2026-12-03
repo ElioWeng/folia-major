@@ -4,8 +4,8 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "All songs"  },
   "appleMusicEmbed": {
-    "toggle": "Paste an Apple Music link",
     "placeholder": "Paste a music.apple.com song or album link…",
+    "searchHint": "Paste an Apple Music song or album link to play it. This box does not search by keyword.",
     "load": "Load player",
     "playerTitle": "Apple Music web player",
     "previewLabel": "Preview · 30 seconds without an Apple Music membership",
@@ -901,6 +901,7 @@ export default {
     "run": "Run",
     "recognized": "Recognized",
     "previewSearch": "Search {{source}} songs: {{query}}",
+    "searchLinkPasteHint": "Paste the Apple Music link on the search page instead.",
     "previewQueueSearch": "Search current queue: {{query}}",
     "previewQueueSearchEmpty": "Type a song name, artist, album, or queue index",
     "pickerFilterPlaceholder": "Type to filter, then click or press Enter",
