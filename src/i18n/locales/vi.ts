@@ -25,7 +25,7 @@ export default {
     "noLyrics": "NetEase Cloud Music không có lời cho bài hát này.",
     "retry": "Thử lại",
     "source": "Lời bài hát từ NetEase Cloud Music: “{{song}}” — {{artist}}",
-    "manualHint": "Lời bài hát không tự chạy theo nhạc: hãy nhấn Bắt đầu khi phát, rồi nhấn vào dòng bất kỳ để nhảy tới dòng đó.",
+    "manualHint": "Lời bài hát không tự chạy theo nhạc: hãy nhấn Bắt đầu khi phát, rồi nhấn vào dòng bất kỳ để nhảy tới dòng đó. Nếu bạn tạm dừng hoặc tua trong trình phát Apple Music, lời sẽ không chạy theo — hãy nhấn vào dòng đang hát để căn lại.",
     "start": "Bắt đầu bấm giờ",
     "pause": "Tạm dừng bấm giờ",
     "autoScroll": "Tự động cuộn"

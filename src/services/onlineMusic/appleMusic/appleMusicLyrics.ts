@@ -97,8 +97,11 @@ export const findAppleMusicLyrics = async (track: AppleMusicTrackInfo): Promise<
     // name carries no matchable text: Ed Sheeran's '÷ (Divide)' normalises to
     // nothing, so its album part scores 0 and the total stops at 70. The album
     // part is corroboration, not the identity; the 75 floor still guards every
-    // match where the title or the artist does not agree.
-    if (!best || (best.details.score < MIN_MATCH_SCORE && !(best.details.titleMatched && best.details.artistMatched))) return null;
+    // match where the title or the artist does not agree. The bypass also skips
+    // the duration multiplier, so it still refuses a candidate whose duration
+    // clearly disagrees — a live, remix, or extended version of the same song
+    // would carry the wrong timeline. An unknown duration (null) does not block.
+    if (!best || (best.details.score < MIN_MATCH_SCORE && !(best.details.titleMatched && best.details.artistMatched && best.details.durationMatched !== false))) return null;
     let result;
     try {
         result = await omni.getLyrics(best.song);

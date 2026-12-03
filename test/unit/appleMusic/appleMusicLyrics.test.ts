@@ -165,6 +165,22 @@ describe('resolving Apple Music lyrics', () => {
         expect(resolved.status).toBe('no-lyrics');
     });
 
+    it('finds no lyrics when the title and artist match but the duration clearly does not', async () => {
+        // Same title, same artist, 15 seconds longer: a live, remix, or extended
+        // version whose timeline would not fit the Apple Music track. The
+        // title-and-artist bypass must not let it through.
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs.mockResolvedValueOnce({
+            items: [neteaseSong({ durationMs: 248000 })],
+            hasMore: false,
+            nextOffset: 1,
+        });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.getLyrics).not.toHaveBeenCalled();
+        expect(resolved.status).toBe('no-lyrics');
+    });
+
     it('finds no lyrics when the search fails', async () => {
         omniMock.getSongDetail.mockResolvedValueOnce(song());
         omniMock.searchProviderSongs.mockRejectedValueOnce(new Error('search down'));
