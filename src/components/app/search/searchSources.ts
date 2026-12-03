@@ -10,7 +10,8 @@ import { useLibraryStore } from '../../../stores/useLibraryStore';
 
 // src/components/app/search/searchSources.ts
 // 搜索页列出哪些来源：当前在线平台，加上已经登录的、不需要登录的在线平台；本地曲库里有歌才列本地，Navidrome
-// 开着并且填好了服务器才列它。没登录的在线平台不列（搜到了也放不了它的歌）。
+// 开着并且填好了服务器才列它。没登录的在线平台不列（搜到了也放不了它的歌）。例外是粘贴链接的平台：
+// 它不搜关键词、不用登录、也不需要配好后端，链接直接进官方嵌入播放器，所以没配好时也列出来。
 
 type SearchSourceAvailability = {
     providers: readonly ProviderAccountSummary[];
@@ -18,6 +19,11 @@ type SearchSourceAvailability = {
     hasLocalSongs: boolean;
     navidromeReady: boolean;
 };
+
+/** 粘贴链接的入口：声明了这项能力、且关键词搜索在这台机器上不可用（后端没配好）时才算。 */
+const isLinkPasteEntry = (provider: ProviderAccountSummary): boolean => (
+    provider.linkPaste === true && !provider.availability.configured
+);
 
 /** 按上面的规则排出来源：当前平台在最前，其余在线平台按注册顺序，然后本地、Navidrome。 */
 export const resolveSearchSources = ({
@@ -28,8 +34,8 @@ export const resolveSearchSources = ({
 }: SearchSourceAvailability): SearchSource[] => {
     const others = providers
         .filter(provider => provider.providerId !== activeProviderId
-            && provider.availability.configured
-            && canSwitchToProviderDirectly(provider))
+            && (isLinkPasteEntry(provider)
+                || (provider.availability.configured && canSwitchToProviderDirectly(provider))))
         .map(provider => provider.providerId);
     return [
         activeProviderId,
@@ -51,8 +57,9 @@ const getProviderRegistryVersion = () => omni.getProviderRegistryVersion();
 
 /**
  * 搜索页此刻的来源与当前平台（存的平台不在了时是回落后的那个）：账户 store 与 provider 注册表（mod 源增删）变了就重排。
+ * `linkPasteSources` 是来源里粘贴链接的那几个：选到它们时顶栏不再是关键词搜索框。
  */
-export const useSearchSources = (hasLocalSongs: boolean): { sources: SearchSource[]; activeProviderId: OnlineProviderId } => {
+export const useSearchSources = (hasLocalSongs: boolean): { sources: SearchSource[]; activeProviderId: OnlineProviderId; linkPasteSources: SearchSource[] } => {
     const storedProviderId = useOnlineProviderAccountStore(state => state.activeProviderId);
     // 这里只看各平台登没登录：点红心、读喜欢列表不改这串字，搜索页不跟着重渲染。
     const signIns = useOnlineProviderAccountStore(state => Object.entries(state.accounts)
@@ -74,6 +81,7 @@ export const useSearchSources = (hasLocalSongs: boolean): { sources: SearchSourc
                 hasLocalSongs,
                 navidromeReady,
             }),
+            linkPasteSources: providers.filter(isLinkPasteEntry).map(provider => provider.providerId),
         };
     // signIns 与 registryVersion 只为在它们变了时重读摘要。
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -4,8 +4,8 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "Tất cả bài hát"  },
   "appleMusicEmbed": {
-    "toggle": "Dán liên kết Apple Music",
     "placeholder": "Dán liên kết bài hát hoặc album trên music.apple.com…",
+    "searchHint": "Dán liên kết bài hát hoặc album Apple Music để phát. Ô này không tìm kiếm theo từ khóa.",
     "load": "Tải trình phát",
     "playerTitle": "Trình phát web Apple Music",
     "previewLabel": "Nghe thử · 30 giây nếu không có tư cách thành viên Apple Music",

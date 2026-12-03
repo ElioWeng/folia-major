@@ -75,6 +75,28 @@ describe('omni routing', () => {
         expect(summaries.find(summary => summary.providerId === 'netease')?.requiresAccount).toBe(true);
     });
 
+    it('treats a link-paste provider as a paste entry only while its keyword search is not configured', () => {
+        const pasteCapabilities: ProviderCapabilities = { ...capabilities, linkPaste: true };
+        const pasteProvider = (id: string, configured: boolean): OnlineMusicProvider => ({
+            ...provider(id, { searchSongs: async () => ({ items: [], hasMore: false, nextOffset: 0 }) }),
+            capabilities: pasteCapabilities,
+            getAvailability: () => ({ configured }),
+        });
+        registerOnlineMusicProvider(pasteProvider('omni-paste-test', false));
+        registerOnlineMusicProvider(pasteProvider('omni-paste-configured-test', true));
+        try {
+            expect(omni.isLinkPasteProvider('omni-paste-test')).toBe(true);
+            expect(omni.isLinkPasteProvider('omni-paste-configured-test')).toBe(false);
+            expect(omni.isLinkPasteProvider('netease')).toBe(false);
+            // The registered provider declares the capability and has no runtime here.
+            expect(omni.isLinkPasteProvider('appleMusic')).toBe(true);
+            expect(omni.getProviderSummaries().find(summary => summary.providerId === 'appleMusic')?.linkPaste).toBe(true);
+        } finally {
+            unregisterOnlineMusicProvider('omni-paste-test');
+            unregisterOnlineMusicProvider('omni-paste-configured-test');
+        }
+    });
+
     it('asks the provider for the catalogue of an extra radio, and gives null where it has none', async () => {
         const catalog = { modes: [], scenes: [], categories: [] };
         const getPersonalFmCatalog = vi.fn(async (station?: string) => (station === 'radio' || station === undefined ? catalog : undefined));

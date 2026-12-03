@@ -18,7 +18,9 @@ import SearchResultsList from './SearchResultsList';
 import { LIQUID_GLASS_SAFE_BOTTOM_PAD_CLASS, LIQUID_GLASS_SAFE_TOP_PAD_CLASS } from '../liquidGlass/liquidGlass';
 import SearchComposition from './SearchComposition';
 import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
-import AppleMusicEmbedPanel from '../appleMusic/AppleMusicEmbedPanel';
+import { useAppleMusicEmbed } from '../appleMusic/useAppleMusicEmbed';
+import AppleMusicEmbedForm from '../appleMusic/AppleMusicEmbedForm';
+import AppleMusicEmbedPlayer from '../appleMusic/AppleMusicEmbedPlayer';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
 import { useSearchSources } from './searchSources';
 import { collectToScratchpad } from '../../../stores/useScratchpadStore';
@@ -115,7 +117,11 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     const collections = collectionResults || [];
     const isCollectionKind = searchKind !== 'song';
     const resultCount = isCollectionKind ? collections.length : results.length;
-    const { sources, activeProviderId } = useSearchSources(hasLocalSongs);
+    const { sources, activeProviderId, linkPasteSources } = useSearchSources(hasLocalSongs);
+    // 粘贴链接的来源：顶栏不再是关键词搜索框，结果区也不再是搜索结果，而是粘贴框与官方嵌入播放器。
+    const isLinkPasteSource = linkPasteSources.includes(searchSourceTab);
+    const embed = useAppleMusicEmbed();
+    const linkPasteHint = t('appleMusicEmbed.searchHint');
     const kinds = useMemo(() => getSearchKinds(searchSourceTab), [searchSourceTab]);
     const hasCollection = useCollectionNavigationStore(state => Boolean(state.snapshot?.stack.length));
     // 播放条浮在搜索页之上（z-60 盖过搜索页的 z-50）：有歌在播时，底部留出胶囊的净空，
@@ -187,21 +193,27 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
 
                     <header className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-5">
                         <div className="flex items-center gap-4">
-                            <form
-                                className="search-field flex-1"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    onSubmitSearch();
-                                }}
-                            >
-                                <span className={`search-field-mark ${isSearching ? 'is-busy' : ''}`} aria-hidden="true" />
-                                <input
-                                    value={searchQuery}
-                                    onChange={event => setSearchQuery(event.target.value)}
-                                    placeholder={t(PLACEHOLDER_KEYS[searchKind])}
-                                    autoFocus
-                                />
-                            </form>
+                            {isLinkPasteSource ? (
+                                <div className="min-w-0 flex-1">
+                                    <AppleMusicEmbedForm controls={embed} />
+                                </div>
+                            ) : (
+                                <form
+                                    className="search-field flex-1"
+                                    onSubmit={(event) => {
+                                        event.preventDefault();
+                                        onSubmitSearch();
+                                    }}
+                                >
+                                    <span className={`search-field-mark ${isSearching ? 'is-busy' : ''}`} aria-hidden="true" />
+                                    <input
+                                        value={searchQuery}
+                                        onChange={event => setSearchQuery(event.target.value)}
+                                        placeholder={t(PLACEHOLDER_KEYS[searchKind])}
+                                        autoFocus
+                                    />
+                                </form>
+                            )}
                             <button
                                 type="button"
                                 onClick={onClose}
@@ -211,6 +223,10 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                 <X size={20} />
                             </button>
                         </div>
+
+                        {isLinkPasteSource && (
+                            <p className="text-sm font-semibold opacity-60">{linkPasteHint}</p>
+                        )}
 
                         <SearchTabs
                             sources={sources}
@@ -227,12 +243,23 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                 <span>{t('search.resultCount', { n: countLabel })}</span>
                             )}
                         </div>
-
-                        <AppleMusicEmbedPanel />
                     </header>
 
                     <div className="search-plane mx-auto mt-3 min-h-0 w-full max-w-5xl flex-1">
-                        {isSearching ? (
+                        {isLinkPasteSource ? (
+                            <div className="flex h-full flex-col">
+                                <div className="min-h-0 flex-1 overflow-y-auto">
+                                    {embed.target ? (
+                                        <AppleMusicEmbedPlayer controls={embed} />
+                                    ) : (
+                                        <div className="flex h-full flex-col items-center justify-center gap-6 text-center">
+                                            <div className="search-void" aria-hidden="true" />
+                                            <p className="text-sm font-semibold opacity-60">{linkPasteHint}</p>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        ) : isSearching ? (
                             <div className="flex h-full items-center justify-center">
                                 <div className="search-loader" role="status" aria-label={t('localMusic.searching')}>
                                     <i />

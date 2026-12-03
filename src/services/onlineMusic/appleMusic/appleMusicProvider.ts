@@ -154,7 +154,7 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
         // which `externalPlayback` steers. `wordByWordLyrics` is true when Apple actually supplies
         // word-level TTML; the parsed lyric says which timing it got (`LyricData.isWordByWord`).
         capabilities: {
-            search: true, playback: false, externalPlayback: true, lyrics: true, wordByWordLyrics: true, auth: true,
+            search: true, linkPaste: true, playback: false, externalPlayback: true, lyrics: true, wordByWordLyrics: true, auth: true,
             userLibrary: true, userAlbums: true, playlists: true, albums: true, artists: true, recommendations: true, mutations: true, playlistTrackMutations: true, likes: true,
         },
         normalizeSong: normalizeAppleMusicSong,

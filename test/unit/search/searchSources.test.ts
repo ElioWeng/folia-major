@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderAccountSummary } from '@/types/onlineMusic';
 
 // test/unit/search/searchSources.test.ts
-// 搜索页的来源：当前平台总在最前；其余在线平台只列已登录的和不需要登录的（未配置的不列）；本地有歌才列，
-// Navidrome 配好了才列。
+// 搜索页的来源：当前平台总在最前；其余在线平台只列已登录的和不需要登录的（未配置的不列，粘贴链接的除外：
+// 它不搜关键词、不用登录、也不需要配好后端）；本地有歌才列，Navidrome 配好了才列。
 
 // The hook beside the rule reads the Navidrome switch at import; the rule itself is pure.
 vi.mock('@/services/navidromeService', () => ({ getNavidromeConfig: () => null, isNavidromeEnabled: () => false }));
@@ -50,5 +50,33 @@ describe('search sources', () => {
         // A platform that is not signed in, or not configured, is not offered.
         expect(sources).not.toContain('qq');
         expect(sources).not.toContain('spotify');
+    });
+
+    it('lists a link-paste provider even when it is not configured and nobody is signed in', () => {
+        const sources = resolveSearchSources({
+            providers: [
+                provider('netease', { status: 'authenticated' }),
+                provider('appleMusic', { availability: { configured: false }, status: 'unknown', linkPaste: true }),
+                provider('qq'),
+            ],
+            activeProviderId: 'netease',
+            hasLocalSongs: false,
+            navidromeReady: false,
+        });
+        expect(sources).toEqual(['netease', 'appleMusic']);
+    });
+
+    it('does not list a link-paste provider as a paste entry once its keyword search is configured', () => {
+        const sources = resolveSearchSources({
+            providers: [
+                provider('netease', { status: 'authenticated' }),
+                provider('appleMusic', { availability: { configured: true }, status: 'unknown', linkPaste: true }),
+            ],
+            activeProviderId: 'netease',
+            hasLocalSongs: false,
+            navidromeReady: false,
+        });
+        // Not signed in, so the ordinary rule does not list it either: keyword search stays its entry.
+        expect(sources).toEqual(['netease']);
     });
 });

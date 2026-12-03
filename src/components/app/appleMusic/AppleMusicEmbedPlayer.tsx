@@ -1,0 +1,56 @@
+import React from 'react';
+import { ExternalLink, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import type { AppleMusicEmbedControls } from './useAppleMusicEmbed';
+
+// src/components/app/appleMusic/AppleMusicEmbedPlayer.tsx
+// 官方嵌入播放器（embed.music.apple.com 的 iframe）与它下面的提示：「试听 · 无会员时仅 30 秒」
+// 与「在 Apple Music 打开」。iframe 跨域，加载失败测不出来，加载提示一直留着。
+
+type AppleMusicEmbedPlayerProps = {
+    controls: AppleMusicEmbedControls;
+};
+
+const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls }) => {
+    const { t } = useTranslation();
+    const { target, openFailed } = controls;
+    // SearchWorkspace only mounts the player once a link has loaded; without one there is
+    // nothing to show.
+    if (!target) return null;
+    return (
+        <div className="flex flex-col gap-2">
+            <iframe
+                key={target.embedUrl}
+                src={target.embedUrl}
+                title={t('appleMusicEmbed.playerTitle')}
+                height={target.kind === 'album' ? 450 : 175}
+                allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write"
+                sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation"
+                loading="lazy"
+                style={{ width: '100%', border: 0, borderRadius: 10, overflow: 'hidden' }}
+            />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                <span className="font-bold">{t('appleMusicEmbed.previewLabel')}</span>
+                <span className="opacity-70">{t('appleMusicEmbed.previewHint')}</span>
+                <button type="button" onClick={() => { void controls.openInAppleMusic(); }} className="search-flat-button">
+                    <ExternalLink size={14} />
+                    {t('appleMusicEmbed.openInAppleMusic')}
+                </button>
+                <button type="button" onClick={controls.handleClear} className="search-flat-button">
+                    <X size={14} />
+                    {t('appleMusicEmbed.clear')}
+                </button>
+            </div>
+            {openFailed && (
+                <p role="alert" className="text-sm font-semibold opacity-80">
+                    {t('appleMusicEmbed.openFailed')}
+                </p>
+            )}
+            {/* The iframe is cross-origin, so a failed load cannot be detected
+                reliably; this hint stays visible either way. */}
+            <p className="text-xs opacity-60">{t('appleMusicEmbed.loadHint')}</p>
+        </div>
+    );
+};
+
+export default AppleMusicEmbedPlayer;

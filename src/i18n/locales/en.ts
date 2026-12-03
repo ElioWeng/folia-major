@@ -4,8 +4,8 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "All songs"  },
   "appleMusicEmbed": {
-    "toggle": "Paste an Apple Music link",
     "placeholder": "Paste a music.apple.com song or album link…",
+    "searchHint": "Paste an Apple Music song or album link to play it. This box does not search by keyword.",
     "load": "Load player",
     "playerTitle": "Apple Music web player",
     "previewLabel": "Preview · 30 seconds without an Apple Music membership",

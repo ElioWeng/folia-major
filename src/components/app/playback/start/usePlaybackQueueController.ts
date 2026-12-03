@@ -98,6 +98,8 @@ type SearchDeps = {
             t: (key: string, fallback?: string) => string;
         };
     }) => Promise<void>;
+    /** 切到粘贴链接的来源：只换页签，不发起关键词搜索。 */
+    selectSearchSource: (sourceTab: SearchSource) => void;
 };
 
 type UsePlaybackQueueControllerParams = {
@@ -1178,12 +1180,16 @@ export function usePlaybackQueueController({
     }, [playQueue, playSong]);
 
     const handleSearchOverlaySubmit = useCallback(async (requestedSource?: SearchSource, requestedKind?: SearchKind) => {
+        const sourceTab = requestedSource ?? searchSourceTab;
+        // 粘贴链接的来源没有关键词搜索：点它的页签只换过去，不提交、不压历史；空着词点它也要能换过去。
+        if (omni.isLinkPasteProvider(sourceTab)) {
+            if (requestedSource !== undefined) searchDeps.selectSearchSource(sourceTab);
+            return;
+        }
         const trimmedQuery = searchQuery.trim();
         if (!trimmedQuery) {
             return;
         }
-        const sourceTab = requestedSource ?? searchSourceTab;
-
         const didSearch = await searchDeps.submitSearch({
             query: trimmedQuery,
             sourceTab,

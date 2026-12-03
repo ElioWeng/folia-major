@@ -4,8 +4,8 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "全部歌曲"  },
   "appleMusicEmbed": {
-    "toggle": "粘贴 Apple Music 链接",
     "placeholder": "粘贴 music.apple.com 的歌曲或专辑链接…",
+    "searchHint": "粘贴 Apple Music 歌曲或专辑链接播放，这里不搜索关键词。",
     "load": "加载播放器",
     "playerTitle": "Apple Music 网页播放器",
     "previewLabel": "试听 · 无会员时仅 30 秒",

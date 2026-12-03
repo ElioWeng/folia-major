@@ -21,7 +21,7 @@ const storage = vi.hoisted(() => {
 });
 
 // The spacer lives in SearchWorkspace itself; the results list, the suprematist
-// composition, the tabs and the Apple Music panel are out of scope here.
+// composition and the tabs are out of scope here.
 vi.mock('@/components/app/search/SearchResultsList', () => ({
     default: () => React.createElement('div', { 'data-testid': 'search-results-stub' }),
 }));
@@ -32,11 +32,8 @@ vi.mock('@/components/app/search/SearchTabs', () => ({
     default: () => null,
     useSearchSourceLabel: () => () => 'netease',
 }));
-vi.mock('@/components/app/appleMusic/AppleMusicEmbedPanel', () => ({
-    default: () => null,
-}));
 vi.mock('@/components/app/search/searchSources', () => ({
-    useSearchSources: () => ({ sources: ['netease'], activeProviderId: 'netease' }),
+    useSearchSources: () => ({ sources: ['netease'], activeProviderId: 'netease', linkPasteSources: [] }),
 }));
 
 import i18n from '@/i18n/config';

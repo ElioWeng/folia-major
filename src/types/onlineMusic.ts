@@ -50,6 +50,11 @@ export type PlaybackSourceRef =
 
 export interface ProviderCapabilities {
     search: boolean;
+    /**
+     * The provider has no keyword search in this app: its search page takes a pasted share link
+     * and plays it in the provider's official embed player instead.
+     */
+    linkPaste?: boolean;
     playback: boolean;
     lyrics: boolean;
     auth: boolean;
@@ -113,6 +118,8 @@ export interface ProviderAccountSummary {
     availability: ProviderAvailability;
     /** False for a provider with no account at all (a Folium mod source): it is used without signing in. Absent means true. */
     requiresAccount?: boolean;
+    /** True when this provider's search page takes a pasted share link (see the `linkPaste` capability). */
+    linkPaste?: boolean;
     status: 'unknown' | 'authenticated' | 'anonymous' | 'error';
     user: ProviderUser | null;
     collections: ProviderCollection[];

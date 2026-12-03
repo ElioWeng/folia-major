@@ -4,8 +4,8 @@ export default {
   "appleMusic": {
     "libraryPlaylistName": "Semua lagu"  },
   "appleMusicEmbed": {
-    "toggle": "Tempel tautan Apple Music",
     "placeholder": "Tempel tautan lagu atau album music.apple.com…",
+    "searchHint": "Tempel tautan lagu atau album Apple Music untuk memutarnya. Kolom ini tidak mencari berdasarkan kata kunci.",
     "load": "Muat pemutar",
     "playerTitle": "Pemutar web Apple Music",
     "previewLabel": "Pratinjau · 30 detik tanpa keanggotaan Apple Music",
