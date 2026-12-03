@@ -20,6 +20,10 @@ import type { AppleMusicEmbedTarget } from './appleMusicEmbed';
 // the album's track list is read instead and the link's title slug is matched
 // against the track names — the slug is the track's own slug on a ?i= link, so
 // the match names the song without guessing.
+//
+// The words are asked from the first provider; only when it has no usable timed
+// words is the fallback provider asked, and the panel names whichever one
+// answered — the words are never relabelled as coming from the other one.
 
 export interface AppleMusicTrackInfo {
     trackId: string;
@@ -30,8 +34,12 @@ export interface AppleMusicTrackInfo {
     durationMs: number;
 }
 
+// The two lyric providers the panel can name: the first is asked first, and the
+// fallback is only asked when the first has no usable timed words.
+export type AppleMusicLyricsProvider = 'netease' | 'qq';
+
 export type AppleMusicLyricsResolution =
-    | { status: 'ready'; track: AppleMusicTrackInfo; matchedSongName: string; matchedArtistName: string; lyrics: LyricData }
+    | { status: 'ready'; track: AppleMusicTrackInfo; matchedSongName: string; matchedArtistName: string; lyrics: LyricData; lyricsProvider: AppleMusicLyricsProvider }
     | { status: 'no-info' }
     | { status: 'no-lyrics'; track: AppleMusicTrackInfo };
 
@@ -121,18 +129,18 @@ export const resolveAppleMusicTrack = async (target: AppleMusicEmbedTarget): Pro
 };
 
 /**
- * The lyric provider's best answer for a track, by the same reliability rule as
+ * One provider's best answer for a track, by the same reliability rule as
  * the automatic match (title matched, and artist or album matched, score at the
  * floor) — except that a title and an artist that both match name the song even
  * when the album part scores 0, because some album names carry no matchable text
  * at all. A miss, a failed request, an unrenderable file, or a file with no
  * timing all read as no lyrics: never another song's words standing in for this one.
  */
-export const findAppleMusicLyrics = async (track: AppleMusicTrackInfo): Promise<{ song: UnifiedSong; lyrics: LyricData } | null> => {
+const findLyricsOnProvider = async (track: AppleMusicTrackInfo, providerId: AppleMusicLyricsProvider): Promise<{ song: UnifiedSong; lyrics: LyricData; provider: AppleMusicLyricsProvider } | null> => {
     const query = buildLyricSearchQuery(track.name, track.artist, track.albumName);
     let page;
     try {
-        page = await omni.searchProviderSongs('netease', query, { limit: SEARCH_LIMIT, offset: 0 });
+        page = await omni.searchProviderSongs(providerId, query, { limit: SEARCH_LIMIT, offset: 0 });
     } catch {
         return null;
     }
@@ -164,7 +172,19 @@ export const findAppleMusicLyrics = async (track: AppleMusicTrackInfo): Promise<
     }
     const lyrics = result.lyrics;
     if (!hasRenderableLyrics(lyrics) || !hasLyricTiming(lyrics)) return null;
-    return { song: best.song, lyrics };
+    return { song: best.song, lyrics, provider: providerId };
+};
+
+/**
+ * Timestamped words for a track: the first provider is asked first, and the
+ * fallback is only asked when the first has no usable words — no search, no
+ * match, no lyrics, or words with no timing. A miss on both reads as no
+ * lyrics, never another song's words standing in for this one.
+ */
+export const findAppleMusicLyrics = async (track: AppleMusicTrackInfo): Promise<{ song: UnifiedSong; lyrics: LyricData; provider: AppleMusicLyricsProvider } | null> => {
+    const first = await findLyricsOnProvider(track, 'netease');
+    if (first) return first;
+    return findLyricsOnProvider(track, 'qq');
 };
 
 /** A pasted link, resolved all the way to timestamped words, or the reason it stops. */
@@ -179,5 +199,6 @@ export const resolveAppleMusicLyrics = async (target: AppleMusicEmbedTarget): Pr
         matchedSongName: match.song.name,
         matchedArtistName: match.song.artists.map(artist => artist.name).join(', '),
         lyrics: match.lyrics,
+        lyricsProvider: match.provider,
     };
 };

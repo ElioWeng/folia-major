@@ -22,9 +22,10 @@ export default {
   "appleMusicLyrics": {
     "loading": "正在找这首歌的歌词…",
     "noInfo": "没找到这首歌的信息，歌词显示不了。",
-    "noLyrics": "网易云没找到这首歌的歌词。",
+    "noLyrics": "网易云和 QQ 音乐都没找到这首歌的歌词。",
     "retry": "重试",
     "source": "歌词来自网易云：《{{song}}》— {{artist}}",
+    "sourceQq": "歌词来自 QQ 音乐：《{{song}}》— {{artist}}",
     "manualHint": "歌词不会自己跟着播：播的时候先点“开始”，点任意一行就对到那一行。在苹果播放器里暂停或拖进度后，歌词不会跟着动，重新点正在唱的那行对准。",
     "start": "开始计时",
     "pause": "暂停计时",

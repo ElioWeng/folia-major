@@ -50,6 +50,16 @@ const neteaseSong = (overrides: Partial<UnifiedSong> = {}): UnifiedSong => ({
     ...overrides,
 });
 
+const qqSong = (overrides: Partial<UnifiedSong> = {}): UnifiedSong => ({
+    id: '456',
+    name: 'Shape of You',
+    durationMs: 233000,
+    artists: [{ id: '2', name: 'Ed Sheeran' }],
+    album: { id: '2', name: '÷ (Divide)', coverUrl: '' },
+    sourceRef: { kind: 'online', providerId: 'qq', mediaId: '456' },
+    ...overrides,
+});
+
 const albumTracks = (): UnifiedSong[] => [
     song({ id: '1193701326', name: 'Eraser', durationMs: 227000 }),
     song({ id: '1193701328', name: 'Castle on the Hill', durationMs: 261000 }),
@@ -96,6 +106,129 @@ describe('resolving Apple Music lyrics', () => {
         expect(resolved.matchedSongName).toBe('Shape of You');
         expect(resolved.matchedArtistName).toBe('Ed Sheeran');
         expect(resolved.lyrics.lines).toHaveLength(3);
+        expect(resolved.lyricsProvider).toBe('netease');
+    });
+
+    it('does not ask the fallback when the first provider has timed words', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.searchProviderSongs).toHaveBeenCalledTimes(1);
+        expect(omniMock.searchProviderSongs).toHaveBeenCalledWith('netease', expect.stringContaining('Shape of You'), { limit: 5, offset: 0 });
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.lyricsProvider).toBe('netease');
+    });
+
+    it('asks the fallback when the first provider finds no song', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 })
+            .mockResolvedValueOnce({ items: [qqSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.searchProviderSongs).toHaveBeenCalledTimes(2);
+        expect(omniMock.searchProviderSongs).toHaveBeenNthCalledWith(1, 'netease', expect.stringContaining('Shape of You'), { limit: 5, offset: 0 });
+        expect(omniMock.searchProviderSongs).toHaveBeenNthCalledWith(2, 'qq', expect.stringContaining('Shape of You'), { limit: 5, offset: 0 });
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.lyricsProvider).toBe('qq');
+        expect(resolved.matchedSongName).toBe('Shape of You');
+    });
+
+    it('asks the fallback when the first provider matches no song', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [neteaseSong({ name: 'Castle on the Hill', durationMs: 261000 })], hasMore: false, nextOffset: 1 })
+            .mockResolvedValueOnce({ items: [qqSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.getLyrics).toHaveBeenCalledTimes(1);
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.lyricsProvider).toBe('qq');
+    });
+
+    it('asks the fallback when the first provider’s search fails', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs
+            .mockRejectedValueOnce(new Error('search down'))
+            .mockResolvedValueOnce({ items: [qqSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.lyricsProvider).toBe('qq');
+    });
+
+    it('asks the fallback when the first provider’s words carry no timing', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 })
+            .mockResolvedValueOnce({ items: [qqSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics
+            .mockResolvedValueOnce({ lyrics: untimedLyrics(), isPureMusic: false })
+            .mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.getLyrics).toHaveBeenCalledTimes(2);
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.lyricsProvider).toBe('qq');
+    });
+
+    it('asks the fallback when the first provider has no words', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 })
+            .mockResolvedValueOnce({ items: [qqSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics
+            .mockResolvedValueOnce({ lyrics: null, isPureMusic: false })
+            .mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.getLyrics).toHaveBeenCalledTimes(2);
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.lyricsProvider).toBe('qq');
+    });
+
+    it('refuses a wrong song from the fallback too', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 })
+            .mockResolvedValueOnce({ items: [qqSong({ artists: [{ id: '3', name: 'Adele' }] })], hasMore: false, nextOffset: 1 });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.getLyrics).not.toHaveBeenCalled();
+        expect(resolved.status).toBe('no-lyrics');
+    });
+
+    it('finds no lyrics when the fallback words carry no timing', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 })
+            .mockResolvedValueOnce({ items: [qqSong()], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: untimedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(resolved.status).toBe('no-lyrics');
+    });
+
+    it('finds no lyrics when neither provider has words', async () => {
+        omniMock.getSongDetail.mockResolvedValueOnce(song());
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 })
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
+        expect(omniMock.getLyrics).not.toHaveBeenCalled();
+        expect(resolved.status).toBe('no-lyrics');
     });
 
     it('reads the track id from ?i= on an album link', async () => {
@@ -233,11 +366,13 @@ describe('resolving Apple Music lyrics', () => {
 
     it('finds no lyrics when the lyric provider answers a different song', async () => {
         omniMock.getSongDetail.mockResolvedValueOnce(song());
-        omniMock.searchProviderSongs.mockResolvedValueOnce({
-            items: [neteaseSong({ id: '999', name: 'Castle on the Hill', durationMs: 261000 })],
-            hasMore: false,
-            nextOffset: 1,
-        });
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({
+                items: [neteaseSong({ id: '999', name: 'Castle on the Hill', durationMs: 261000 })],
+                hasMore: false,
+                nextOffset: 1,
+            })
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 });
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
         expect(omniMock.getLyrics).not.toHaveBeenCalled();
@@ -260,11 +395,13 @@ describe('resolving Apple Music lyrics', () => {
 
     it('finds no lyrics when the title matches but the artist does not', async () => {
         omniMock.getSongDetail.mockResolvedValueOnce(song());
-        omniMock.searchProviderSongs.mockResolvedValueOnce({
-            items: [neteaseSong({ artists: [{ id: '2', name: 'Adele' }] })],
-            hasMore: false,
-            nextOffset: 1,
-        });
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({
+                items: [neteaseSong({ artists: [{ id: '2', name: 'Adele' }] })],
+                hasMore: false,
+                nextOffset: 1,
+            })
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 });
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
         expect(omniMock.getLyrics).not.toHaveBeenCalled();
@@ -276,11 +413,13 @@ describe('resolving Apple Music lyrics', () => {
         // version whose timeline would not fit the Apple Music track. The
         // title-and-artist bypass must not let it through.
         omniMock.getSongDetail.mockResolvedValueOnce(song());
-        omniMock.searchProviderSongs.mockResolvedValueOnce({
-            items: [neteaseSong({ durationMs: 248000 })],
-            hasMore: false,
-            nextOffset: 1,
-        });
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({
+                items: [neteaseSong({ durationMs: 248000 })],
+                hasMore: false,
+                nextOffset: 1,
+            })
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 });
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
         expect(omniMock.getLyrics).not.toHaveBeenCalled();
@@ -289,7 +428,9 @@ describe('resolving Apple Music lyrics', () => {
 
     it('finds no lyrics when the search fails', async () => {
         omniMock.getSongDetail.mockResolvedValueOnce(song());
-        omniMock.searchProviderSongs.mockRejectedValueOnce(new Error('search down'));
+        omniMock.searchProviderSongs
+            .mockRejectedValueOnce(new Error('search down'))
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 });
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
         expect(resolved.status).toBe('no-lyrics');
@@ -297,7 +438,9 @@ describe('resolving Apple Music lyrics', () => {
 
     it('finds no lyrics when the matched song has no words', async () => {
         omniMock.getSongDetail.mockResolvedValueOnce(song());
-        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 });
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 })
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 });
         omniMock.getLyrics.mockResolvedValueOnce({ lyrics: null, isPureMusic: false });
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));
@@ -306,7 +449,9 @@ describe('resolving Apple Music lyrics', () => {
 
     it('finds no lyrics when the matched words carry no timing', async () => {
         omniMock.getSongDetail.mockResolvedValueOnce(song());
-        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 });
+        omniMock.searchProviderSongs
+            .mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 })
+            .mockResolvedValueOnce({ items: [], hasMore: false, nextOffset: 0 });
         omniMock.getLyrics.mockResolvedValueOnce({ lyrics: untimedLyrics(), isPureMusic: false });
 
         const resolved = await resolveAppleMusicLyrics(targetOf(SONG_LINK));

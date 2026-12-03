@@ -101,7 +101,7 @@ const AppleMusicEmbedLyrics: React.FC<AppleMusicEmbedLyricsProps> = ({ target })
                             {lyrics.track?.name}{lyrics.track?.artist ? ` — ${lyrics.track.artist}` : ''}
                         </p>
                         <p className="truncate text-xs opacity-70">
-                            {t('appleMusicLyrics.source', { song: lyrics.matchedSongName, artist: lyrics.matchedArtistName })}
+                            {t(lyrics.lyricsProvider === 'qq' ? 'appleMusicLyrics.sourceQq' : 'appleMusicLyrics.source', { song: lyrics.matchedSongName, artist: lyrics.matchedArtistName })}
                         </p>
                     </div>
                 </div>

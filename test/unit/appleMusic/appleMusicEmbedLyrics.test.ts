@@ -74,6 +74,7 @@ const readyResolution: AppleMusicLyricsResolution = {
     matchedSongName: 'Shape of You',
     matchedArtistName: 'Ed Sheeran',
     lyrics: timedLyrics(),
+    lyricsProvider: 'netease',
 };
 
 describe('the Apple Music lyrics panel', () => {
@@ -150,6 +151,14 @@ describe('the Apple Music lyrics panel', () => {
         expect(buttonNamed(i18n.t('appleMusicLyrics.start'))).not.toBeNull();
         expect(buttonNamed(i18n.t('appleMusicLyrics.autoScroll'))).not.toBeNull();
         expect(place.querySelector('img')).not.toBeNull();
+    });
+
+    it('shows the fallback source line when the words came from the fallback provider', async () => {
+        resolveMock.mockResolvedValueOnce({ ...readyResolution, lyricsProvider: 'qq' });
+        draw(targetOf(SONG_LINK));
+        await flush();
+        expect(place.textContent).toContain(i18n.t('appleMusicLyrics.sourceQq', { song: 'Shape of You', artist: 'Ed Sheeran' }));
+        expect(place.textContent).not.toContain(i18n.t('appleMusicLyrics.source', { song: 'Shape of You', artist: 'Ed Sheeran' }));
     });
 
     it('tapping a line jumps the clock to that line', async () => {
