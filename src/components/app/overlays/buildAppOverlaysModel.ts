@@ -233,6 +233,9 @@ export const buildAppOverlaysModel = ({
                 onSubmitSearch: handleSearchOverlaySubmit,
                 onLoadMore: handleSearchLoadMore,
                 onPlayTrack: handleSearchResultPlay,
+                // The Apple Music lyrics panel's line taps once the NetEase copy is playing:
+                // they move the player, not the panel's local clock.
+                onSeekTrack: onSeekMainAudio,
                 onAddTrackToQueue: handleSearchResultAddToQueue,
                 onOpenArtist: handleSearchResultArtistOpen,
                 onOpenAlbum: handleSearchResultAlbumOpen,

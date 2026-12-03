@@ -29,7 +29,15 @@ export default {
     "manualHint": "歌词不会自己跟着播：播的时候先点“开始”，点任意一行就对到那一行。在苹果播放器里暂停或拖进度后，歌词不会跟着动，重新点正在唱的那行对准。",
     "start": "开始计时",
     "pause": "暂停计时",
-    "autoScroll": "自动滚动"
+    "autoScroll": "自动滚动",
+    "playOnNetease": "在网易云播放",
+    "playChecking": "正在确认网易云能不能播…",
+    "playStarting": "正在网易云打开…",
+    "playingOnNetease": "正在网易云播放，歌词跟着播放进度走。",
+    "playingOnNeteasePreview": "正在网易云试听，歌词跟着播放进度走。仅试听，登录会员账号可听整首。",
+    "pauseAppleMusicFirst": "请先暂停上面 Apple Music 的播放，不然会两边同时响。",
+    "playStartFailed": "网易云没能播起这首。",
+    "playAppleFallback": "仍可用上面的 Apple Music 听。"
   },
   "songNotes": {
     "title": "时刻",

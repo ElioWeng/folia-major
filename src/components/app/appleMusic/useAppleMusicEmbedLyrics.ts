@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { findLatestActiveLineIndex } from '../../../utils/appPlaybackHelpers';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { findLatestActiveLineIndex, toPlayableAudioUrl } from '../../../utils/appPlaybackHelpers';
+import { isSamePlaybackSong } from '../../../utils/appPlaybackGuards';
 import type { AppleMusicEmbedTarget } from '../../../services/onlineMusic/appleMusic/appleMusicEmbed';
 import {
     resolveAppleMusicLyrics,
@@ -7,7 +9,15 @@ import {
     type AppleMusicLyricsResolution,
     type AppleMusicTrackInfo,
 } from '../../../services/onlineMusic/appleMusic/appleMusicLyrics';
-import type { LyricData } from '../../../types';
+import { omni } from '../../../services/onlineMusic/omni';
+import { logOnlineFailure, onlineFailureOf } from '../../../services/onlineMusic/failure/onlineFailureCase';
+import { onlineFailureMessage } from '../../../services/onlineMusic/failure/onlineFailureTexts';
+import { updatePrefetchedAudioUrl } from '../../../services/prefetchService';
+import { useAudioSettingsStore } from '../../../stores/useAudioSettingsStore';
+import { useOnlineProviderAccountStore } from '../../../stores/useOnlineProviderAccountStore';
+import { currentTime } from '../../../stores/motionSignals';
+import { selectDisplaySong, usePlaybackStore } from '../../../stores/usePlaybackStore';
+import type { LyricData, UnifiedSong } from '../../../types';
 
 // src/components/app/appleMusic/useAppleMusicEmbedLyrics.ts
 // The lyrics panel under the Apple Music embed: resolves the pasted link to
@@ -15,14 +25,28 @@ import type { LyricData } from '../../../types';
 // because the cross-origin embed never reports where the song is playing, so
 // the panel starts paused and the listener lines it up by hand: tap Start when
 // the song plays, tap any line to jump the clock to that line.
+//
+// The panel can also hand the matched NetEase copy to the player's own play
+// path ("play on NetEase"): the words already came from that copy, and once it
+// is playing in Folia's own player the panel stops its local clock and follows
+// the player's real position instead — that is the only way these words ever
+// follow a song by themselves. The play is probed first (ask NetEase for the
+// audio address before starting anything): a song this account cannot play is
+// told as such in the panel, with the Apple embed left usable, instead of the
+// player silently dropping it.
 
 export type AppleMusicEmbedLyricsStatus = 'idle' | 'loading' | 'ready' | 'no-info' | 'no-lyrics';
+
+/** Where the "play on NetEase" button is: nothing asked yet, checking the address, waiting for the player, following it, or told why it could not play. */
+export type AppleMusicNeteasePlayState = 'idle' | 'checking' | 'starting' | 'following' | 'failed';
 
 export interface AppleMusicEmbedLyricsControls {
     status: AppleMusicEmbedLyricsStatus;
     track: AppleMusicTrackInfo | null;
     matchedSongName: string;
     matchedArtistName: string;
+    /** The provider copy the words came from, so the panel can play that same copy. */
+    matchedSong: UnifiedSong | null;
     lyrics: LyricData | null;
     lyricsProvider: AppleMusicLyricsProvider | '';
     elapsedSec: number;
@@ -34,28 +58,73 @@ export interface AppleMusicEmbedLyricsControls {
     seekTo: (seconds: number) => void;
     toggleAutoScroll: () => void;
     retry: () => void;
+    /** The button is only offered when the words came from NetEase and a play path was handed in. */
+    canPlayOnNetease: boolean;
+    playState: AppleMusicNeteasePlayState;
+    /** Why the NetEase play failed, already worded for the panel; null unless it failed. */
+    playFailure: { title: string; note?: string } | null;
+    /** The NetEase copy is the song now playing, so the clock reads the player. */
+    followingPlayer: boolean;
+    /** The copy now playing is only a trial clip, so the panel says so. */
+    playingPreview: boolean;
+    playOnNetease: () => void;
+}
+
+export interface AppleMusicEmbedLyricsCallbacks {
+    /** The app's own play path: the song is inserted into the queue and played on its own.
+     * No results page is enqueued with it, so the song after it is whatever the queue already held. */
+    onPlayTrack?: (track: UnifiedSong) => void;
+    /** The app's own seek: moves the player, used for a line tap while following it. */
+    onSeekTrack?: (seconds: number) => void;
 }
 
 // How often the local clock re-reads itself while it runs.
 const TICK_MS = 250;
 
-export const useAppleMusicEmbedLyrics = (target: AppleMusicEmbedTarget | null): AppleMusicEmbedLyricsControls => {
+// The play was asked for but the player has not landed on the song yet: say so
+// instead of leaving the panel on "opening" forever. The address probe already
+// covers the usual failures (no login, membership, no copy); this only catches
+// a play the player dropped after the probe said yes.
+const PLAY_START_TIMEOUT_MS = 12000;
+
+export const useAppleMusicEmbedLyrics = (
+    target: AppleMusicEmbedTarget | null,
+    callbacks: AppleMusicEmbedLyricsCallbacks = {},
+): AppleMusicEmbedLyricsControls => {
+    const { t } = useTranslation();
+    const { onPlayTrack, onSeekTrack } = callbacks;
+    const displaySong = usePlaybackStore(selectDisplaySong);
     const [resolution, setResolution] = useState<AppleMusicLyricsResolution | null>(null);
     const [loading, setLoading] = useState(false);
     const [attempt, setAttempt] = useState(0);
     const [elapsedSec, setElapsedSec] = useState(0);
     const [running, setRunning] = useState(false);
     const [autoScroll, setAutoScroll] = useState(true);
+    const [playState, setPlayState] = useState<AppleMusicNeteasePlayState>('idle');
+    const [playFailure, setPlayFailure] = useState<{ title: string; note?: string } | null>(null);
+    /** Whether the probe said the copy now playing is only a trial clip. */
+    const [playIsPreview, setPlayIsPreview] = useState(false);
     const elapsedRef = useRef(0);
     const lastTickRef = useRef(0);
+    /** The link the panel is showing: a probe started for an older one is dropped. */
+    const targetRef = useRef(target);
+
+    // Synced in a layout effect, not the passive one below: it runs with the
+    // commit, so a probe continuation can never slip in before the ref moves.
+    useLayoutEffect(() => {
+        targetRef.current = target;
+    }, [target]);
 
     useEffect(() => {
+        setPlayIsPreview(false);
         if (!target) {
             setResolution(null);
             setLoading(false);
             setElapsedSec(0);
             elapsedRef.current = 0;
             setRunning(false);
+            setPlayState('idle');
+            setPlayFailure(null);
             return;
         }
         let cancelled = false;
@@ -63,6 +132,8 @@ export const useAppleMusicEmbedLyrics = (target: AppleMusicEmbedTarget | null): 
         setElapsedSec(0);
         elapsedRef.current = 0;
         setRunning(false);
+        setPlayState('idle');
+        setPlayFailure(null);
         void resolveAppleMusicLyrics(target).then(resolved => {
             if (cancelled) return;
             setResolution(resolved);
@@ -81,10 +152,55 @@ export const useAppleMusicEmbedLyrics = (target: AppleMusicEmbedTarget | null): 
         return Math.max(fromTrack, lastEnd);
     }, [resolution]);
 
+    const matchedSong = resolution?.status === 'ready' ? resolution.matchedSong : null;
+    const lyricsProvider = resolution?.status === 'ready' ? resolution.lyricsProvider : '';
+    const canPlayOnNetease = resolution?.status === 'ready'
+        && lyricsProvider === 'netease'
+        && matchedSong !== null
+        && onPlayTrack !== undefined;
+    const following = playState === 'following';
+
+    // The player landed on the NetEase copy: follow it. It left (the song ended,
+    // the listener played something else): back to the manual clock. A slow start
+    // that lands after the timeout already said it failed still counts as a start.
     useEffect(() => {
-        if (!running || durationSec <= 0) return;
+        if (!matchedSong) return;
+        const isIt = isSamePlaybackSong(displaySong, matchedSong);
+        if ((playState === 'starting' || playState === 'failed') && isIt) {
+            setPlayFailure(null);
+            setPlayState('following');
+            const next = Math.max(0, Math.min(durationSec, currentTime.get()));
+            elapsedRef.current = next;
+            setElapsedSec(next);
+        } else if (playState === 'following' && !isIt) {
+            setPlayState('idle');
+        }
+    }, [playState, displaySong, matchedSong, durationSec]);
+
+    // The play was asked for but the player has not landed on the song: say so.
+    // Cleared when the state moves on (the song lands, or the listener retries).
+    useEffect(() => {
+        if (playState !== 'starting') return;
+        const timer = window.setTimeout(() => {
+            setPlayFailure({ title: t('appleMusicLyrics.playStartFailed') });
+            setPlayState('failed');
+        }, PLAY_START_TIMEOUT_MS);
+        return () => window.clearTimeout(timer);
+    }, [playState, t]);
+
+    useEffect(() => {
+        if ((!running && !following) || durationSec <= 0) return;
         lastTickRef.current = Date.now();
         const timer = setInterval(() => {
+            if (following) {
+                // The player is the clock now: read its position on the same
+                // 250ms cadence as the manual clock, so the panel still
+                // re-renders at most 4Hz (see skills/frontend-runtime-guardrails).
+                const next = Math.max(0, Math.min(durationSec, currentTime.get()));
+                elapsedRef.current = next;
+                setElapsedSec(next);
+                return;
+            }
             const now = Date.now();
             const delta = (now - lastTickRef.current) / 1000;
             lastTickRef.current = now;
@@ -94,7 +210,7 @@ export const useAppleMusicEmbedLyrics = (target: AppleMusicEmbedTarget | null): 
             if (next >= durationSec) setRunning(false);
         }, TICK_MS);
         return () => clearInterval(timer);
-    }, [running, durationSec]);
+    }, [running, following, durationSec]);
 
     const activeLineIndex = useMemo(
         () => (lines ? findLatestActiveLineIndex(lines, elapsedSec) : -1),
@@ -107,13 +223,76 @@ export const useAppleMusicEmbedLyrics = (target: AppleMusicEmbedTarget | null): 
 
     const seekTo = useCallback((seconds: number) => {
         const clamped = Math.max(0, Math.min(durationSec, seconds));
+        // While following the player a line tap moves the player, not the local
+        // clock: the next tick would overwrite a local jump at once. With no seek
+        // path to move it, a tap does nothing instead.
+        if (following) {
+            if (onSeekTrack) onSeekTrack(clamped);
+            return;
+        }
         elapsedRef.current = clamped;
         lastTickRef.current = Date.now();
         setElapsedSec(clamped);
-    }, [durationSec]);
+    }, [durationSec, following, onSeekTrack]);
 
     const toggleAutoScroll = useCallback(() => setAutoScroll(previous => !previous), []);
     const retry = useCallback(() => setAttempt(previous => previous + 1), []);
+
+    // Ask NetEase for the audio address before starting anything: a song this
+    // account cannot play is told in the panel instead of the player silently
+    // dropping it. A good address is handed to the prefetch cache first, so the
+    // play that follows does not ask for it a second time.
+    const playOnNetease = useCallback(() => {
+        if (!matchedSong || lyricsProvider !== 'netease' || !onPlayTrack) return;
+        if (playState === 'checking' || playState === 'starting') return;
+        const song = matchedSong;
+        const play = onPlayTrack;
+        // A new link pasted while the probe is running resolves a new song: the
+        // probe's answer belongs to the old one, so it is dropped when the link
+        // has moved on.
+        const clickedTarget = target;
+        setPlayFailure(null);
+        setPlayIsPreview(false);
+        setPlayState('checking');
+        void (async () => {
+            const audioQuality = useAudioSettingsStore.getState().audioQuality;
+            // The account record starts empty and only gains an entry once the
+            // platform has been touched: only read the status when NetEase has
+            // an entry at all, the way the playback code reads it.
+            const accounts = useOnlineProviderAccountStore.getState().accounts;
+            const signedOut = 'netease' in accounts && accounts['netease'].status === 'anonymous';
+            let source;
+            try {
+                source = await omni.getAudioSource(song, audioQuality);
+            } catch (error) {
+                if (targetRef.current !== clickedTarget) return;
+                const failure = onlineFailureOf({ operation: 'audio', providerId: 'netease', signedOut }, { error });
+                logOnlineFailure(failure, error);
+                const message = onlineFailureMessage(failure, t);
+                setPlayFailure({ title: message.title, note: message.note });
+                setPlayState('failed');
+                return;
+            }
+            if (targetRef.current !== clickedTarget) return;
+            const url = toPlayableAudioUrl(source?.url);
+            if (!url || !source) {
+                const failure = onlineFailureOf({ operation: 'audio', providerId: 'netease', signedOut }, { detail: { case: 'no-audio' } });
+                logOnlineFailure(failure);
+                const message = onlineFailureMessage(failure, t);
+                setPlayFailure({ title: message.title, note: message.note });
+                setPlayState('failed');
+                return;
+            }
+            // A trial clip, not the whole song: the account may only hear a part
+            // of it. The panel says so while it follows the player; the address
+            // is still handed to the prefetch cache the same way.
+            const isPreview = source.preview === true || omni.isPreviewAudioSource(url);
+            setPlayIsPreview(isPreview);
+            updatePrefetchedAudioUrl(song, url, audioQuality, source.replayGain);
+            setPlayState('starting');
+            play(song);
+        })();
+    }, [matchedSong, lyricsProvider, onPlayTrack, playState, t, target]);
 
     let status: AppleMusicEmbedLyricsStatus = 'loading';
     if (!target) status = 'idle';
@@ -125,8 +304,9 @@ export const useAppleMusicEmbedLyrics = (target: AppleMusicEmbedTarget | null): 
         track: resolution && resolution.status !== 'no-info' ? resolution.track : null,
         matchedSongName: resolution?.status === 'ready' ? resolution.matchedSongName : '',
         matchedArtistName: resolution?.status === 'ready' ? resolution.matchedArtistName : '',
+        matchedSong,
         lyrics: resolution?.status === 'ready' ? resolution.lyrics : null,
-        lyricsProvider: resolution?.status === 'ready' ? resolution.lyricsProvider : '',
+        lyricsProvider,
         elapsedSec,
         durationSec,
         running,
@@ -136,5 +316,11 @@ export const useAppleMusicEmbedLyrics = (target: AppleMusicEmbedTarget | null): 
         seekTo,
         toggleAutoScroll,
         retry,
+        canPlayOnNetease,
+        playState,
+        playFailure,
+        followingPlayer: following,
+        playingPreview: following && playIsPreview,
+        playOnNetease,
     };
 };

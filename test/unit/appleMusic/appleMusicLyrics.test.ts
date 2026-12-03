@@ -107,6 +107,8 @@ describe('resolving Apple Music lyrics', () => {
         expect(resolved.matchedArtistName).toBe('Ed Sheeran');
         expect(resolved.lyrics.lines).toHaveLength(3);
         expect(resolved.lyricsProvider).toBe('netease');
+        // The panel plays the words' own copy: the ready answer carries the song itself.
+        expect(resolved.matchedSong).toEqual(neteaseSong());
     });
 
     it('does not ask the fallback when the first provider has timed words', async () => {
@@ -137,6 +139,8 @@ describe('resolving Apple Music lyrics', () => {
         if (resolved.status !== 'ready') return;
         expect(resolved.lyricsProvider).toBe('qq');
         expect(resolved.matchedSongName).toBe('Shape of You');
+        // The fallback's copy is the one to play, not the first provider's.
+        expect(resolved.matchedSong).toEqual(qqSong());
     });
 
     it('asks the fallback when the first provider matches no song', async () => {
