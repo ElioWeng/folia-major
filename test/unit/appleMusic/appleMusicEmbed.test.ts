@@ -16,6 +16,7 @@ describe('parseAppleMusicLink', () => {
                 id: '1499378108',
                 trackId: undefined,
                 slug: 'blinding-lights',
+                slugDecoded: true,
                 sourceUrl: 'https://music.apple.com/us/album/blinding-lights/1499378108',
                 embedUrl: 'https://embed.music.apple.com/us/album/blinding-lights/1499378108',
             },
@@ -32,6 +33,7 @@ describe('parseAppleMusicLink', () => {
                 id: '1499378108',
                 trackId: '1499378607',
                 slug: 'blinding-lights',
+                slugDecoded: true,
                 sourceUrl: 'https://music.apple.com/us/album/blinding-lights/1499378108?i=1499378607',
                 embedUrl: 'https://embed.music.apple.com/us/album/blinding-lights/1499378108?i=1499378607',
             },
@@ -48,6 +50,7 @@ describe('parseAppleMusicLink', () => {
                 id: '1648108988',
                 trackId: undefined,
                 slug: 'subtitle',
+                slugDecoded: true,
                 sourceUrl: 'https://music.apple.com/jp/song/subtitle/1648108988',
                 embedUrl: 'https://embed.music.apple.com/jp/song/subtitle/1648108988',
             },
@@ -61,6 +64,25 @@ describe('parseAppleMusicLink', () => {
         expect(result.target.storefront).toBe('cn');
         expect(result.target.trackId).toBe('123456790');
         expect(result.target.embedUrl).toBe('https://embed.music.apple.com/cn/album/%E5%91%A8%E6%9D%B0%E4%BC%A6%E7%9A%84%E5%BA%8A%E8%BE%B9%E6%95%85%E4%BA%8B/123456789?i=123456790');
+    });
+
+    it('decodes a percent-encoded slug for matching, while the embed address stays encoded', () => {
+        const result = parseAppleMusicLink('https://music.apple.com/hk/album/%E6%B3%A1%E6%B2%AB/6775778892?i=6775779188');
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.target.storefront).toBe('hk');
+        expect(result.target.slug).toBe('泡沫');
+        expect(result.target.slugDecoded).toBe(true);
+        expect(result.target.embedUrl).toBe('https://embed.music.apple.com/hk/album/%E6%B3%A1%E6%B2%AB/6775778892?i=6775779188');
+    });
+
+    it('keeps a malformed slug escape as-is instead of rejecting the link', () => {
+        const result = parseAppleMusicLink('https://music.apple.com/hk/album/%E6%B3%A1%E6/6775778892?i=6775779188');
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.target.slug).toBe('%E6%B3%A1%E6');
+        expect(result.target.slugDecoded).toBe(false);
+        expect(result.target.embedUrl).toBe('https://embed.music.apple.com/hk/album/%E6%B3%A1%E6/6775778892?i=6775779188');
     });
 
     it('tolerates an http:// link, normalizing it to https://', () => {
@@ -177,5 +199,7 @@ describe('buildAppleMusicEmbedUrl', () => {
             .toBe('https://embed.music.apple.com/us/album/blinding-lights/1499378108?i=1499378607');
         expect(buildAppleMusicEmbedUrl({ kind: 'album', storefront: 'hk', id: '1499378108' }))
             .toBe('https://embed.music.apple.com/hk/album/1499378108');
+        expect(buildAppleMusicEmbedUrl({ kind: 'album', storefront: 'hk', id: '6775778892', trackId: '6775779188', slug: '%E6%B3%A1%E6', slugDecoded: false }))
+            .toBe('https://embed.music.apple.com/hk/album/%E6%B3%A1%E6/6775778892?i=6775779188');
     });
 });

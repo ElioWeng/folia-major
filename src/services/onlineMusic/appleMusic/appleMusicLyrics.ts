@@ -72,11 +72,17 @@ const toTrackInfo = (detail: UnifiedSong | null, trackId: string): AppleMusicTra
     };
 };
 
-/** A direct lookup by one id: a miss or a failure reads as no song, never an error. */
-const lookupTrack = async (songId: string): Promise<AppleMusicTrackInfo | null> => {
+/**
+ * A direct lookup by one id, read from the store the link itself names: a track
+ * only exists in its own store, so a Taiwan link looked up in the US store
+ * answers nothing (Jay Chou's 稻香 is not in the US store at all). No storefront
+ * reads as the US store, which is what every lookup has used so far. A miss or
+ * a failure reads as no song, never an error.
+ */
+const lookupTrack = async (songId: string, storefront?: string): Promise<AppleMusicTrackInfo | null> => {
     let detail: UnifiedSong | null;
     try {
-        detail = await omni.getSongDetail('itunes', songId);
+        detail = await omni.getSongDetail('itunes', songId, { country: storefront });
     } catch {
         return null;
     }
@@ -104,7 +110,7 @@ const slugMatchesTitle = (slug: string, title: string): boolean => {
 export const resolveAppleMusicTrack = async (target: AppleMusicEmbedTarget): Promise<AppleMusicTrackInfo | null> => {
     const songId = target.trackId ?? (target.kind === 'song' ? target.id : undefined);
     if (songId) {
-        const direct = await lookupTrack(songId);
+        const direct = await lookupTrack(songId, target.storefront);
         if (direct) return direct;
     }
     // The ?i= value is not always a store track id, so the direct lookup above can
@@ -112,12 +118,15 @@ export const resolveAppleMusicTrack = async (target: AppleMusicEmbedTarget): Pro
     // carries the track's slug: read the album's track list and take the one whose
     // title the slug names. A /song/ link carries no album id, so there is nothing
     // to fall back to there — its id is the track id by Apple's own URL form.
+    // The track list is read from the link's own store, for the same reason as
+    // the direct lookup above: an album that is not in the US store has no
+    // track list there either.
     if (target.kind !== 'album' || !target.trackId || !target.slug) return null;
     const slug = target.slug;
     let page;
     try {
         page = await omni.getCollectionTracks(
-            { providerId: 'itunes', id: target.id, name: slug, type: 'album' },
+            { providerId: 'itunes', id: target.id, name: slug, type: 'album', storefront: target.storefront },
             { limit: ALBUM_TRACKS_LIMIT, offset: 0 },
         );
     } catch {

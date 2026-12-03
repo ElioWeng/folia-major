@@ -37,6 +37,7 @@ import type {
     ProviderSearchContext,
     ProviderSongCatalogRefs,
     ProviderLikedSongIds,
+    SongDetailOptions,
     LoginDiagnosticLine,
     LoginLocalService,
     LoginMethod,
@@ -1074,8 +1075,8 @@ export const omni = {
         return explore?.songsShownAs ? songs => explore.songsShownAs!(songs) : null;
     },
 
-    async getSongDetail(providerId: OmniProviderId, id: MediaId): Promise<UnifiedSong | null> {
-        return requireOnlineMusicProvider(providerId).playback?.getSongDetail(id) ?? null;
+    async getSongDetail(providerId: OmniProviderId, id: MediaId, options?: SongDetailOptions): Promise<UnifiedSong | null> {
+        return requireOnlineMusicProvider(providerId).playback?.getSongDetail(id, options) ?? null;
     },
 
     // Songs by id at one provider: one OmniSongDetail for each id, in the order of `ids`. A provider

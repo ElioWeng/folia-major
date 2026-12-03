@@ -77,6 +77,35 @@ describe('iTunes provider', () => {
         await expect(itunesProvider.playback!.getSongDetail('0')).resolves.toBeNull();
     });
 
+    it('reads a song by id from the store it is asked for, and from the US store without one', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([track()])) as unknown as Response);
+        const found = await itunesProvider.playback!.getSongDetail('1544491998', { country: 'tw' });
+        expect(found?.name).toBe('Someone Like You');
+        expect(vi.mocked(fetch).mock.calls[0]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491998&country=TW');
+
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([track()])) as unknown as Response);
+        await itunesProvider.playback!.getSongDetail('1544491998');
+        expect(vi.mocked(fetch).mock.calls[1]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491998&country=US');
+    });
+
+    it('reads album tracks from the collection’s storefront, and from the US store without one', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([album(), track()])) as unknown as Response);
+        const tracks = await itunesProvider.catalog!.getAlbumTracks!(
+            '1544491232', 20, 0,
+            { providerId: 'itunes', id: '1544491232', name: '21', type: 'album', storefront: 'tw' },
+        );
+        expect(tracks.items).toHaveLength(1);
+        expect(vi.mocked(fetch).mock.calls[0]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20&country=TW');
+
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([album(), track()])) as unknown as Response);
+        await itunesProvider.catalog!.getAlbumTracks!('1544491232', 20, 0);
+        expect(vi.mocked(fetch).mock.calls[1]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20&country=US');
+    });
+
     it('hands out the kept 30-second preview as the only audio, marked preview, without re-reading', async () => {
         const song = normalizeItunesSong(track());
         const source = await itunesProvider.playback!.getAudioSource(song, 'standard');
@@ -94,7 +123,7 @@ describe('iTunes provider', () => {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([track()])) as unknown as Response);
         const source = await itunesProvider.playback!.getAudioSource(song, 'standard');
         expect(source?.preview).toBe(true);
-        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('https://itunes.apple.com/lookup?id=1544491998');
+        expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('https://itunes.apple.com/lookup?id=1544491998&country=US');
 
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([{ ...track(), previewUrl: undefined }])) as unknown as Response);
         const error = await itunesProvider.playback!.getAudioSource(song, 'standard').catch(caught => caught);

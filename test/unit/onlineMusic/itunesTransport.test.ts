@@ -63,12 +63,40 @@ describe('iTunes transport', () => {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([track()])) as unknown as Response);
         const detail = await requestItunes<{ trackId: number }>('track_detail', { id: '1544491998' });
         expect(detail.trackId).toBe(1544491998);
-        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('https://itunes.apple.com/lookup?id=1544491998');
+        expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('https://itunes.apple.com/lookup?id=1544491998&country=US');
     });
 
     it('turns a lookup with zero results into null, not a failure', async () => {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, missingIdResponse) as unknown as Response);
         await expect(requestItunes('track_detail', { id: '0' })).resolves.toBeNull();
+    });
+
+    it('looks a track up in the store it is asked for, and in the US store when none is named', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([track()])) as unknown as Response);
+        const detail = await requestItunes<{ trackId: number }>('track_detail', { id: '1544491998', country: 'tw' });
+        expect(detail.trackId).toBe(1544491998);
+        expect(vi.mocked(fetch).mock.calls[0]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491998&country=TW');
+
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([track()])) as unknown as Response);
+        await requestItunes('track_detail', { id: '1544491998' });
+        expect(vi.mocked(fetch).mock.calls[1]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491998&country=US');
+    });
+
+    it('reads album tracks from the store it is asked for, and falls back to the US store for a bad country', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([album(), track()])) as unknown as Response);
+        const tracks = await requestItunes<{ items: { trackId: number }[] }>(
+            'album_tracks', { id: '1544491232', limit: 20, offset: 0, country: 'tw' },
+        );
+        expect(tracks.items.map(item => item.trackId)).toEqual([1544491998]);
+        expect(vi.mocked(fetch).mock.calls[0]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20&country=TW');
+
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([album(), track()])) as unknown as Response);
+        await requestItunes('album_tracks', { id: '1544491232', limit: 20, offset: 0, country: 'tw1' });
+        expect(vi.mocked(fetch).mock.calls[1]?.[0])
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20&country=US');
     });
 
     it('reads album tracks and artist songs from a lookup, skipping the resource itself', async () => {
@@ -79,12 +107,12 @@ describe('iTunes transport', () => {
         expect(tracks.items.map(item => item.trackId)).toEqual([1544491998, 1544491999]);
         expect(tracks.hasMore).toBe(false);
         expect(vi.mocked(fetch).mock.calls[0]?.[0])
-            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20');
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20&country=US');
 
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([artist(), track()])) as unknown as Response);
         await requestItunes('artist_top_tracks', { id: '262836961', limit: 5, offset: 0 });
         expect(vi.mocked(fetch).mock.calls[1]?.[0])
-            .toBe('https://itunes.apple.com/lookup?id=262836961&entity=song&limit=5');
+            .toBe('https://itunes.apple.com/lookup?id=262836961&entity=song&limit=5&country=US');
     });
 
     it('counts a lookup limit over the associated items only: the header is extra, so a full page means more', async () => {
@@ -100,7 +128,7 @@ describe('iTunes transport', () => {
         expect(first.hasMore).toBe(true);
         expect(first.nextOffset).toBe(20);
         expect(vi.mocked(fetch).mock.calls[0]?.[0])
-            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20');
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=20&country=US');
 
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, lookupResponse([album(), ...songs])) as unknown as Response);
         const second = await requestItunes<{ items: { trackId: number }[]; hasMore: boolean; nextOffset: number }>(
@@ -110,7 +138,7 @@ describe('iTunes transport', () => {
         expect(second.hasMore).toBe(false);
         expect(second.nextOffset).toBe(25);
         expect(vi.mocked(fetch).mock.calls[1]?.[0])
-            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=40');
+            .toBe('https://itunes.apple.com/lookup?id=1544491232&entity=song&limit=40&country=US');
     });
 
     it('carries the Retry-After wait on a 429, and maps a 503 to a network failure', async () => {
