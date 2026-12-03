@@ -121,6 +121,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     // 播放条浮在搜索页之上（z-60 盖过搜索页的 z-50）：有歌在播时，底部留出胶囊的净空，
     // 否则滚到底的“加载更多”会被进度条盖住。净空跟字幕同一组数（基线 32 + 净空 80，
     // 见 PLAYER_SUBTITLE_BOTTOM_PX = 112），抬升量跟全局偏移走；没歌时不留，底部不留白。
+    // 展开态胶囊高 132px、顶边在视口底上方约 164px，仍会短暂盖住页脚，已接受（展开是暂态，鼠标移开即收）。
     const hasCurrentSong = usePlaybackStore(state => state.currentSong !== null);
     const playerBarClearancePx = useTransform(
         playerBottomBarLiveOffset,
@@ -300,7 +301,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                     </div>
                                 )}
                                 {hasCurrentSong && (
-                                    <motion.div aria-hidden="true" className="shrink-0" style={{ height: playerBarClearancePx }} />
+                                    <motion.div aria-hidden="true" data-testid="search-bottom-clearance" className="shrink-0" style={{ height: playerBarClearancePx }} />
                                 )}
                             </div>
                         )}
