@@ -156,7 +156,8 @@
 /* 高对比偏好：描边加粗到 2px 并换更强的描边色，玻璃面与文字的边界更清楚。 */
 @media (prefers-contrast: more) {
     .lg-glass-strong,
-    .lg-chip {
+    .lg-chip,
+    .lg-icon-btn {
         border-color: var(--lg-border-strong);
         border-width: 2px;
     }
