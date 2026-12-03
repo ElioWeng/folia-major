@@ -177,13 +177,13 @@ export const createAppleResolveHandler = (options = {}) => {
     };
     return async (req, res) => {
         try {
-            if (req.method !== 'GET') {
-                sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'GET' });
-                return;
-            }
             const url = new URL(req.url ?? '/', 'http://localhost');
             if (url.pathname !== '/api/apple/resolve') {
                 sendJson(res, 404, { error: 'route_not_found' });
+                return;
+            }
+            if (req.method !== 'GET') {
+                sendJson(res, 405, { error: 'method_not_allowed' }, { Allow: 'GET' });
                 return;
             }
             const urls = url.searchParams.getAll('url');

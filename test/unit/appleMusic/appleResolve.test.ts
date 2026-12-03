@@ -181,4 +181,11 @@ describe('Apple resolve server entry', () => {
         expect(res.statusCode).toBe(404);
         expect(body).toEqual({ error: 'route_not_found' });
     });
+
+    it('answers 404 route_not_found for POST to any other path', async () => {
+        const mock: AppleResolveFetch = async () => results([row]);
+        const { res, body } = await run(mock, { method: 'POST', url: '/api/apple/other?url=x' });
+        expect(res.statusCode).toBe(404);
+        expect(body).toEqual({ error: 'route_not_found' });
+    });
 });
