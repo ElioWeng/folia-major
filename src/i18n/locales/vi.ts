@@ -37,7 +37,8 @@ export default {
     "playingOnNeteasePreview": "Đang nghe thử trên NetEase Cloud Music — lời bài hát chạy theo vị trí phát. Chỉ nghe thử: đăng nhập tài khoản thành viên để nghe cả bài.",
     "pauseAppleMusicFirst": "Hãy tạm dừng phần phát Apple Music ở trên trước — nó vẫn phát tiếp.",
     "playStartFailed": "NetEase Cloud Music không phát được bài này.",
-    "playAppleFallback": "Bạn vẫn có thể nghe trên Apple Music ở trên."
+    "playAppleFallback": "Bạn vẫn có thể nghe trên Apple Music ở trên.",
+    "playSignInMember": "Đăng nhập NetEase Cloud Music bằng tài khoản thành viên để nghe toàn bộ bài hát."
   },
   "songNotes": {
     "title": "Khoảnh khắc",
@@ -2160,6 +2161,7 @@ export default {
     "localServiceStopped": "Dịch vụ {{provider}} cục bộ chưa khởi chạy",
     "retryLater": "{{provider}} yêu cầu thử lại sau",
     "signInNeeded": "Phiên đăng nhập {{provider}} đã hết hạn",
+    "signInRequired": "Đăng nhập {{provider}} để phát bài hát này",
     "noAudio": "{{provider}} không trả về luồng âm thanh",
     "audioUnplayable": "Không thể phát âm thanh",
     "refused": "Yêu cầu bị {{provider}} từ chối",

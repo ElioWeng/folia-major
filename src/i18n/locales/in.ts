@@ -37,7 +37,8 @@ export default {
     "playingOnNeteasePreview": "Memutar cuplikan di NetEase Cloud Music — lirik mengikuti posisi pemutaran. Hanya cuplikan: masuk dengan akun anggota untuk mendengar lagu utuh.",
     "pauseAppleMusicFirst": "Jeda dulu pemutaran Apple Music di atas — pemutar itu terus berbunyi sendiri.",
     "playStartFailed": "NetEase Cloud Music tidak dapat memulai lagu ini.",
-    "playAppleFallback": "Kamu masih bisa mendengarkannya di Apple Music di atas."
+    "playAppleFallback": "Kamu masih bisa mendengarkannya di Apple Music di atas.",
+    "playSignInMember": "Masuk ke NetEase Cloud Music dengan akun anggota untuk mendengarkan lagu selengkapnya."
   },
   "songNotes": {
     "title": "Momen",
@@ -2160,6 +2161,7 @@ export default {
     "localServiceStopped": "Layanan lokal {{provider}} tidak berjalan",
     "retryLater": "{{provider}}: coba lagi nanti",
     "signInNeeded": "Sesi masuk {{provider}} kedaluwarsa",
+    "signInRequired": "Masuk ke {{provider}} untuk memutar lagu ini",
     "noAudio": "{{provider}} tidak mengembalikan audio",
     "audioUnplayable": "Audio tidak dapat diputar",
     "refused": "Permintaan ditolak oleh {{provider}}",

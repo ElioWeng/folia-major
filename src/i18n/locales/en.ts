@@ -37,7 +37,8 @@ export default {
     "playingOnNeteasePreview": "Playing a preview on NetEase Cloud Music — the lyrics follow the playback position. Only a preview: sign in with a member account to hear the whole song.",
     "pauseAppleMusicFirst": "Pause the Apple Music playback above first — it keeps playing on its own.",
     "playStartFailed": "NetEase Cloud Music could not start this song.",
-    "playAppleFallback": "You can still listen to it on Apple Music above."
+    "playAppleFallback": "You can still listen to it on Apple Music above.",
+    "playSignInMember": "Sign in to NetEase Cloud Music with a member account to hear the whole song."
   },
   "songNotes": {
     "title": "Moments",
@@ -2160,6 +2161,7 @@ export default {
     "localServiceStopped": "The local {{provider}} service is not running",
     "retryLater": "{{provider}}: try again later",
     "signInNeeded": "{{provider}} sign-in expired",
+    "signInRequired": "Sign in to {{provider}} to play this song",
     "noAudio": "{{provider}} returned no audio",
     "audioUnplayable": "The audio cannot be played",
     "refused": "Request refused by {{provider}}",
