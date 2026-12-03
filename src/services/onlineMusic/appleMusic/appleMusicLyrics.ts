@@ -4,6 +4,7 @@ import { calculateMatchScoreDetails, normalizeLyricMatchText } from '../../../ut
 import { buildLyricSearchQuery } from '../../../utils/lyrics/searchQuery';
 import { hasRenderableLyrics } from '../../../utils/lyrics/validity';
 import type { AppleMusicEmbedTarget } from './appleMusicEmbed';
+import { pickLyricCandidate } from './lyricsJudge';
 
 // src/services/onlineMusic/appleMusic/appleMusicLyrics.ts
 // Lyrics for a pasted Apple Music link: the song is identified through the public
@@ -50,6 +51,14 @@ const MIN_MATCH_SCORE = 75;
 
 // The search asks for a few answers so the best-scoring one wins, not just the first.
 const SEARCH_LIMIT = 5;
+
+// Two reliable answers within this many points are a close call: only then is
+// the judge asked, so a clear winner never costs a request.
+const LYRICS_JUDGE_SCORE_GAP = 10;
+
+// The judge only ever sees the top few reliable answers: the choice is among
+// the real contenders, and the question stays short.
+const LYRICS_JUDGE_MAX_CANDIDATES = 3;
 
 // A line only counts as timed when it starts after the beginning or actually spans
 // time; a lyric file with every line at 0:00 has no clock to follow.
@@ -173,15 +182,32 @@ const findLyricsOnProvider = async (track: AppleMusicTrackInfo, providerId: Appl
     // clearly disagrees — a live, remix, or extended version of the same song
     // would carry the wrong timeline. An unknown duration (null) does not block.
     if (!best || (best.details.score < MIN_MATCH_SCORE && !(best.details.titleMatched && best.details.artistMatched && best.details.durationMatched !== false))) return null;
+    // A close call goes to the judge: the reliable answers that also clear the
+    // floor (or the title-and-artist bypass above) are the contenders, and only
+    // when the top two sit within the gap is the model asked to pick one. Any
+    // failure there falls back to the same top answer below, so the words never
+    // depend on the judge being up.
+    let chosen = best;
+    const contenders = scored.filter(item =>
+        item.details.titleMatched && (item.details.artistMatched || item.details.albumMatched === true)
+        && (item.details.score >= MIN_MATCH_SCORE || (item.details.artistMatched && item.details.durationMatched !== false)));
+    if (contenders.length > 1 && contenders[0].details.score - contenders[1].details.score <= LYRICS_JUDGE_SCORE_GAP) {
+        const picked = await pickLyricCandidate(
+            providerId,
+            { title: track.name, artist: track.artist, album: track.albumName, durationMs: track.durationMs },
+            contenders.slice(0, LYRICS_JUDGE_MAX_CANDIDATES),
+        );
+        if (picked !== null) chosen = contenders[picked];
+    }
     let result;
     try {
-        result = await omni.getLyrics(best.song);
+        result = await omni.getLyrics(chosen.song);
     } catch {
         return null;
     }
     const lyrics = result.lyrics;
     if (!hasRenderableLyrics(lyrics) || !hasLyricTiming(lyrics)) return null;
-    return { song: best.song, lyrics, provider: providerId };
+    return { song: chosen.song, lyrics, provider: providerId };
 };
 
 /**
