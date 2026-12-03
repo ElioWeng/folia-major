@@ -5,9 +5,10 @@ import { parseAppleMusicLink } from '@/services/onlineMusic/appleMusic/appleMusi
 
 // test/unit/appleMusic/appleMusicLyricsLive.test.ts
 // Live check against the real iTunes Lookup API: the ?i= value on a share link is
-// Apple's own catalogue number, not the store track id, so this file proves the
-// album-track-list fallback resolves a real pasted link end to end. NetEase search
-// and lyric fetch stay mocked — only the iTunes side touches the network.
+// normally the store track id, but a pasted link can carry a stale id that Lookup
+// cannot resolve, so this file proves the album-track-list fallback resolves a
+// real pasted link end to end. NetEase search and lyric fetch stay mocked — only
+// the iTunes side touches the network.
 // Skipped unless LIVE_ITUNES_CHECK=1, so the normal suite and CI never touch the
 // network. Run it with: LIVE_ITUNES_CHECK=1 npx vitest run test/unit/appleMusic/appleMusicLyricsLive.test.ts
 

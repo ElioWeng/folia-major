@@ -182,6 +182,25 @@ describe('resolving Apple Music lyrics', () => {
         expect(resolved.track.trackId).toBe('1193701392');
     });
 
+    it('matches a hyphenated title by slug', async () => {
+        // A hyphen inside the title is a word separator on both sides: without the
+        // title-side replacement, "Re-Write the Stars" normalises to "rewrite the
+        // stars" while the slug gives "re write the stars", and the song is missed.
+        const hyphenatedLink = 'https://music.apple.com/us/album/re-write-the-stars/1193701079?i=1193701080';
+        omniMock.getSongDetail.mockResolvedValueOnce(null);
+        omniMock.getCollectionTracks.mockResolvedValueOnce(albumTracksPage([
+            song({ id: '1193701444', name: 'Re-Write the Stars', durationMs: 233000 }),
+        ]));
+        omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong({ name: 'Re-Write the Stars' })], hasMore: false, nextOffset: 1 });
+        omniMock.getLyrics.mockResolvedValueOnce({ lyrics: timedLyrics(), isPureMusic: false });
+
+        const resolved = await resolveAppleMusicLyrics(targetOf(hyphenatedLink));
+        expect(resolved.status).toBe('ready');
+        if (resolved.status !== 'ready') return;
+        expect(resolved.track.trackId).toBe('1193701444');
+        expect(resolved.track.name).toBe('Re-Write the Stars');
+    });
+
     it('reads the id straight from a /song/ link', async () => {
         omniMock.getSongDetail.mockResolvedValueOnce(song());
         omniMock.searchProviderSongs.mockResolvedValueOnce({ items: [neteaseSong()], hasMore: false, nextOffset: 1 });

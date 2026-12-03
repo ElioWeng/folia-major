@@ -13,13 +13,13 @@ import type { AppleMusicEmbedTarget } from './appleMusicEmbed';
 // panel driven by a local timer, because the cross-origin iframe never reports
 // where the song is playing.
 //
-// The ?i= value is Apple's own catalogue number, not the store track id: a Lookup
-// for it can answer nothing even though the link names a real song (Shape of You's
-// share link carries ?i=1193701080, but the store track id is 1193701392 and the
-// Lookup for 1193701080 answers resultCount 0). When the direct lookup comes back
-// empty, the album's track list is read instead and the link's title slug is
-// matched against the track names — the slug is the track's own slug on a ?i=
-// link, so the match names the song without guessing.
+// The ?i= value is normally the store track id, but a pasted share link can carry
+// a stale id that Lookup cannot resolve (Shape of You's share link carries
+// ?i=1193701080, but the store track id is 1193701392 and the Lookup for
+// 1193701080 answers resultCount 0). When the direct lookup comes back empty,
+// the album's track list is read instead and the link's title slug is matched
+// against the track names — the slug is the track's own slug on a ?i= link, so
+// the match names the song without guessing.
 
 export interface AppleMusicTrackInfo {
     trackId: string;
@@ -77,14 +77,14 @@ const lookupTrack = async (songId: string): Promise<AppleMusicTrackInfo | null> 
 
 /**
  * A link slug names a track when it normalises to the track's title: hyphens are
- * the slug's word separators, punctuation and case do not matter, and a version
+ * word separators on both sides, punctuation and case do not matter, and a version
  * tag stays part of the name — "shape-of-you" matches "Shape of You" but not
  * "Shape of You (Live)", so a live cut is never taken for the studio track.
  */
 const slugMatchesTitle = (slug: string, title: string): boolean => {
     const wanted = normalizeLyricMatchText(slug.replace(/-/g, ' '));
     if (!wanted) return false;
-    return normalizeLyricMatchText(title) === wanted;
+    return normalizeLyricMatchText(title.replace(/-/g, ' ')) === wanted;
 };
 
 /**
