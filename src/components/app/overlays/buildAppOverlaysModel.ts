@@ -83,7 +83,7 @@ export type AppOverlaysDeps = {
     closeSearchView: () => void;
     handleSearchOverlaySubmit: SearchOverlayProps['onSubmitSearch'];
     handleSearchLoadMore: () => Promise<void>;
-    handleSearchResultPlay: (track: UnifiedSong) => void;
+    handleSearchResultPlay: (track: UnifiedSong, pageTracks?: UnifiedSong[]) => void;
     handleSearchResultAddToQueue: (track: UnifiedSong) => void;
     handleSearchResultArtistOpen: SearchOverlayProps['onOpenArtist'];
     handleSearchResultAlbumOpen: SearchOverlayProps['onOpenAlbum'];

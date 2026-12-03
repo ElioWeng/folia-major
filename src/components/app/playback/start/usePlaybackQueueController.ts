@@ -1164,8 +1164,9 @@ export function usePlaybackQueueController({
         void playSong(firstPlayableSong, retainedSongs, false);
     }, [getPlayableOnlineQueue, playSong, setStatusMsg, t]);
 
-    // 「插进队列播放」（速记簿的行、搜索结果的播放）：已在队列里的直接播，位置不动；不在的照设置里「加入播放队列」
-    // 的位置（下一首 / 末尾）放进去再播，和别的加入队列的入口一致。
+    // 「插进队列播放」（速记簿的行）：已在队列里的直接播，位置不动；不在的照设置里「加入播放队列」
+    // 的位置（下一首 / 末尾）放进去再播，和别的加入队列的入口一致。搜索结果的播放不走这里，
+    // 见下面的 handleSearchResultPlay（方案 A：整页入队）。
     const handleQueueAddAndPlay = useCallback((song: SongResult) => {
         const nextQueue = queueForPlayingNow({
             queue: playQueue,
@@ -1224,11 +1225,19 @@ export function usePlaybackQueueController({
         });
     }, [localLibraryCatalog, localSongs, searchDeps, t]);
 
-    const handleSearchResultPlay = useCallback((track: UnifiedSong) => {
-        if (!isSongUnavailable(track)) {
-            handleQueueAddAndPlay(track);
+    // 方案 A：从搜索结果点一首播，就把整页结果排进队列，从点的那首开始播；播完
+    // （包括 30 秒试听结束）自动切下一首。没给整页、或点的歌不在整页里时，沿用
+    // 原来的单首插队（速记簿的行还走那条路）。
+    const handleSearchResultPlay = useCallback((track: UnifiedSong, pageTracks?: UnifiedSong[]) => {
+        if (isSongUnavailable(track)) {
+            return;
         }
-    }, [handleQueueAddAndPlay]);
+        if (pageTracks && pageTracks.length > 0 && queueIndexOf(pageTracks, track) !== -1) {
+            void playSong(track, getPlayableOnlineQueue(pageTracks), false);
+            return;
+        }
+        handleQueueAddAndPlay(track);
+    }, [getPlayableOnlineQueue, handleQueueAddAndPlay, playSong]);
 
     const handleUnavailableReplacementConfirm = useCallback(async () => {
         if (!pendingUnavailableReplacement) {
