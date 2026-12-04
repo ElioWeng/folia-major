@@ -43,6 +43,8 @@ type SearchWorkspaceProps = {
     onPlayTrack: (track: UnifiedSong) => void;
     /** The app's own seek, handed to the Apple Music lyrics panel for a line tap once the NetEase copy is playing. */
     onSeekTrack?: (seconds: number) => void;
+    /** The app's own pause, handed to the trial-clip mode: entering it pauses the app's player through the real transport pause. */
+    onPauseAppPlayback?: () => void;
     onAddTrackToQueue: (track: UnifiedSong) => void;
     onOpenArtist: (track: UnifiedSong, artistName: string, artistId?: MediaId, entityId?: string) => void;
     onOpenAlbum: (track: UnifiedSong, albumName: string, albumId?: MediaId, entityId?: string) => void;
@@ -72,6 +74,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     onLoadMore,
     onPlayTrack,
     onSeekTrack,
+    onPauseAppPlayback,
     onAddTrackToQueue,
     onOpenArtist,
     onOpenAlbum,
@@ -253,7 +256,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                             <div className="flex h-full flex-col">
                                 <div className="min-h-0 flex-1 overflow-y-auto">
                                     {embed.target ? (
-                                        <AppleMusicEmbedPlayer controls={embed} onPlayTrack={onPlayTrack} onSeekTrack={onSeekTrack} />
+                                        <AppleMusicEmbedPlayer controls={embed} onPlayTrack={onPlayTrack} onSeekTrack={onSeekTrack} onPauseAppPlayback={onPauseAppPlayback} />
                                     ) : (
                                         <div className="flex h-full flex-col items-center justify-center gap-6 text-center">
                                             <div className="search-void" aria-hidden="true" />

@@ -6,9 +6,10 @@ import { APPLE_RESOLVE_ENDPOINT, resolveAppleMusicTrackInfo } from '@/services/o
 // song a pasted link is and reads back name, artist and cover. Everything that
 // can go wrong reads as no answer (null) — the panel simply shows no resolved
 // info, and the embed player and the lyrics matching carry on untouched.
-// The server may answer a preview address, but this client never reads it:
-// the returned type has no preview field, so no trial clip can reach the player.
-// fetch is always injected here; nothing touches the network.
+// The server may answer a preview address, and this client reads it into the
+// type — only for the trial-clip mode (AppleMusicPreviewMode), which plays it
+// through its own <audio>. Nothing else reads the field: the full-track player
+// never sees it. fetch is always injected here; nothing touches the network.
 
 const okResponse = (body: unknown): Response => ({
     ok: true,
@@ -45,9 +46,11 @@ describe('asking /api/apple/resolve', () => {
             cover: 'https://example.org/cover.jpg',
             durationMs: 295502,
             embedUrl: 'https://embed.music.apple.com/us/album/1544494115?i=1544494392',
+            previewUrl: 'https://example.org/preview.m4a',
         });
-        // The preview address never survives into the returned type.
-        expect(track).not.toHaveProperty('previewUrl');
+        // The preview address survives only as an https address, and only the
+        // trial-clip mode reads it — the full-track player never sees it.
+        expect(track?.previewUrl).toBe('https://example.org/preview.m4a');
         expect(fetchImpl).toHaveBeenCalledTimes(1);
         const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
         expect(url).toBe(`${APPLE_RESOLVE_ENDPOINT}?url=${encodeURIComponent('https://music.apple.com/us/album/hello/1544494115?i=1544494392')}`);
@@ -83,6 +86,23 @@ describe('asking /api/apple/resolve', () => {
 
         const negativeDuration = vi.fn(async () => okResponse({ ...fullBody, durationMs: -5 }));
         expect(await resolveAppleMusicTrackInfo('https://music.apple.com/us/song/123', { fetchImpl: negativeDuration })).toBeNull();
+    });
+
+    it('drops a preview address that is not https, and keeps the song identified', async () => {
+        const httpPreview = vi.fn(async () => okResponse({ ...fullBody, previewUrl: 'http://example.org/preview.m4a' }));
+        const httpTrack = await resolveAppleMusicTrackInfo('https://music.apple.com/us/song/123', { fetchImpl: httpPreview });
+        expect(httpTrack?.title).toBe('Hello');
+        expect(httpTrack).not.toHaveProperty('previewUrl');
+
+        const noPreview = vi.fn(async () => okResponse({ ...fullBody, previewUrl: undefined }));
+        const noPreviewTrack = await resolveAppleMusicTrackInfo('https://music.apple.com/us/song/123', { fetchImpl: noPreview });
+        expect(noPreviewTrack?.title).toBe('Hello');
+        expect(noPreviewTrack).not.toHaveProperty('previewUrl');
+
+        const oddPreview = vi.fn(async () => okResponse({ ...fullBody, previewUrl: 42 }));
+        const oddTrack = await resolveAppleMusicTrackInfo('https://music.apple.com/us/song/123', { fetchImpl: oddPreview });
+        expect(oddTrack?.title).toBe('Hello');
+        expect(oddTrack).not.toHaveProperty('previewUrl');
     });
 
     it('reads no answer when the request hangs past the limit', async () => {

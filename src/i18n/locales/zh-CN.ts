@@ -43,6 +43,20 @@ export default {
     "playAppleFallback": "仍可用上面的 Apple Music 听。",
     "playSignInMember": "登录网易云会员账号可听整首。"
   },
+  "appleMusicPreview": {
+    "modeButton": "试听 + Folia 歌词",
+    "backToEmbed": "回到官方嵌入播放器",
+    "attribution": "试听由 Apple Music 提供 · provided courtesy of iTunes",
+    "previewLength": "约 30 秒试听",
+    "noPreview": "这首歌没有 Apple 试听。",
+    "noPreviewUnknown": "没能确认这首歌有没有 Apple 试听，请重试。",
+    "noTiming": "歌词没有时间戳，没法跟着试听走。",
+    "calibrateHint": "点一下当前唱到的那行来校准歌词。",
+    "calibratedHint": "已校准：点一行跳到那句。",
+    "recalibrate": "重新校准",
+    "loadFailed": "试听加载失败，请检查网络后重试。",
+    "playerStillPlaying": "Folia 播放器还在播歌，先暂停它再听试听。"
+  },
   "songNotes": {
     "title": "时刻",
     "hint": "给歌打标签、写评论、在时间轴上留记号。从速记簿移除一首歌，它的评论还在。",

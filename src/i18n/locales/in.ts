@@ -43,6 +43,20 @@ export default {
     "playAppleFallback": "Kamu masih bisa mendengarkannya di Apple Music di atas.",
     "playSignInMember": "Masuk ke NetEase Cloud Music dengan akun anggota untuk mendengarkan lagu selengkapnya."
   },
+  "appleMusicPreview": {
+    "modeButton": "Pratinjau + lirik Folia",
+    "backToEmbed": "Kembali ke pemutar sematan resmi",
+    "attribution": "Pratinjau disediakan oleh Apple Music · provided courtesy of iTunes",
+    "previewLength": "Pratinjau sekitar 30 detik",
+    "noPreview": "Lagu ini tidak memiliki pratinjau Apple.",
+    "noPreviewUnknown": "Tidak dapat memeriksa apakah lagu ini memiliki pratinjau Apple. Coba lagi.",
+    "noTiming": "Lirik tidak memiliki penanda waktu sehingga tidak dapat mengikuti pratinjau.",
+    "calibrateHint": "Ketuk baris yang sedang dinyanyikan untuk menyelaraskan lirik.",
+    "calibratedHint": "Sudah selaras. Ketuk baris untuk melompat ke sana.",
+    "recalibrate": "Selaraskan ulang",
+    "loadFailed": "Pratinjau gagal dimuat. Periksa koneksi lalu coba lagi.",
+    "playerStillPlaying": "Pemutar Folia masih memutar — jeda dulu agar keduanya tidak berbunyi bersamaan."
+  },
   "songNotes": {
     "title": "Momen",
     "hint": "Beri tag lagu, tulis komentar, tinggalkan tanda di linimasa. Menghapus lagu dari buku catatan tidak menghapus komentarnya.",

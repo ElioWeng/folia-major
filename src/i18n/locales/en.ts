@@ -43,6 +43,20 @@ export default {
     "playAppleFallback": "You can still listen to it on Apple Music above.",
     "playSignInMember": "Sign in to NetEase Cloud Music with a member account to hear the whole song."
   },
+  "appleMusicPreview": {
+    "modeButton": "Preview + Folia lyrics",
+    "backToEmbed": "Back to the official embed player",
+    "attribution": "Preview provided by Apple Music · provided courtesy of iTunes",
+    "previewLength": "About a 30-second preview",
+    "noPreview": "Apple has no preview for this song.",
+    "noPreviewUnknown": "Could not check whether Apple has a preview for this song. Try again.",
+    "noTiming": "The lyrics have no timestamps, so they cannot follow the clip.",
+    "calibrateHint": "Tap the line being sung now to line up the lyrics.",
+    "calibratedHint": "Lined up. Tap a line to jump to it.",
+    "recalibrate": "Re-align",
+    "loadFailed": "The preview failed to load. Check your connection and try again.",
+    "playerStillPlaying": "The Folia player is still playing — pause it first so the two do not sound together."
+  },
   "songNotes": {
     "title": "Moments",
     "hint": "Tag songs, write comments, leave marks on the timeline. Removing a song from the scratchpad keeps its comments.",

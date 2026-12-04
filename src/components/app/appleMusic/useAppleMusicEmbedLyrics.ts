@@ -90,7 +90,7 @@ const PLAY_START_TIMEOUT_MS = 12000;
 
 // A lyrics resolution remembered for a link, so coming back from the fullscreen
 // player reuses it instead of resolving the link all over again.
-const rememberedResolution = (target: AppleMusicEmbedTarget | null): AppleMusicLyricsResolution | null => {
+export const rememberedResolution = (target: AppleMusicEmbedTarget | null): AppleMusicLyricsResolution | null => {
     if (!target) return null;
     return useAppleMusicEmbedStore.getState().lyricsResolutions[appleMusicLyricsResolutionKey(target)] ?? null;
 };
