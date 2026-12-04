@@ -4,27 +4,11 @@ import type { AppleMusicResolvedTrack } from '../../../services/onlineMusic/appl
 
 // src/components/app/appleMusic/appleMusicPreviewLogic.ts
 // Pure rules of the trial-clip mode: how a line tap lines the words up with
-// the clip, which sound stops when the mode changes, and which prompt the
-// panel shows for each missing piece. The component only wires these to the
-// <audio> element; nothing here touches the DOM or the network.
-
-/** The two views of one pasted song link: the official embed, or the trial clip with Folia lyrics. */
-export type AppleMusicPreviewMode = 'embed' | 'preview';
-
-/** Which sound stops when the mode changes. */
-export type AppleMusicPreviewSoundAction = 'stop-embed' | 'pause-preview' | 'none';
-
-/**
- * The sound rule, as a table. The component implements it structurally: the
- * embed unmounts in preview mode, so its sound stops with it; the trial
- * <audio> pauses when it unmounts on the way back. A future third mode must
- * extend this table first, not the component.
- */
-export const previewModeSoundAction = (from: AppleMusicPreviewMode, to: AppleMusicPreviewMode): AppleMusicPreviewSoundAction => {
-    if (from === 'embed' && to === 'preview') return 'stop-embed';
-    if (from === 'preview' && to === 'embed') return 'pause-preview';
-    return 'none';
-};
+// the clip, and which prompt the panel shows for each missing piece. The
+// component only wires these to the <audio> element; nothing here touches
+// the DOM or the network. The two sounds never overlap by structure: the
+// embed unmounts in preview mode, so its sound stops with it, and the trial
+// <audio> pauses when it unmounts on the way back.
 
 /** What the panel knows about the trial clip. */
 export type AppleMusicPreviewAvailability =

@@ -7,16 +7,15 @@ import {
     effectiveLyricTime,
     previewAvailabilityOf,
     previewLyricsStateOf,
-    previewModeSoundAction,
     resolvePreviewPanelState,
     seekTargetForLine,
 } from '@/components/app/appleMusic/appleMusicPreviewLogic';
 
 // test/unit/appleMusic/appleMusicPreviewLogic.test.ts
 // The trial-clip mode's pure rules: a line tap lines the words up with the
-// clip (calibration, then seeking by the offset), the mode switch stops one
-// sound at a time, and the panel names each missing piece instead of showing
-// words as if they followed a clip that is not there.
+// clip (calibration, then seeking by the offset), and the panel names each
+// missing piece instead of showing words as if they followed a clip that
+// is not there.
 
 const track = {
     trackId: '1193701392',
@@ -103,15 +102,6 @@ describe('calibrating the words to the clip', () => {
         expect(seekTargetForLine(9.48, 6.28)).toBeCloseTo(3.2, 10);
         expect(seekTargetForLine(20, 0)).toBe(20);
         expect(seekTargetForLine(5, 10)).toBe(0);
-    });
-});
-
-describe('the mode switch never sounds twice', () => {
-    it('stops the embed going in and pauses the clip coming back, and nothing else', () => {
-        expect(previewModeSoundAction('embed', 'preview')).toBe('stop-embed');
-        expect(previewModeSoundAction('preview', 'embed')).toBe('pause-preview');
-        expect(previewModeSoundAction('embed', 'embed')).toBe('none');
-        expect(previewModeSoundAction('preview', 'preview')).toBe('none');
     });
 });
 

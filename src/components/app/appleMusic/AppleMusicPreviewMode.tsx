@@ -51,8 +51,11 @@ const AppleMusicPreviewMode: React.FC<AppleMusicPreviewModeProps> = ({ target, p
     const [offsetSec, setOffsetSec] = useState(0);
     const [calibrated, setCalibrated] = useState(false);
     const [autoScroll, setAutoScroll] = useState(true);
-    // The element reports its position often: only write state when the value
-    // actually changed, or the panel re-renders for nothing every report.
+    // The element reports its position often: the panel re-renders with each
+    // new value, about 4 times a second, and that rate is fine. The check
+    // below only skips a write when the value is exactly unchanged — a
+    // repeated report, or a seek back to the same position — it does not
+    // throttle the reports.
     const lastAudioTimeRef = useRef(-1);
     const applyAudioTime = useCallback((seconds: number) => {
         if (seconds === lastAudioTimeRef.current) return;
@@ -260,8 +263,16 @@ const AppleMusicPreviewMode: React.FC<AppleMusicPreviewModeProps> = ({ target, p
                     onSeeked={(event) => { applyAudioTime(event.currentTarget.currentTime); }}
                     onLoadedMetadata={(event) => { setAudioDuration(event.currentTarget.duration); }}
                     onError={() => { setAudioFailed(true); }}
+                    onPlaying={() => { setAudioFailed(false); }}
+                    onCanPlay={() => { setAudioFailed(false); }}
                 />
-                <p className="text-xs opacity-70">{t('appleMusicPreview.attribution')}</p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <p className="text-xs opacity-70">{t('appleMusicPreview.attribution')}</p>
+                    <button type="button" onClick={() => { void onOpenInAppleMusic(); }} className="search-flat-button">
+                        <ExternalLink size={14} />
+                        {t('appleMusicEmbed.openInAppleMusic')}
+                    </button>
+                </div>
                 <p className="text-xs opacity-70">{t('appleMusicPreview.previewLength')}</p>
                 {audioFailed && (
                     <p role="alert" className="text-xs font-semibold opacity-90">

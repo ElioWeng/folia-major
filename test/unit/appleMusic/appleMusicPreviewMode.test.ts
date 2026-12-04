@@ -204,6 +204,7 @@ describe('the trial-clip mode', () => {
         expect(place.textContent).toContain('line one');
         expect(place.textContent).toContain('line three');
         expect(place.textContent).toContain(i18n.t('appleMusicPreview.attribution') as string);
+        expect(buttonNamed(i18n.t('appleMusicEmbed.openInAppleMusic') as string)).not.toBeNull();
         expect(place.textContent).toContain(i18n.t('appleMusicPreview.calibrateHint') as string);
     });
 
@@ -326,6 +327,12 @@ describe('the trial-clip mode', () => {
             audio()?.dispatchEvent(new Event('error'));
         });
         expect(place.textContent).toContain(i18n.t('appleMusicPreview.loadFailed') as string);
+
+        // A retry that gets the clip playing again clears the failure.
+        act(() => {
+            audio()?.dispatchEvent(new Event('playing'));
+        });
+        expect(place.textContent).not.toContain(i18n.t('appleMusicPreview.loadFailed') as string);
     });
 
     it('pauses the clip when the panel unmounts', async () => {
