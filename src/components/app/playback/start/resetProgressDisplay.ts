@@ -1,5 +1,5 @@
 import { currentTime } from '../../../../stores/motionSignals';
-import { setDuration } from '../../../../stores/usePlaybackStore';
+import { setDuration, usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import type { SongResult } from '../../../../types';
 
 // src/components/app/playback/start/resetProgressDisplay.ts
@@ -18,6 +18,19 @@ import type { SongResult } from '../../../../types';
 export const resetProgressDisplayForSong = (song: SongResult): void => {
     currentTime.set(0);
     setDuration(song.durationMs > 0 ? song.durationMs / 1000 : 0);
+};
+
+/**
+ * Puts the shown length back on the song the store still shows: a play that gave up after the
+ * request-start reset wrote the incoming song's length over it, while the song before it keeps
+ * playing. The clock itself is left alone: the frame loop writes the sounding deck's time back
+ * on its next frame, once the loading mark is gone (see `shouldHoldDeckClock` below). Nothing
+ * to put back when no song is shown.
+ */
+export const restoreProgressDisplayForCurrentSong = (): void => {
+    const currentSong = usePlaybackStore.getState().currentSong;
+    if (!currentSong) return;
+    setDuration(currentSong.durationMs > 0 ? currentSong.durationMs / 1000 : 0);
 };
 
 /**

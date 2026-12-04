@@ -56,7 +56,7 @@ import { playbackFade } from '../../../../services/playbackFade';
 import { getProviderSongMetadata } from '../../../../services/onlineMusic/songMetadata';
 import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMessageStore';
 import { endLoadingToPlay, markLoadingToPlay, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setDuration, setIsFmMode, setLyricsLoadFailed, setPlayQueue, setPlayerState, startLoadingToPlay, usePlaybackStore } from '../../../../stores/usePlaybackStore';
-import { resetProgressDisplayForSong } from './resetProgressDisplay';
+import { resetProgressDisplayForSong, restoreProgressDisplayForCurrentSong } from './resetProgressDisplay';
 import { askedSongKeyRef, askForSong, keepSongsOfProvidersStanding, playsDroppedSoFar, providerDropsSoFar, providerPlaysDroppedSoFar, showSong, startOfAskedSong, startPlay, withdrawAsk } from '../currentSong';
 import { personalFmEndingsSoFar } from '../personalFmEndings';
 import { loadOnlineSongAudio } from '../source/songAudioSource';
@@ -713,6 +713,11 @@ export function usePlaybackQueueController({
                 shouldAutoPlayRef.current = false;
                 pauseWhatIsSounding(audioRef.current);
                 setPlayerState(PlayerState.IDLE);
+                // The request-start reset wrote the failed song's length over the bar, and the
+                // player stops here: the length goes back to the song still shown, as it does on
+                // the other failure exits below. (setPlayerState already cleared the loading
+                // mark.) A no-op where this failure came before any reset.
+                restoreProgressDisplayForCurrentSong();
                 setStatusMsg(withSignInAction(shown, said, t));
             };
             if (stopsPlayback(shown, readAutoSkipUnplayable())) {
@@ -748,8 +753,9 @@ export function usePlaybackQueueController({
                     ? () => { if (isLatestPlaybackRequest()) stopHere(); }
                     // The countdown was cancelled and the song before it keeps playing: this play gave
                     // up, so the loading mark the request-start reset set goes away here, or the clock
-                    // stays held at the reset value while that song plays on.
-                    : () => { if (isLatestPlaybackRequest()) endLoadingToPlay(); });
+                    // stays held at the reset value while that song plays on. The length the reset
+                    // wrote goes back to the song still sounding with it.
+                    : () => { if (isLatestPlaybackRequest()) { endLoadingToPlay(); restoreProgressDisplayForCurrentSong(); } });
                 tellFailure(shown, true);
                 return;
             }
@@ -758,8 +764,9 @@ export function usePlaybackQueueController({
             } else {
                 // This play gave up with no skip and no stop behind it: nothing is loading to play any
                 // more, so the loading mark the request-start reset set goes away here, or the clock
-                // stays held at the reset value while the song before it keeps playing.
-                if (isLatestPlaybackRequest()) endLoadingToPlay();
+                // stays held at the reset value while the song before it keeps playing. The length
+                // the reset wrote goes back to the song still sounding with it.
+                if (isLatestPlaybackRequest()) { endLoadingToPlay(); restoreProgressDisplayForCurrentSong(); }
                 setStatusMsg(offersRetry(shown) ? {
                     ...said,
                     actionLabel: t('ui.retry'),
@@ -804,10 +811,12 @@ export function usePlaybackQueueController({
                 // and the dialog closed leaves the song before it playing.
                 isLatestPlaybackRequest.abandon();
                 // This play gave up, so the loading mark the request-start reset set goes away here,
-                // or the clock stays held at the reset value while that song plays on. Placed here,
+                // or the clock stays held at the reset value while that song plays on. The length
+                // the reset wrote goes back to the song still sounding with it. Placed here,
                 // not in the early return above: a newer request has taken this one's place there, and
                 // clearing would take that request's mark with it.
                 endLoadingToPlay();
+                restoreProgressDisplayForCurrentSong();
                 setStatusMsg(null);
                 setPendingUnavailableReplacement({
                     originalSong: song,

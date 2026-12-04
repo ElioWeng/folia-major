@@ -136,6 +136,17 @@ const [songA, songB]: UnifiedSong[] = ['1', '2'].map(id => ({
     id, name: id === '1' ? 'A' : 'B', artists: [], album: { id: '', name: '' }, durationMs: 1000,
     sourceRef: { kind: 'online', providerId: 'bodian', mediaId: id },
 }));
+// The song sounding before a failing request: 30 seconds long, heard at 21.
+const songOld: UnifiedSong = {
+    id: '0', name: 'Old', artists: [], album: { id: '', name: '' }, durationMs: 30000,
+    sourceRef: { kind: 'online', providerId: 'bodian', mediaId: '0' },
+};
+/** Puts the song before a failing request on screen, heard at 21 seconds of 30. */
+const playBeforeIt = () => {
+    makeSongCurrent(songOld);
+    currentTime.set(21);
+    usePlaybackStore.setState({ duration: 30, playerState: PlayerState.PLAYING });
+};
 // A song of another platform than A and B.
 const songQ: UnifiedSong = { id: '3', name: 'Q', artists: [], album: { id: '', name: '' }, durationMs: 1000, sourceRef: { kind: 'online', providerId: 'qq', mediaId: '3' } };
 const keyA = 'online:bodian:1';
@@ -669,5 +680,68 @@ describe('playSong and the audio address (online)', () => {
         // before it keeps playing.
         expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
         expect(currentTime.get()).toBe(0);
+    });
+
+    it('a failed request gives the shown length back to the song still sounding: no skip', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('no-audio'));
+        playBeforeIt();
+        const requested = { ...songA, durationMs: 240000 };
+
+        await queue.playSong(requested, [requested]);
+
+        expect(status()).toMatchObject({ type: 'error', text: 'failure.noAudio' });
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        // The request-start reset wrote the failed song's 240 seconds over the bar; the failure
+        // gives the length back to the song still sounding, or the bar would keep showing the
+        // old song's time against the new song's length until the next song lands.
+        expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
+    it('a failed request gives the shown length back to the song still sounding: countdown cancelled', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('no-audio'));
+        playBeforeIt();
+        const requested = { ...songA, durationMs: 240000 };
+
+        await queue.playSong(requested, [requested, songB]);
+
+        expect(status()).toMatchObject({ type: 'error', text: 'failure.noAudio', countdown: { text: 'failure.skipCountdown' }, persistent: true });
+        status()?.onCancel?.();
+        expect(status()).toBeNull();
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
+    it('a failed request gives the shown length back to the song still sounding: stopped here', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('sign-in-needed'));
+        playBeforeIt();
+        const requested = { ...songA, durationMs: 240000 };
+
+        await queue.playSong(requested, [requested, songB]);
+
+        expect(status()).toMatchObject({ type: 'error', text: 'failure.signInNeeded', providerId: 'bodian' });
+        expect(usePlaybackStore.getState().playerState).toBe(PlayerState.IDLE);
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
+    it('a failed request gives the shown length back to the song still sounding: replacement offered', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('taken-down'));
+        env.replacementFor.set('1', { song: songB, label: 'Another version' });
+        playBeforeIt();
+        const requested = { ...songA, durationMs: 240000 };
+
+        await queue.playSong(requested, [requested, songB]);
+
+        expect(status()).toBeNull();
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(30);
     });
 });
