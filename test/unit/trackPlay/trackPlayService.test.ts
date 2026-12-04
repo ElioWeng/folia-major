@@ -1,0 +1,257 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// test/unit/trackPlay/trackPlayService.test.ts
+// The browser side of `/api/track`: share-text extraction, wire mapping
+// (including Luna lyrics), and the cache-first resolve.
+
+import { appDatabase } from '../../../src/services/appDatabase';
+import { writeCachedTrack } from '../../../src/services/repositories/trackCacheRepository';
+import {
+    TRACK_AUDIO_URL_MAX_AGE_MS,
+    extractShareTarget,
+    mapWireToPayload,
+    resolveTrackPlay,
+    resolveTrackShare,
+    trackPlayPayloadToSongResult,
+} from '../../../src/services/trackPlayService';
+import type { TrackPlayWirePayload } from '../../../src/types/trackPlay';
+
+const wirePayload = (overrides: Partial<TrackPlayWirePayload> = {}): TrackPlayWirePayload => ({
+    trackId: '6817324313184569345',
+    providerId: 'qishui',
+    title: '起风了',
+    artist: '买辣椒也用券',
+    durationMs: 0,
+    audioUrl: 'https://audio.example/x.mp4',
+    preview: false,
+    lyrics: {
+        lrc: '[25810,2810]<0,370,0>这<600,310,0>一',
+        lyricFormat: 'luna',
+        isPureMusic: false,
+    },
+    fetchedAt: Date.now(),
+    ...overrides,
+});
+
+const jsonFetch = (body: unknown, ok = true): typeof fetch => {
+    const impl = async () => ({ ok, json: async () => body });
+    return impl as unknown as typeof fetch;
+};
+
+const errorFetch = (status: number, body: unknown): typeof fetch => {
+    const impl = async () => ({ ok: false, status, json: async () => body });
+    return impl as unknown as typeof fetch;
+};
+
+describe('extractShareTarget', () => {
+    it('pulls the short link out of a full share text', () => {
+        const text = '《想要去拥抱未成真的梦.#寂寞烟火 #蓝心羽 #推荐音乐》 - _0 https://qishui.douyin.com/s/i48yARTo/ 「汽水音乐」';
+        expect(extractShareTarget(text)).toEqual({ kind: 'url', url: 'https://qishui.douyin.com/s/i48yARTo/' });
+    });
+
+    it('accepts a bare URL', () => {
+        expect(extractShareTarget('https://music.apple.com/us/album/hello/1544494115?i=1544494392'))
+            .toEqual({ kind: 'url', url: 'https://music.apple.com/us/album/hello/1544494115?i=1544494392' });
+    });
+
+    it('accepts a bare long-digit track id as a Qishui id', () => {
+        expect(extractShareTarget('6817324313184569345')).toEqual({ kind: 'trackId', trackId: '6817324313184569345' });
+    });
+
+    it('matches nothing in plain text', () => {
+        expect(extractShareTarget('just some words 2026')).toEqual({ kind: 'none' });
+    });
+});
+
+describe('mapWireToPayload', () => {
+    it('parses Luna lyrics into absolute word times', () => {
+        const payload = mapWireToPayload(wirePayload());
+        // One sung line at 25.81s plus the '......' interlude over the intro.
+        expect(payload.lyrics).toHaveLength(2);
+        expect(payload.lyrics[1]?.fullText).toBe('这一');
+        expect(payload.lyrics[1]?.words.map(word => word.startTime)).toEqual([25.81, 26.41]);
+        expect(payload.providerId).toBe('qishui');
+        expect(payload.preview).toBe(false);
+    });
+
+    it('parses standard LRC with a translation', () => {
+        const payload = mapWireToPayload(wirePayload({
+            providerId: 'netease',
+            trackId: '123',
+            lyrics: {
+                lrc: '[00:01.00]hello\n',
+                translation: '[00:01.00]你好\n',
+                isPureMusic: false,
+            },
+        }));
+        expect(payload.lyrics[0]?.translation).toBe('你好');
+    });
+});
+
+describe('trackPlayPayloadToSongResult', () => {
+    it('converts a NetEase payload into a playable SongResult', () => {
+        const song = trackPlayPayloadToSongResult(mapWireToPayload(wirePayload({
+            providerId: 'netease',
+            trackId: '123',
+            title: 'Test',
+            artist: 'A, B',
+            durationMs: 200000,
+        })));
+        expect(song?.id).toBe('123');
+        expect(song?.sourceRef).toEqual({ kind: 'online', providerId: 'netease', mediaId: '123' });
+        expect(song?.artists.map(artist => artist.name)).toEqual(['A', 'B']);
+    });
+
+    it('refuses to fake a Qishui payload into another provider', () => {
+        expect(trackPlayPayloadToSongResult(mapWireToPayload(wirePayload()))).toBeNull();
+    });
+});
+
+describe('resolveTrackPlay', () => {
+    beforeEach(async () => {
+        await appDatabase.cachedTracks.clear();
+    });
+
+    it('fetches once, then answers from the cache without a second request', async () => {
+        const fetchImpl = vi.fn(jsonFetch(wirePayload()));
+        const first = await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '6817324313184569345' },
+            { fetchImpl },
+        );
+        expect(first?.title).toBe('起风了');
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        const second = await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '6817324313184569345' },
+            { fetchImpl },
+        );
+        expect(second?.title).toBe('起风了');
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns null when the track does not resolve', async () => {
+        const fetchImpl = vi.fn(jsonFetch({ error: 'track_not_found' }, false));
+        expect(await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '1' },
+            { fetchImpl },
+        )).toBeNull();
+    });
+
+    it('maps the in-app appleMusic id to the server apple id', async () => {
+        const fetchImpl = vi.fn(jsonFetch(wirePayload({ providerId: 'apple', trackId: '1193701392' })));
+        const payload = await resolveTrackPlay(
+            { providerId: 'appleMusic', trackId: '1193701392' },
+            { fetchImpl },
+        );
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('provider=apple');
+        expect(payload?.providerId).toBe('apple');
+    });
+
+    it('does not fetch for a provider the server does not know', async () => {
+        const fetchImpl = vi.fn(jsonFetch(wirePayload()));
+        await expect(resolveTrackPlay(
+            { providerId: 'kugou', trackId: '123' },
+            { fetchImpl },
+        )).resolves.toBeNull();
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it('re-checks a cached row without an audio URL once it is older than 15 minutes', async () => {
+        await writeCachedTrack(wirePayload({
+            trackId: '9999999999999999999',
+            audioUrl: null,
+            fetchedAt: Date.now() - TRACK_AUDIO_URL_MAX_AGE_MS - 1000,
+        }));
+        const fetchImpl = vi.fn(jsonFetch(wirePayload({ trackId: '9999999999999999999' })));
+        const payload = await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '9999999999999999999' },
+            { fetchImpl },
+        );
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        expect(payload?.audioUrl).toBe('https://audio.example/x.mp4');
+    });
+
+    it('answers a fresh cached row without an audio URL from the cache', async () => {
+        await writeCachedTrack(wirePayload({ trackId: '8888888888888888888', audioUrl: null }));
+        const fetchImpl = vi.fn(jsonFetch(wirePayload({ trackId: '8888888888888888888' })));
+        const payload = await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '8888888888888888888' },
+            { fetchImpl },
+        );
+        expect(fetchImpl).not.toHaveBeenCalled();
+        expect(payload?.audioUrl).toBeNull();
+    });
+
+    it('does not serve a cached row when the server explicitly refuses', async () => {
+        await writeCachedTrack(wirePayload({
+            trackId: '7777777777777777777',
+            fetchedAt: Date.now() - TRACK_AUDIO_URL_MAX_AGE_MS - 1000,
+        }));
+        const fetchImpl = vi.fn(errorFetch(404, { error: 'track_not_found' }));
+        await expect(resolveTrackPlay(
+            { providerId: 'qishui', trackId: '7777777777777777777' },
+            { fetchImpl },
+        )).resolves.toBeNull();
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to a cached row only when the network fails', async () => {
+        await writeCachedTrack(wirePayload({
+            trackId: '6666666666666666666',
+            fetchedAt: Date.now() - TRACK_AUDIO_URL_MAX_AGE_MS - 1000,
+        }));
+        const fetchImpl = vi.fn(async () => {
+            throw new Error('offline');
+        }) as unknown as typeof fetch;
+        const payload = await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '6666666666666666666' },
+            { fetchImpl },
+        );
+        expect(payload?.title).toBe('起风了');
+    });
+});
+
+describe('resolveTrackShare', () => {
+    beforeEach(async () => {
+        await appDatabase.cachedTracks.clear();
+    });
+
+    it('reports a video share as a video, never as a track', async () => {
+        const fetchImpl = vi.fn(jsonFetch(
+            { error: 'video_share_no_track', message: 'video', videoId: '7676169824134275304' },
+            false,
+        ));
+        const text = '《想要去拥抱未成真的梦》 https://qishui.douyin.com/s/i48yARTo/ 「汽水音乐」';
+        expect(await resolveTrackShare(text, { fetchImpl })).toEqual({
+            kind: 'video',
+            videoId: '7676169824134275304',
+        });
+    });
+
+    it('resolves a share link to a track payload', async () => {
+        const fetchImpl = vi.fn(jsonFetch(wirePayload()));
+        const resolution = await resolveTrackShare('https://qishui.douyin.com/s/i48yARTo/', { fetchImpl });
+        expect(resolution.kind).toBe('track');
+        if (resolution.kind === 'track') {
+            expect(resolution.payload.title).toBe('起风了');
+        }
+    });
+
+    it('reports text with no link or id as unsupported', async () => {
+        const fetchImpl = vi.fn(jsonFetch({}));
+        expect(await resolveTrackShare('nothing here', { fetchImpl })).toEqual({
+            kind: 'unsupported',
+            reason: 'no-link-or-id',
+        });
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it('reports a server-side outage as unreachable, not as not-found', async () => {
+        const fetchImpl = vi.fn(errorFetch(503, { error: 'qishui_api_not_configured' }));
+        expect(await resolveTrackShare('https://qishui.douyin.com/s/i48yARTo/', { fetchImpl })).toEqual({
+            kind: 'unsupported',
+            reason: 'unreachable',
+        });
+    });
+});

@@ -43,6 +43,15 @@ export default {
     "playAppleFallback": "仍可用上面的 Apple Music 听。",
     "playSignInMember": "登录网易云会员账号可听整首。"
   },
+  "syncedLyrics": {
+    "tab": "同步歌词",
+    "loading": "歌词加载中…",
+    "failed": "歌词加载失败。",
+    "retry": "重试",
+    "none": "这首歌暂无歌词。",
+    "pureMusic": "纯音乐，无歌词。",
+    "noSong": "没有正在播放的歌曲。"
+  },
   "appleMusicPreview": {
     "modeButton": "试听 + Folia 歌词",
     "backToEmbed": "回到官方嵌入播放器",

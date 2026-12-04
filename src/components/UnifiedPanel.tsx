@@ -1,5 +1,5 @@
 import React from 'react';
-import { AudioLines, Disc, SlidersHorizontal, ListMusic, FileAudio, FileText, Radio, Cloud, Puzzle } from 'lucide-react';
+import { AudioLines, Disc, SlidersHorizontal, ListMusic, FileAudio, FileText, Radio, Cloud, Puzzle, ScrollText } from 'lucide-react';
 import { locatePlayingSong } from './app/playing-song-locator/playingSongLocator';
 import { useTranslation } from 'react-i18next';
 import { Album, Artist, SongResult, Theme, PlayerState, ReplayGainMode, ThemeMode, VisualizerMode } from '../types';
@@ -11,6 +11,7 @@ import LocalTab from './panelTab/LocalTab';
 import FmTab from './panelTab/FmTab';
 import NaviTab from './panelTab/NaviTab';
 import OnlineLyricsTab from './panelTab/OnlineLyricsTab';
+import SyncedLyrics from './app/playback/SyncedLyrics';
 import { EmptyState } from './panelTab/shell/EmptyState';
 import PanelHandle from './panelTab/shell/PanelHandle';
 import PanelShell from './panelTab/shell/PanelShell';
@@ -37,7 +38,7 @@ import { openPlaybackHistory } from './playback-history/playbackHistoryStore';
 // How it looks is in panelTab/shell (the frame, the song at the top, the tab row, the handle) and
 // in the tabs themselves.
 
-export type PanelTab = 'cover' | 'controls' | 'queue' | 'account' | 'local' | 'navi' | 'onlineLyrics'
+export type PanelTab = 'cover' | 'controls' | 'queue' | 'account' | 'local' | 'navi' | 'onlineLyrics' | 'syncedLyrics'
     // Tabs registered by Folium mods (registries.playerPanelTabs).
     | `folium:${string}`;
 
@@ -89,6 +90,8 @@ type UnifiedPanelPlaybackProps = {
     onPrevTrack: () => void;
     playerState: PlayerState;
     onTogglePlay: () => void;
+    /** Seek the player to a lyric line's time (and resume); the synced-lyrics tab's line tap. */
+    onLyricLineSeek?: (timeSec: number) => void;
     volume: number;
     isMuted: boolean;
     onVolumePreview: (val: number) => void;
@@ -202,6 +205,7 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
         onPrevTrack,
         playerState,
         onTogglePlay,
+        onLyricLineSeek,
         volume,
         isMuted,
         onVolumePreview,
@@ -266,6 +270,7 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
         tabs.splice(1, 0, { id: 'navi' as PanelTab, label: 'Navidrome', icon: Cloud });
     } else if (isOnline) {
         tabs.splice(1, 0, { id: 'onlineLyrics' as PanelTab, label: t('localMusic.lyrics'), icon: FileText });
+        tabs.splice(2, 0, { id: 'syncedLyrics' as PanelTab, label: t('syncedLyrics.tab'), icon: ScrollText });
     }
 
     foliumTabs.forEach((tab) => tabs.push({ id: tab.id, label: tab.label, icon: Puzzle }));
@@ -507,6 +512,9 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                     onChangeReplayGainMode={onChangeReplayGainMode}
                     isDaylight={isDaylight}
                 />
+            )}
+            {currentTab === 'syncedLyrics' && isOnline && currentSong && (
+                <SyncedLyrics theme={theme} onLyricLineSeek={onLyricLineSeek} />
             )}
         </PanelShell>
     );

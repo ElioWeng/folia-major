@@ -43,6 +43,15 @@ export default {
     "playAppleFallback": "You can still listen to it on Apple Music above.",
     "playSignInMember": "Sign in to NetEase Cloud Music with a member account to hear the whole song."
   },
+  "syncedLyrics": {
+    "tab": "Synced lyrics",
+    "loading": "Loading lyrics…",
+    "failed": "Lyrics failed to load.",
+    "retry": "Retry",
+    "none": "No lyrics for this song.",
+    "pureMusic": "Instrumental — no lyrics.",
+    "noSong": "Nothing is playing."
+  },
   "appleMusicPreview": {
     "modeButton": "Preview + Folia lyrics",
     "backToEmbed": "Back to the official embed player",

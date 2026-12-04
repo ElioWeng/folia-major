@@ -43,6 +43,15 @@ export default {
     "playAppleFallback": "Bạn vẫn có thể nghe trên Apple Music ở trên.",
     "playSignInMember": "Đăng nhập NetEase Cloud Music bằng tài khoản thành viên để nghe toàn bộ bài hát."
   },
+  "syncedLyrics": {
+    "tab": "Lời đồng bộ",
+    "loading": "Đang tải lời bài hát…",
+    "failed": "Không tải được lời bài hát.",
+    "retry": "Thử lại",
+    "none": "Bài hát này không có lời.",
+    "pureMusic": "Nhạc không lời.",
+    "noSong": "Không có bài hát nào đang phát."
+  },
   "appleMusicPreview": {
     "modeButton": "Nghe thử + lời Folia",
     "backToEmbed": "Quay lại trình phát nhúng chính thức",

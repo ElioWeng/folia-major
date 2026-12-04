@@ -2337,6 +2337,7 @@ export default function App() {
         handleNextTrack,
         handlePrevTrack,
         togglePlay,
+        handleLyricLineSeek: handleMonetLyricLineSeek,
         handlePreviewVolume,
         isNowPlayingControlDisabled,
         openCommandPalette: commandPalette.open,

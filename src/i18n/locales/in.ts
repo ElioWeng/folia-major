@@ -43,6 +43,15 @@ export default {
     "playAppleFallback": "Kamu masih bisa mendengarkannya di Apple Music di atas.",
     "playSignInMember": "Masuk ke NetEase Cloud Music dengan akun anggota untuk mendengarkan lagu selengkapnya."
   },
+  "syncedLyrics": {
+    "tab": "Lirik tersinkron",
+    "loading": "Memuat lirik…",
+    "failed": "Gagal memuat lirik.",
+    "retry": "Coba lagi",
+    "none": "Lagu ini tidak memiliki lirik.",
+    "pureMusic": "Musik instrumental — tanpa lirik.",
+    "noSong": "Tidak ada lagu yang diputar."
+  },
   "appleMusicPreview": {
     "modeButton": "Pratinjau + lirik Folia",
     "backToEmbed": "Kembali ke pemutar sematan resmi",

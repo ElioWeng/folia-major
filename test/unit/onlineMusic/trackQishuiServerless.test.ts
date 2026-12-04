@@ -1,0 +1,299 @@
+import { describe, expect, it } from 'vitest';
+
+// test/unit/onlineMusic/trackQishuiServerless.test.ts
+// Vercel 曲目聚合入口的汽水音乐分支（api-ts/track.ts + api-ts/qishui.ts）：
+// 分享解析、视频分享分支、加密判定、未配置。上游一律用替身代替，
+// 绝不发真实请求；夹具照 2026-12-04 本地实测的响应形状写（音频地址已脱敏）。
+
+import { parseQishuiLandingUrl, resolveQishuiApiBase } from '../../../api-ts/qishui';
+import { createTrackHandler } from '../../../api-ts/track';
+import type { TrackFetch, TrackFetchResponse, TrackHttpRequest, TrackHttpResponse } from '../../../api-ts/track';
+
+const QISHUI_BASE = 'https://qishui.example';
+const SHORT_LINK = 'https://qishui.douyin.com/s/i48yARTo/';
+const LANDING_VIDEO = 'https://music.douyin.com/qishui/share/ugc_video?ugc_video_id=7676169824134275304';
+const TRACK_ID = '6817324313184569345';
+
+const createResponse = (): TrackHttpResponse & { statusCode: number; headers: Record<string, string | string[]>; bodyText: string } => {
+    const res = {
+        statusCode: 0,
+        headers: {} as Record<string, string | string[]>,
+        bodyText: '',
+        writeHead(status: number, headers: Record<string, string | string[]> = {}) {
+            res.statusCode = status;
+            res.headers = headers;
+        },
+        end(body = '') {
+            res.bodyText = body;
+        },
+    };
+    return res;
+};
+
+const bodyOf = (res: { bodyText: string }): any => JSON.parse(res.bodyText);
+
+const jsonResponse = (data: unknown, url = 'http://localhost/'): TrackFetchResponse => ({
+    ok: true,
+    status: 200,
+    url,
+    json: async () => data,
+    text: async () => JSON.stringify(data),
+});
+
+const qishuiDetail = {
+    code: 0,
+    data: {
+        track_id: TRACK_ID,
+        name: '起风了',
+        artists: [{ id: '6815467550739007489', name: '买辣椒也用券' }],
+        album: { id: '6817324312773543938', name: '起风了' },
+        audio_url: 'https://v3-luna.douyinvod.example/audio.mp4?a=1&mime_type=audio_mp4',
+        lyric: '[25810,2810]<0,370,0>这<600,310,0>一',
+    },
+};
+
+const qishuiLyric = {
+    code: 0,
+    data: {
+        lrc: '[25810,2810]<0,370,0>这<600,310,0>一<910,300,0>路\n[29010,2570]<0,370,0>顺<600,330,0>着',
+        lines: [],
+    },
+};
+
+const qishuiAudioInfo = {
+    code: 0,
+    data: {
+        track_id: TRACK_ID,
+        audio_url: 'https://v11-luna.douyinvod.example/audio.mp4?a=1&mime_type=audio_mp4',
+        has_audio_url: true,
+        spade_a: '',
+        has_spade_a: false,
+        play_auth: null,
+    },
+};
+
+interface QishuiFakeOptions {
+    shareIds?: { track_id: string; video_id: string; playlist_id: string };
+    audioInfo?: Record<string, unknown>;
+    audioInfoThrows?: boolean;
+    detail?: Record<string, unknown>;
+    lyric?: Record<string, unknown>;
+}
+
+const createQishuiFetch = (options: QishuiFakeOptions = {}): { fetchImpl: TrackFetch; calls: string[] } => {
+    const calls: string[] = [];
+    const fetchImpl: TrackFetch = async (url) => {
+        calls.push(url);
+        if (url.startsWith(`${QISHUI_BASE}/share/resolve`)) {
+            return jsonResponse({
+                code: 0,
+                data: {
+                    ids: options.shareIds ?? { track_id: '', video_id: '', playlist_id: '' },
+                    resource_types: [],
+                    primary_type: '',
+                },
+            });
+        }
+        if (url.startsWith(`${QISHUI_BASE}/song/detail`)) {
+            return jsonResponse(options.detail ?? qishuiDetail);
+        }
+        if (url.startsWith(`${QISHUI_BASE}/lyric`)) {
+            return jsonResponse(options.lyric ?? qishuiLyric);
+        }
+        if (url.startsWith(`${QISHUI_BASE}/audio/info`)) {
+            if (options.audioInfoThrows) {
+                throw new Error('audio info down');
+            }
+            return jsonResponse(options.audioInfo ? { code: 0, data: options.audioInfo } : qishuiAudioInfo);
+        }
+        if (url === SHORT_LINK) {
+            // 跟随跳转：只读最终 URL，不读页面内容。
+            return jsonResponse({}, LANDING_VIDEO);
+        }
+        throw new Error(`unexpected upstream url: ${url}`);
+    };
+    return { fetchImpl, calls };
+};
+
+const run = async (
+    req: TrackHttpRequest,
+    fetchImpl: TrackFetch,
+    qishuiApiBase: string | undefined = QISHUI_BASE,
+): Promise<{ res: ReturnType<typeof createResponse>; body: any }> => {
+    const res = createResponse();
+    await createTrackHandler({
+        fetchImpl,
+        neteaseApiBase: 'https://netease.example',
+        qishuiApiBase,
+        now: () => 1700000000000,
+    })(req, res);
+    return { res, body: bodyOf(res) };
+};
+
+describe('resolveQishuiApiBase', () => {
+    it('accepts an absolute http(s) address and rejects anything else', () => {
+        expect(resolveQishuiApiBase('https://qishui.example/')).toBe('https://qishui.example');
+        expect(resolveQishuiApiBase('http://localhost:3300')).toBe('http://localhost:3300');
+        expect(resolveQishuiApiBase('/api/qishui')).toBeUndefined();
+        expect(resolveQishuiApiBase('')).toBeUndefined();
+        expect(resolveQishuiApiBase(undefined)).toBeUndefined();
+    });
+});
+
+describe('parseQishuiLandingUrl', () => {
+    it('reads a video share id', () => {
+        expect(parseQishuiLandingUrl(LANDING_VIDEO)).toEqual({ kind: 'video', videoId: '7676169824134275304' });
+    });
+
+    it('reads a track id when present', () => {
+        expect(parseQishuiLandingUrl('https://music.douyin.com/qishui/share/?track_id=123'))
+            .toEqual({ kind: 'track', trackId: '123' });
+    });
+
+    it('returns unknown for anything else', () => {
+        expect(parseQishuiLandingUrl('https://music.douyin.com/qishui/share/?foo=1')).toEqual({ kind: 'unknown' });
+        expect(parseQishuiLandingUrl('not a url')).toEqual({ kind: 'unknown' });
+    });
+});
+
+describe('track handler: Qishui share links', () => {
+    it('answers a video share with 422 video_share_no_track, never a fabricated track', async () => {
+        const { fetchImpl } = createQishuiFetch();
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?shareUrl=${encodeURIComponent(SHORT_LINK)}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(422);
+        expect(body.error).toBe('video_share_no_track');
+        expect(body.videoId).toBe('7676169824134275304');
+        expect(body).not.toHaveProperty('trackId');
+    });
+
+    it('follows /share/resolve when it already names a track (no redirect fetch)', async () => {
+        const { fetchImpl, calls } = createQishuiFetch({
+            shareIds: { track_id: TRACK_ID, video_id: '', playlist_id: '' },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?shareUrl=${encodeURIComponent(SHORT_LINK)}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.title).toBe('起风了');
+        expect(calls.some(url => url === SHORT_LINK)).toBe(false);
+    });
+});
+
+describe('track handler: Qishui track', () => {
+    it('aggregates detail + lyric + audio info into a full-track payload', async () => {
+        const { fetchImpl } = createQishuiFetch();
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.providerId).toBe('qishui');
+        expect(body.trackId).toBe(TRACK_ID);
+        expect(body.title).toBe('起风了');
+        expect(body.artist).toBe('买辣椒也用券');
+        expect(body.audioUrl).toContain('douyinvod.example');
+        expect(body.preview).toBe(false);
+        expect(body.lyrics.lyricFormat).toBe('luna');
+        expect(body.lyrics.lrc).toContain('[25810,2810]<0,370,0>');
+    });
+
+    it('fails an encrypted track with 422 track_encrypted, never decrypting', async () => {
+        const { fetchImpl, calls } = createQishuiFetch({
+            audioInfo: {
+                track_id: TRACK_ID,
+                audio_url: 'https://v11-luna.douyinvod.example/audio.mp4',
+                has_audio_url: true,
+                spade_a: 'encrypted-blob',
+                has_spade_a: true,
+                play_auth: null,
+            },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(422);
+        expect(body.error).toBe('track_encrypted');
+        expect(calls.some(url => url.includes('/decrypt') || url.includes('/download') || url.includes('/media/player'))).toBe(false);
+    });
+
+    it('maps an empty-name track to 404', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            detail: { code: 0, data: { track_id: '1', name: '', artists: [], album: null, audio_url: '', lyric: '' } },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: '/api/track?provider=qishui&id=1' },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(404);
+        expect(body.error).toBe('track_not_found');
+    });
+
+    it('returns audioUrl null when there is no audio, without claiming a preview', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            audioInfo: {
+                track_id: TRACK_ID,
+                audio_url: '',
+                has_audio_url: false,
+                spade_a: '',
+                has_spade_a: false,
+                play_auth: null,
+            },
+            detail: { ...qishuiDetail, data: { ...qishuiDetail.data, audio_url: '' } },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.audioUrl).toBeNull();
+        expect(body.preview).toBe(false);
+    });
+
+    it('fails with 502 when the audio check itself fails, never falling back to the detail link', async () => {
+        const { fetchImpl } = createQishuiFetch({ audioInfoThrows: true });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(502);
+        expect(body.error).toBe('upstream_failed');
+        expect(body.audioUrl).toBeUndefined();
+    });
+
+    it('does not fall back to the detail link when the audio check says there is no audio', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            audioInfo: {
+                track_id: TRACK_ID,
+                audio_url: '',
+                has_audio_url: false,
+                spade_a: '',
+                has_spade_a: false,
+                play_auth: null,
+            },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.audioUrl).toBeNull();
+        expect(body.preview).toBe(false);
+    });
+
+    it('answers 503 when QISHUI_API_BASE is not set', async () => {
+        const { fetchImpl, calls } = createQishuiFetch();
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+            '',
+        );
+        expect(res.statusCode).toBe(503);
+        expect(body.error).toBe('qishui_api_not_configured');
+        expect(calls).toEqual([]);
+    });
+});

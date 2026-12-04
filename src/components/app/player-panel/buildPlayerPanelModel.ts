@@ -85,6 +85,7 @@ export type PlayerPanelDeps = {
     handleNextTrack: UnifiedPanelProps['playback']['onNextTrack'];
     handlePrevTrack: UnifiedPanelProps['playback']['onPrevTrack'];
     togglePlay: UnifiedPanelProps['playback']['onTogglePlay'];
+    handleLyricLineSeek: UnifiedPanelProps['playback']['onLyricLineSeek'];
     handlePreviewVolume: UnifiedPanelProps['playback']['onVolumePreview'];
     isNowPlayingControlDisabled: boolean;
     openCommandPalette?: UnifiedPanelProps['playback']['onOpenCommandPalette'];
@@ -154,6 +155,7 @@ export const buildPlayerPanelModel = ({
     handlePrevTrack,
     playerState,
     togglePlay,
+    handleLyricLineSeek,
     volume,
     isMuted,
     handlePreviewVolume,
@@ -236,6 +238,7 @@ export const buildPlayerPanelModel = ({
             onPrevTrack: handlePrevTrack,
             playerState,
             onTogglePlay: togglePlay,
+            onLyricLineSeek: handleLyricLineSeek,
             volume,
             isMuted,
             onVolumePreview: handlePreviewVolume,

@@ -169,6 +169,8 @@ vercel env pull .env.local
 | 变量名 | 描述 | 是否必需 |
 | --- | --- | --- |
 | `VITE_NETEASE_API_BASE` | 网易云音乐 API 实例地址 | 是 |
+| `NETEASE_API_BASE` | 服务端 `/api/track` 用的网易云音乐 API 实例地址，不加 `VITE_` 前缀；留空时用默认的 api-enhanced 实例 | 否 |
+| `QISHUI_API_BASE` | 服务端 `/api/track` 用的 qishui-api 地址，不加 `VITE_` 前缀；未设置时汽水曲目回 503 | 否 |
 | `VITE_KUGOU_API_BASE` | Web 版的 KuGouMusicApi 实例地址；Electron 不使用此项 | 否，默认留空 |
 | `VITE_QQ_API_BASE` | QQ 音乐 API 实例地址；Cloudflare / Vercel 上可填 `/api/qq` 用本仓库内置的 serverless 入口；留空时 QQ 入口可见但不可用 | 否，默认留空 |
 | `QQ_SESSION_SECRET` | serverless 形态下加密登录态用的服务端密钥，**不加 `VITE_` 前缀**；未设置时 QQ 登录路由回 501，曲库路由仍可用 | 用 `/api/qq` 时需要 |

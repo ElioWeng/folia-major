@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type { LocalSong } from '../types';
 import type { LocalLibraryAssignment, LocalLibraryEntity } from '../types/localLibrary';
 import type { LocalCoverAsset } from '../types/localCover';
+import type { TrackPlayWirePayload } from '../types/trackPlay';
 import { migrateLegacyLocalSongRecords } from './localLibraryV8Migration';
 
 // src/services/appDatabase.ts
@@ -16,6 +17,19 @@ export interface StoredCacheEntry<T = unknown> {
   key: string;
   data: T;
   timestamp: number;
+}
+
+/**
+ * One resolved track, as `/api/track` returned it: metadata + audio URL + raw
+ * lyric strings. Lyrics are stable and reused as-is; the audio URL may carry
+ * a short-lived signature, so readers check its age before trusting it.
+ */
+export interface StoredTrackPlayRecord {
+  key: string;
+  providerId: string;
+  trackId: string;
+  payload: TrackPlayWirePayload;
+  fetchedAt: number;
 }
 
 export interface ThemeRegistryRecord {
@@ -34,6 +48,7 @@ export class AppDatabase extends Dexie {
   local_library_entities!: Table<LocalLibraryEntity, string>;
   local_library_assignments!: Table<LocalLibraryAssignment, string>;
   local_cover_assets!: Table<LocalCoverAsset, string>;
+  cachedTracks!: Table<StoredTrackPlayRecord, string>;
 
   constructor(name = APP_DATABASE_NAME) {
     super(name);
@@ -95,6 +110,22 @@ export class AppDatabase extends Dexie {
       local_library_entities: 'id, kind, *normalizedAliases, mergedInto, needsReview, createdAt',
       local_library_assignments: 'songId, *artistEntityIds, albumEntityId, artistOrigin, albumOrigin',
       local_cover_assets: 'id',
+    });
+
+    // 1.0 adds the resolved-track cache: metadata + raw lyrics + the audio URL
+    // `/api/track` returned. No data migration: the table starts empty.
+    this.version(1.0).stores({
+      session: '',
+      api_cache: 'key',
+      user_cache: 'key',
+      media_cache: 'key',
+      metadata_cache: 'key',
+      local_music: 'id, localCoverAssetId',
+      theme_registry: 'fingerprint',
+      local_library_entities: 'id, kind, *normalizedAliases, mergedInto, needsReview, createdAt',
+      local_library_assignments: 'songId, *artistEntityIds, albumEntityId, artistOrigin, albumOrigin',
+      local_cover_assets: 'id',
+      cachedTracks: 'key, providerId, trackId, fetchedAt',
     });
 
     this.on('versionchange', event => {
