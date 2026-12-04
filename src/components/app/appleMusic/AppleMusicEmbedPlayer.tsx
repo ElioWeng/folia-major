@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { selectDisplayPlayerState, usePlaybackStore } from '../../../stores/usePlaybackStore';
+import { PlayerState, type UnifiedSong } from '../../../types';
 import type { AppleMusicEmbedControls } from './useAppleMusicEmbed';
 import AppleMusicEmbedLyrics from './AppleMusicEmbedLyrics';
 import AppleMusicPreviewMode from './AppleMusicPreviewMode';
 import { previewAvailabilityOf } from './appleMusicPreviewLogic';
-import type { UnifiedSong } from '../../../types';
 
 // src/components/app/appleMusic/AppleMusicEmbedPlayer.tsx
 // 官方嵌入播放器（embed.music.apple.com 的 iframe）与它下面的提示：「试听 · 无会员时仅 30 秒」
@@ -14,6 +15,9 @@ import type { UnifiedSong } from '../../../types';
 // 声音进了 Folia 自己的播放器，歌词就跟着播放进度走；embed 本身留在原处。
 // A trial-clip mode sits beside this player (AppleMusicPreviewMode): while it
 // is open this iframe is not mounted, so the two can never sound together.
+// Entering it also pauses the app's own player through the real transport
+// pause (onPauseAppPlayback, drilled from App): the trial panel's warning
+// stays only as the fallback, for a pause that did not take.
 
 type AppleMusicPreviewModeName = 'embed' | 'preview';
 
@@ -23,12 +27,17 @@ type AppleMusicEmbedPlayerProps = {
     onPlayTrack?: (track: UnifiedSong) => void;
     /** The app's own seek, for a line tap once the NetEase copy is playing. */
     onSeekTrack?: (seconds: number) => void;
+    /** The app's own pause: entering the trial-clip mode calls it when the player is playing. */
+    onPauseAppPlayback?: () => void;
 };
 
-const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls, onPlayTrack, onSeekTrack }) => {
+const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls, onPlayTrack, onSeekTrack, onPauseAppPlayback }) => {
     const { t } = useTranslation();
     const { target, openFailed, resolvedTrack, resolving } = controls;
     const [mode, setMode] = useState<AppleMusicPreviewModeName>('embed');
+    // The app's own player, read through the display state (a blend's lead-out
+    // deck counts as playing, same as the trial panel's warning does).
+    const appPlaying = usePlaybackStore(selectDisplayPlayerState) === PlayerState.PLAYING;
     // A new link goes back to the embed: the trial panel belongs to the old link.
     useEffect(() => {
         setMode('embed');
@@ -104,7 +113,13 @@ const AppleMusicEmbedPlayer: React.FC<AppleMusicEmbedPlayerProps> = ({ controls,
                     {t('appleMusicEmbed.openInAppleMusic')}
                 </button>
                 {single && (
-                    <button type="button" onClick={() => { setMode('preview'); }} className="search-flat-button">
+                    <button type="button" onClick={() => {
+                        // Pause first, then switch: the app's player must be quiet
+                        // before the trial clip can sound. Only when it is actually
+                        // playing — an already-quiet player gets no repeat call.
+                        if (appPlaying) onPauseAppPlayback?.();
+                        setMode('preview');
+                    }} className="search-flat-button">
                         {t('appleMusicPreview.modeButton')}
                     </button>
                 )}

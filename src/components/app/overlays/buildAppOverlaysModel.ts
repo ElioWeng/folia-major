@@ -107,6 +107,8 @@ export type AppOverlaysDeps = {
     navigateFromPlayerCapsule: () => void;
     shouldHidePlayerProgressBar: boolean;
     onSeekMainAudio: (time: number) => void;
+    /** The real transport pause, handed to the trial-clip mode so entering it stops the app's own player. */
+    onPauseAppPlayback: SearchOverlayProps['onPauseAppPlayback'];
     onStagePlayerSeek: () => Promise<unknown>;
     isNowPlayingStageActive: boolean;
     handlePrevTrack: () => void;
@@ -170,6 +172,7 @@ export const buildAppOverlaysModel = ({
     isPlayerChromeHidden,
     shouldHidePlayerProgressBar,
     onSeekMainAudio,
+    onPauseAppPlayback,
     onStagePlayerSeek,
     noTrackText,
     playQueue,
@@ -236,6 +239,9 @@ export const buildAppOverlaysModel = ({
                 // The Apple Music lyrics panel's line taps once the NetEase copy is playing:
                 // they move the player, not the panel's local clock.
                 onSeekTrack: onSeekMainAudio,
+                // Entering the trial-clip mode pauses the app's own player through the
+                // real transport pause, so the two never sound together.
+                onPauseAppPlayback,
                 onAddTrackToQueue: handleSearchResultAddToQueue,
                 onOpenArtist: handleSearchResultArtistOpen,
                 onOpenAlbum: handleSearchResultAlbumOpen,

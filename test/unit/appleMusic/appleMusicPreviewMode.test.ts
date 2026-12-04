@@ -349,13 +349,13 @@ describe('the trial-clip mode', () => {
 describe('the parent switch', () => {
     let root: Root;
     let place: HTMLElement;
-    const PlayerHost: React.FC = () => {
+    const PlayerHost: React.FC<{ onPauseAppPlayback?: () => void }> = ({ onPauseAppPlayback }) => {
         const controls = useAppleMusicEmbed();
-        return React.createElement(AppleMusicEmbedPlayer, { controls });
+        return React.createElement(AppleMusicEmbedPlayer, { controls, onPauseAppPlayback });
     };
-    const drawPlayer = () => {
+    const drawPlayer = (onPauseAppPlayback?: () => void) => {
         act(() => {
-            root.render(React.createElement(PlayerHost));
+            root.render(React.createElement(PlayerHost, { onPauseAppPlayback }));
         });
     };
     const flush = async () => {
@@ -418,6 +418,68 @@ describe('the parent switch', () => {
         await flush();
         expect(place.querySelector('audio')).toBeNull();
         expect(place.querySelector('iframe')).not.toBeNull();
+    });
+
+    it('pauses the app player when entering the trial mode while it is playing', async () => {
+        const store = useAppleMusicEmbedStore.getState();
+        store.setLoaded(targetOf(SONG_LINK), null);
+        store.setResolvedTrack(resolvedWithPreview);
+        store.setResolving(false);
+        // The mock stands in for the real transport pause: it flips the store
+        // to PAUSED the way pausePlayback does.
+        const pauseAppPlayback = vi.fn(() => {
+            usePlaybackStore.setState({ playerState: PlayerState.PAUSED });
+        });
+        act(() => {
+            usePlaybackStore.setState({ playerState: PlayerState.PLAYING });
+        });
+        drawPlayer(pauseAppPlayback);
+        await flush();
+
+        click(buttonNamed(i18n.t('appleMusicPreview.modeButton') as string)!);
+        await flush();
+
+        expect(pauseAppPlayback).toHaveBeenCalledTimes(1);
+        expect(place.querySelector('audio')).not.toBeNull();
+        // The pause took, so the warning is gone.
+        expect(place.textContent).not.toContain(i18n.t('appleMusicPreview.playerStillPlaying') as string);
+    });
+
+    it('does not pause when the app player is already still', async () => {
+        const store = useAppleMusicEmbedStore.getState();
+        store.setLoaded(targetOf(SONG_LINK), null);
+        store.setResolvedTrack(resolvedWithPreview);
+        store.setResolving(false);
+        const pauseAppPlayback = vi.fn();
+        drawPlayer(pauseAppPlayback);
+        await flush();
+
+        click(buttonNamed(i18n.t('appleMusicPreview.modeButton') as string)!);
+        await flush();
+
+        expect(pauseAppPlayback).not.toHaveBeenCalled();
+        expect(place.querySelector('audio')).not.toBeNull();
+    });
+
+    it('warns when the app player keeps playing after entering the trial mode', async () => {
+        const store = useAppleMusicEmbedStore.getState();
+        store.setLoaded(targetOf(SONG_LINK), null);
+        store.setResolvedTrack(resolvedWithPreview);
+        store.setResolving(false);
+        // The pause is asked for but does nothing: the player keeps sounding,
+        // so the warning must stay up instead of going quiet.
+        const pauseAppPlayback = vi.fn();
+        act(() => {
+            usePlaybackStore.setState({ playerState: PlayerState.PLAYING });
+        });
+        drawPlayer(pauseAppPlayback);
+        await flush();
+
+        click(buttonNamed(i18n.t('appleMusicPreview.modeButton') as string)!);
+        await flush();
+
+        expect(pauseAppPlayback).toHaveBeenCalledTimes(1);
+        expect(place.textContent).toContain(i18n.t('appleMusicPreview.playerStillPlaying') as string);
     });
 
     it('albums get no trial-mode button', async () => {

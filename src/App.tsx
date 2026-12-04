@@ -2386,6 +2386,10 @@ export default function App() {
         navigateFromPlayerCapsule,
         shouldHidePlayerProgressBar,
         onSeekMainAudio: seekMainAudio,
+        // Entering the trial-clip mode pauses the app's own player through
+        // the real transport pause (not a state write): see the embed
+        // player's onPauseAppPlayback.
+        onPauseAppPlayback: pausePlayback,
         onStagePlayerSeek: publishStagePlayerPlaybackUpdate,
         isNowPlayingStageActive,
         handlePrevTrack,
