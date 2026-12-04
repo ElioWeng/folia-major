@@ -297,6 +297,45 @@ describe('playing a local file and the current song', () => {
         expect(refs.currentSongRef.current).toBe('local:l2');
     });
 
+    it('a track change resets the shown progress to the new song when it lands, on both library routes', async () => {
+        const { library } = mount();
+        // The song before it, heard at 21 seconds of 30.
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30 });
+
+        await library.onPlayLocalSong(localTwo);
+        await settle();
+
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(usePlaybackStore.getState().currentSong!.durationMs / 1000);
+        expect(usePlaybackStore.getState().duration).not.toBe(30);
+
+        // The song before it again, heard at 21 seconds of 30.
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30 });
+
+        await library.onPlayNavidromeSong(navidromeTwo);
+        await settle();
+
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(1);
+    });
+
+    it('an automix advance leaves the shown length alone: the blend holds the picture on the outgoing track', async () => {
+        const { library } = mount();
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30 });
+
+        await library.onPlayLocalSong(localTwo, [], { isAutomixAdvance: true });
+        await settle();
+
+        // The length stays the outgoing track's: the transition planner reads it. (The clock
+        // itself is already zeroed by the landing's own currentTime.set(startAtSec) on this
+        // route, before the reset; that write predates this fix and is left as it is.)
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
     /** Plays L1 and holds the work it leaves running at the second reading of the file's metadata. */
     const heldAtSecondReading = async () => {
         const mounted = mount();

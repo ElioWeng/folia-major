@@ -16,7 +16,8 @@
 //
 // 地址不写死：QISHUI_API_BASE 从环境变量读；qishui-api 部署在 Vercel 新项目
 // （ElioWeng/qishui-api 的 fork，serverless 包装见该仓库）。未配置时汽水的分支
-// 回 503 qishui_api_not_configured；本地开发指向本地实例（默认 http://localhost:3300），鉴权见 QISHUI_API_TOKEN。
+// 回 503 qishui_api_not_configured，没有默认地址；本地开发须手动把 QISHUI_API_BASE
+// 指向本地实例（如 http://localhost:3300，见 vite.config.ts 的 dev 中间件说明），鉴权见 QISHUI_API_TOKEN。
 
 import type { TrackFetch, TrackWirePayload } from './track.js';
 

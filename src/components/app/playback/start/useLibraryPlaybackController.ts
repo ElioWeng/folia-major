@@ -56,6 +56,7 @@ import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMe
 import { useLyricSettingsStore } from '../../../../stores/useLyricSettingsStore';
 import { setActiveLocalLyricsSource, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setPlayerState, setPlayQueue, startLoadingToPlay } from '../../../../stores/usePlaybackStore';
 import { askedSongKeyRef, askForSong, keepSongsOfProvidersStanding, playsDroppedSoFar, providerDropsSoFar, replaceShownSong, showSong, startPlay } from '../currentSong';
+import { resetProgressDisplayForSong } from './resetProgressDisplay';
 import { loadLocalSongAudio, loadLocalSongHifiSource, loadNavidromeSongAudio } from '../source/songAudioSource';
 import { beginHifiTrack, hifiRouteFor } from '../../../../services/hifi/hifiPlayback';
 import { supplyLyricsAfterEmptyLoad } from '../createLyricsSetter';
@@ -811,6 +812,16 @@ export function useLibraryPlaybackController({
         if (options.shouldNavigateToPlayer ?? true) {
             navigateToPlaybackView();
         }
+        // As playSong does for an online song: the bar belongs to this song from the moment it
+        // lands, not to the song before it. The reset goes with the loading mark settle sets, so
+        // the frame loop holds the clock at the reset value instead of writing the old deck's time
+        // back over it. Skipped for an automix advance: a blend holds the picture on the outgoing
+        // track on purpose, and the transition planner reads the duration. The start position is
+        // written back after the reset, so a play asked to start further in keeps it.
+        if (!options.isAutomixAdvance) {
+            resetProgressDisplayForSong(initialMeta.unifiedSong);
+            currentTime.set(start.startAtSec);
+        }
         settlePlayerStateForStart(start.autoplay);
         if (shouldReportShiftedLyricFile(preparedLocalSong, initialMeta.lyricsSource)) {
             setStatusMsg({
@@ -1145,6 +1156,11 @@ export function useLibraryPlaybackController({
 
             if (shouldNavigateToPlayer) {
                 navigateToPlaybackView();
+            }
+            // As in onPlayLocalSong above.
+            if (!options.isAutomixAdvance) {
+                resetProgressDisplayForSong(unifiedSong);
+                currentTime.set(start.startAtSec);
             }
             settlePlayerStateForStart(start.autoplay);
             if (!start.quiet) setStatusMsg({ type: 'success', text: t('status.navidromeSongLoaded')});

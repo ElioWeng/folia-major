@@ -674,10 +674,13 @@ export function usePlaybackQueueController({
         };
         // Where a local or Navidrome song starts, whether it plays and whether it shows its own toasts:
         // the HiFi bridge asks for them when it moves the song it was playing to the other engine.
-        const startOptions: Pick<PlaybackNavigationOptions, 'startAtSec' | 'autoplay' | 'quietLoadedToast'> = {
+        // Whether the play is an automix advance goes with them: the library routes reset the shown
+        // progress as the online route does, and skip that reset for a blend the same way.
+        const startOptions: Pick<PlaybackNavigationOptions, 'startAtSec' | 'autoplay' | 'quietLoadedToast' | 'isAutomixAdvance'> = {
             startAtSec: options.startAtSec,
             autoplay: options.autoplay,
             quietLoadedToast: options.quietLoadedToast,
+            isAutomixAdvance: options.isAutomixAdvance,
         };
         const providerId = getOnlineProviderIdForSong(song) ?? undefined;
 
@@ -800,6 +803,11 @@ export function usePlaybackQueueController({
                 // The other version, if the listener takes it, is a play of its own: this one ends here,
                 // and the dialog closed leaves the song before it playing.
                 isLatestPlaybackRequest.abandon();
+                // This play gave up, so the loading mark the request-start reset set goes away here,
+                // or the clock stays held at the reset value while that song plays on. Placed here,
+                // not in the early return above: a newer request has taken this one's place there, and
+                // clearing would take that request's mark with it.
+                endLoadingToPlay();
                 setStatusMsg(null);
                 setPendingUnavailableReplacement({
                     originalSong: song,

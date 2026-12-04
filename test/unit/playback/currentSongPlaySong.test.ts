@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OnlineLyricsState, UnifiedSong } from '@/types';
+import { PlayerState, type OnlineLyricsState, type UnifiedSong } from '@/types';
 
 // test/unit/playback/currentSongPlaySong.test.ts
 // Pins what playSong writes for an online song, and in which order: the key of the song the player
@@ -26,6 +26,8 @@ const env = vi.hoisted(() => ({
     detail: (_label: string) => {},
     /** What the audio source answers for a song id; a plain http address when nothing is set. */
     audioResultFor: new Map<string, unknown>(),
+    /** Another version `omni.getSongReplacement` answers for a song id. */
+    replacementFor: new Map<string, unknown>(),
     prefetchedFor: new Map<string, unknown>(),
     coverFor: new Map<string, string>(),
     /** Song ids whose lyric load is held until the promise resolves. */
@@ -67,7 +69,7 @@ vi.mock('@/services/hostExtensionHooks', () => ({
     // A play that fails tells the extensions (Folium playback.failed); nothing listens here.
     notifyPlaybackFailed: () => undefined,
 }));
-vi.mock('@/services/onlineMusic/omni', () => ({ omni: { canPlaySong: (song: { id: string }) => !env.blockedIds.has(song.id), canPlayExternally: () => env.external, isExternalPlaybackPrepared: () => env.externalPrepared, getProviderLabel: (id: string) => id } }));
+vi.mock('@/services/onlineMusic/omni', () => ({ omni: { canPlaySong: (song: { id: string }) => !env.blockedIds.has(song.id), canPlayExternally: () => env.external, isExternalPlaybackPrepared: () => env.externalPrepared, getProviderLabel: (id: string) => id, getSongReplacement: async (song: { id: string }) => env.replacementFor.get(song.id) ?? null } }));
 vi.mock('@/services/onlineMusic/externalPlayback', async importOriginal => ({
     ...await importOriginal<typeof import('@/services/onlineMusic/externalPlayback')>(),
     beginExternalPlayback: (...args: unknown[]) => env.externalStarts(...args),
@@ -126,7 +128,7 @@ const { dropProviderSongs } = await import('@/library/app/createLibraryAccountPo
 const { removeFromCache } = await import('@/services/db');
 const { resetPlaybackStore, watchCurrentSong } = await import('./currentSongWatch');
 const { onlineFailureOf } = await import('@/services/onlineMusic/failure/onlineFailureCase');
-const unavailable = (caseId: 'sign-in-needed' | 'no-audio') => ({
+const unavailable = (caseId: 'sign-in-needed' | 'no-audio' | 'taken-down') => ({
     kind: 'unavailable', failure: onlineFailureOf({ operation: 'audio', providerId: 'bodian' }, { detail: { case: caseId } }),
 });
 
@@ -154,6 +156,7 @@ beforeEach(() => {
     env.lyricsGate.clear();
     env.emptyLoadsSupplied = 0;
     env.audioResultFor.clear();
+    env.replacementFor.clear();
     env.prefetchedFor.clear();
     env.coverFor.clear();
     useStatusMessageStore.setState({ message: null });
@@ -646,5 +649,25 @@ describe('playSong and the audio address (online)', () => {
         await queue.playSong(songA, [songA, songB]);
         expect(status()).toMatchObject({ type: 'error', text: 'failure.noAudio', countdown: { text: 'failure.skipCountdown' }, persistent: true });
         expect(watch.take().filter(line => !line.startsWith('wait audio source 1'))).toEqual([]);
+    });
+
+    it('a taken-down song with another version: the dialog is offered and the loading mark is gone, so the song still sounding does not freeze at 00:00', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('taken-down'));
+        env.replacementFor.set('1', { song: songB, label: 'Another version' });
+        // The song before it, heard at 21 seconds of 30.
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30, playerState: PlayerState.PLAYING });
+
+        await queue.playSong(songA, [songA, songB]);
+
+        // The offer is a dialog, not a failure: no status message stands behind it. (The
+        // dialog state itself lives in a stubbed useState setter in this harness.)
+        expect(status()).toBeNull();
+        // This play gave up, so the loading mark the request-start reset set goes away here:
+        // left behind, the frame loop would hold the clock at the reset value while the song
+        // before it keeps playing.
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
     });
 });
