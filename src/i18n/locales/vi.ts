@@ -43,6 +43,20 @@ export default {
     "playAppleFallback": "Bạn vẫn có thể nghe trên Apple Music ở trên.",
     "playSignInMember": "Đăng nhập NetEase Cloud Music bằng tài khoản thành viên để nghe toàn bộ bài hát."
   },
+  "appleMusicPreview": {
+    "modeButton": "Nghe thử + lời Folia",
+    "backToEmbed": "Quay lại trình phát nhúng chính thức",
+    "attribution": "Bản nghe thử do Apple Music cung cấp · provided courtesy of iTunes",
+    "previewLength": "Bản nghe thử khoảng 30 giây",
+    "noPreview": "Bài hát này không có bản nghe thử của Apple.",
+    "noPreviewUnknown": "Không kiểm tra được bài hát này có bản nghe thử của Apple hay không. Hãy thử lại.",
+    "noTiming": "Lời bài hát không có mốc thời gian nên không thể chạy theo bản nghe thử.",
+    "calibrateHint": "Nhấn vào dòng đang hát để căn lời bài hát.",
+    "calibratedHint": "Đã căn xong. Nhấn vào dòng để nhảy tới đó.",
+    "recalibrate": "Căn lại",
+    "loadFailed": "Không tải được bản nghe thử. Hãy kiểm tra mạng rồi thử lại.",
+    "playerStillPlaying": "Trình phát Folia vẫn đang phát — hãy tạm dừng trước để hai bên không phát cùng lúc."
+  },
   "songNotes": {
     "title": "Khoảnh khắc",
     "hint": "Gắn thẻ bài hát, viết bình luận, đánh dấu trên dòng thời gian. Xóa bài khỏi sổ ghi nhanh vẫn giữ bình luận của bài.",

@@ -62,7 +62,7 @@ const LYRICS_JUDGE_MAX_CANDIDATES = 3;
 
 // A line only counts as timed when it starts after the beginning or actually spans
 // time; a lyric file with every line at 0:00 has no clock to follow.
-const hasLyricTiming = (lyrics: LyricData): boolean =>
+export const hasLyricTiming = (lyrics: LyricData): boolean =>
     lyrics.lines.some(line => line.startTime > 0 || line.endTime > line.startTime);
 
 // An album's track list, read whole: albums rarely pass two hundred tracks, and

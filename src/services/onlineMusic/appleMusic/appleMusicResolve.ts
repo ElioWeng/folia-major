@@ -4,12 +4,13 @@
 // cover it answers. That is all this endpoint is for: it identifies the song,
 // it does not serve the full track or the words.
 //
-// The server may answer a preview address, but this client never reads it: the
-// returned type has no preview field at all, so nothing here can hand a trial
-// clip to the player or swap the audio source. Playback, the embed player and
-// the lyrics matching all keep working exactly as they did.
+// The server may also answer a preview address. This client reads it into
+// the type only so the trial-clip mode (AppleMusicPreviewMode) can play it
+// through its own <audio>: the field is optional, it is dropped unless it is
+// an https address, and nothing else reads it — the full-track player, the
+// embed player and the lyrics matching never see it.
 
-/** What the endpoint identified, without any audio: title, artist and cover only. */
+/** What the endpoint identified: title, artist and cover, plus the trial clip address when the lookup has one. */
 export interface AppleMusicResolvedTrack {
     id: string;
     storefront: string;
@@ -19,6 +20,11 @@ export interface AppleMusicResolvedTrack {
     cover: string | null;
     durationMs: number | null;
     embedUrl: string;
+    /**
+     * The trial clip address, when the lookup has one. Only the trial-clip
+     * mode reads it, through its own <audio>; it never enters the player.
+     */
+    previewUrl?: string;
 }
 
 /** The same-origin endpoint the paste flow asks. */
@@ -50,8 +56,8 @@ const isHttpsUrl = (value: unknown): value is string => {
 
 /**
  * Reads one endpoint answer into an AppleMusicResolvedTrack, or null when the
- * shape is not what the endpoint promises. The preview address is dropped on
- * purpose: it is not part of this type, so it can never reach the player.
+ * shape is not what the endpoint promises. The preview address is kept only
+ * when it is an https address, and only the trial-clip mode reads it.
  */
 const parseResolvedTrack = (value: unknown): AppleMusicResolvedTrack | null => {
     if (!isRecord(value)) return null;
@@ -64,6 +70,9 @@ const parseResolvedTrack = (value: unknown): AppleMusicResolvedTrack | null => {
     if (cover !== null && !isHttpsUrl(cover)) return null;
     if (durationMs !== null && (!Number.isSafeInteger(durationMs) || (durationMs as number) < 0)) return null;
     if (!isHttpsUrl(embedUrl)) return null;
+    // A non-https or absent preview address is dropped, never a reason to
+    // reject the whole identification: the song is still identified.
+    const previewUrl = isHttpsUrl(value.previewUrl) ? value.previewUrl : undefined;
     return {
         id,
         storefront,
@@ -75,6 +84,7 @@ const parseResolvedTrack = (value: unknown): AppleMusicResolvedTrack | null => {
         // duration still needs the assertion after the checks above.
         durationMs: durationMs as number | null,
         embedUrl,
+        ...(previewUrl ? { previewUrl } : {}),
     };
 };
 
