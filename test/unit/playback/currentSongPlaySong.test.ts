@@ -118,6 +118,7 @@ vi.mock('@/utils/onlineLyricsState', () => ({
 const { usePlaybackQueueController } = await import('@/components/app/playback/start/usePlaybackQueueController');
 const { usePlaybackRuntimeRefs } = await import('@/components/app/playback/usePlaybackRuntimeRefs');
 const { usePlaybackStore } = await import('@/stores/usePlaybackStore');
+const { currentTime } = await import('@/stores/motionSignals');
 const { useStatusMessageStore } = await import('@/stores/useStatusMessageStore');
 const { retireBlobUrl } = await import('@/services/playbackBlobUrls');
 const { makeSongCurrent } = await import('@/components/app/playback/currentSong');
@@ -290,6 +291,29 @@ describe('playSong and the current song (online)', () => {
         // What the lyric loader was given to ask "is this still my song".
         expect(env.lyricCallbacks.get('1')?.isCurrent()).toBe(false);
         expect(env.lyricCallbacks.get('2')?.isCurrent()).toBe(true);
+    });
+
+    it('clears the shown progress and resets the duration to the incoming song while its audio URL is still loading', async () => {
+        const { watch, queue } = mount();
+        await queue.playSong(songA, [songA, songB]);
+        // The song before it, heard at 21 seconds of 30, while the next one loads.
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30 });
+
+        const nextSong = { ...songB, durationMs: 240000 };
+        const audioB = deferred<void>();
+        env.audioGate.set('2', audioB.promise);
+        const playB = queue.playSong(nextSong, [songA, nextSong]);
+        await vi.waitFor(() => expect(watch.log.at(-1)).toContain('wait audio source 2'));
+
+        // The URL is still in flight: the bar already belongs to the incoming song.
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(240);
+
+        audioB.resolve();
+        await playB;
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ id: '2' });
+        expect(usePlaybackStore.getState().audioSrc).toBe('https://audio.test/2');
     });
 
     it('writes nothing more for a play that was overtaken while it waited for the lyrics state', async () => {

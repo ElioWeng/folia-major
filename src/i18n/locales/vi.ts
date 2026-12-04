@@ -5014,6 +5014,8 @@ export default {
     "slotSuggestionReplaceSecondary": "Thay nút bên phải ({{action}})",
     "capsuleQuickActions": "Thao tác nhanh",
     "capsuleOpensPalette": "Nhấp để mở bảng lệnh",
+        'previewAutoAdvance': 'Đoạn nghe thử, hết đoạn sẽ tự chuyển bài tiếp theo',
+        'previewBadge': 'Nghe thử',
   },
   "localMusic": {
     "foldersAndPlaylists": "Thư mục",

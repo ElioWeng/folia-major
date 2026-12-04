@@ -5013,7 +5013,9 @@ export default {
     "slotSuggestionReplacePrimary": "Ganti tombol kiri ({{action}})",
     "slotSuggestionReplaceSecondary": "Ganti tombol kanan ({{action}})",
     "capsuleQuickActions": "Aksi cepat",
-    "capsuleOpensPalette": "Klik untuk membuka palet perintah"
+    "capsuleOpensPalette": "Klik untuk membuka palet perintah",
+        'previewAutoAdvance': 'Cuplikan pratinjau, lagu berikutnya diputar otomatis setelah selesai',
+        'previewBadge': 'Pratinjau'
   },
   "localMusic": {
     "foldersAndPlaylists": "Folder",

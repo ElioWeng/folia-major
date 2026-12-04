@@ -5014,6 +5014,8 @@ export default {
     "slotSuggestionReplaceSecondary": "换掉右侧按钮「{{action}}」",
     "capsuleQuickActions": "快捷操作",
     "capsuleOpensPalette": "点一下打开命令面板",
+        'previewAutoAdvance': '试听片段，播完自动切换下一首',
+        'previewBadge': '试听',
   },
   "localMusic": {
     "foldersAndPlaylists": "文件夹",

@@ -55,7 +55,8 @@ import { dispatchSearchTrackAction } from '../../search/searchTrackActions';
 import { playbackFade } from '../../../../services/playbackFade';
 import { getProviderSongMetadata } from '../../../../services/onlineMusic/songMetadata';
 import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMessageStore';
-import { setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setDuration, setIsFmMode, setLyricsLoadFailed, setPlayQueue, setPlayerState, startLoadingToPlay, usePlaybackStore } from '../../../../stores/usePlaybackStore';
+import { endLoadingToPlay, markLoadingToPlay, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setDuration, setIsFmMode, setLyricsLoadFailed, setPlayQueue, setPlayerState, startLoadingToPlay, usePlaybackStore } from '../../../../stores/usePlaybackStore';
+import { resetProgressDisplayForSong } from './resetProgressDisplay';
 import { askedSongKeyRef, askForSong, keepSongsOfProvidersStanding, playsDroppedSoFar, providerDropsSoFar, providerPlaysDroppedSoFar, showSong, startOfAskedSong, startPlay, withdrawAsk } from '../currentSong';
 import { personalFmEndingsSoFar } from '../personalFmEndings';
 import { loadOnlineSongAudio } from '../source/songAudioSource';
@@ -740,13 +741,22 @@ export function usePlaybackQueueController({
                         ...deferredPlayOptions,
                         unavailableSkipCount: skipCount + 1,
                     });
-                }, stopsPlayback(shown) ? () => { if (isLatestPlaybackRequest()) stopHere(); } : undefined);
+                }, stopsPlayback(shown)
+                    ? () => { if (isLatestPlaybackRequest()) stopHere(); }
+                    // The countdown was cancelled and the song before it keeps playing: this play gave
+                    // up, so the loading mark the request-start reset set goes away here, or the clock
+                    // stays held at the reset value while that song plays on.
+                    : () => { if (isLatestPlaybackRequest()) endLoadingToPlay(); });
                 tellFailure(shown, true);
                 return;
             }
             if (stopsPlayback(shown)) {
                 stopHere();
             } else {
+                // This play gave up with no skip and no stop behind it: nothing is loading to play any
+                // more, so the loading mark the request-start reset set goes away here, or the clock
+                // stays held at the reset value while the song before it keeps playing.
+                if (isLatestPlaybackRequest()) endLoadingToPlay();
                 setStatusMsg(offersRetry(shown) ? {
                     ...said,
                     actionLabel: t('ui.retry'),
@@ -922,6 +932,19 @@ export function usePlaybackQueueController({
                 if (!isExternalRoute()) pauseWhatIsSounding(audioRef.current);
                 await beginExternalPlayback(song, options.startAtSec ?? 0);
             } else {
+                // The bar belongs to this song from the moment its address is asked for, not from when
+                // it lands: until then it would keep showing the song before it, its time still
+                // advancing on the deck. The loading mark goes with it, so the frame loop holds the
+                // clock at the reset value instead of writing the old deck's time back over it (see
+                // shouldHoldDeckClock). Only the mark is set here, not the transport state: what is
+                // still being heard keeps its state, and a request Stage takes over and drops must
+                // leave it alone - `startLoadingToPlay` would reset it to IDLE with nothing left to
+                // put it back. Skipped for an automix advance: a blend holds the picture on the
+                // outgoing track on purpose, and the transition planner reads the duration.
+                if (!options.isAutomixAdvance) {
+                    resetProgressDisplayForSong(song);
+                    markLoadingToPlay();
+                }
                 // Where the platform could not be reached the load asks again by itself while this play is
                 // wanted, and says so.
                 preloadedOnlineAudioResult = await loadOnlineSongAudio(song, audioQuality, prefetched, {

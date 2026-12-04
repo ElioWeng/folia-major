@@ -109,6 +109,8 @@ type PlaybackStoreState = {
     setDuration: SetState<number>;
     setPlayerState: SetState<PlayerState>;
     startLoadingToPlay: () => void;
+    /** Marks that a song is loading to play, without touching the transport state: the request is for the arriving track, and what is still being heard keeps its state - a request Stage takes over and drops must leave the state alone. */
+    markLoadingToPlay: () => void;
     endLoadingToPlay: () => void;
     setCurrentLineIndex: SetState<number>;
     setHandoffLineIndex: SetState<number>;
@@ -173,6 +175,7 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
     setDuration: (next) => set({ duration: resolve(next, get().duration) }),
     setPlayerState: (next) => set({ playerState: resolve(next, get().playerState), isLoadingToPlay: false }),
     startLoadingToPlay: () => set({ playerState: PlayerState.IDLE, isLoadingToPlay: true }),
+    markLoadingToPlay: () => set({ isLoadingToPlay: true }),
     endLoadingToPlay: () => set({ isLoadingToPlay: false }),
     setCurrentLineIndex: (next) => set({ currentLineIndex: resolve(next, get().currentLineIndex) }),
     setHandoffLineIndex: (next) => set({ handoffLineIndex: resolve(next, get().handoffLineIndex) }),
@@ -205,6 +208,7 @@ export const setCachedCoverUrl: SetState<string | null> = (next) => usePlaybackS
 export const setDuration: SetState<number> = (next) => usePlaybackStore.getState().setDuration(next);
 export const setPlayerState: SetState<PlayerState> = (next) => usePlaybackStore.getState().setPlayerState(next);
 export const startLoadingToPlay = () => usePlaybackStore.getState().startLoadingToPlay();
+export const markLoadingToPlay = () => usePlaybackStore.getState().markLoadingToPlay();
 export const endLoadingToPlay = () => usePlaybackStore.getState().endLoadingToPlay();
 export const setCurrentLineIndex: SetState<number> = (next) => usePlaybackStore.getState().setCurrentLineIndex(next);
 export const setHandoffLineIndex: SetState<number> = (next) => usePlaybackStore.getState().setHandoffLineIndex(next);

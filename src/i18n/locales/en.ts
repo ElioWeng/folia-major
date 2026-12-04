@@ -5014,6 +5014,8 @@ export default {
     "slotSuggestionReplaceSecondary": "Replace the right button ({{action}})",
     "capsuleQuickActions": "Quick actions",
     "capsuleOpensPalette": "Click to open the command palette",
+        'previewAutoAdvance': 'Preview clip — the next track plays when it ends',
+        'previewBadge': 'Preview',
   },
   "localMusic": {
     "foldersAndPlaylists": "Folders",

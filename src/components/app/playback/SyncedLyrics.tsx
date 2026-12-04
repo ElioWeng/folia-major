@@ -17,6 +17,8 @@ import { Loader2, Music2, RotateCcw } from 'lucide-react';
 import type { Line, Theme } from '../../../types';
 import { lyricCurrentTime } from '../../../stores/motionSignals';
 import { selectDisplayLyrics, selectDisplaySong, usePlaybackStore } from '../../../stores/usePlaybackStore';
+import { omni } from '../../../services/onlineMusic/omni';
+import { PreviewNotice } from '../../floating-player/PreviewNotice';
 import { isPureMusicLyricLines } from '../../../utils/lyrics/pureMusic';
 import { resolveThemeFontWeight } from '../../../utils/fontStacks';
 import { resolveTrackPlay } from '../../../services/trackPlayService';
@@ -37,6 +39,10 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
     const storeLyrics = usePlaybackStore(selectDisplayLyrics);
     const isLyricsLoading = usePlaybackStore(state => state.isLyricsLoading);
     const lyricsLoadFailed = usePlaybackStore(state => state.lyricsLoadFailed);
+    // Whether the audio now sounding is only a trial clip: the same check App.tsx makes for
+    // `isCurrentPreview` (the address, not the song record, says it is a preview).
+    const audioSrc = usePlaybackStore(state => state.audioSrc);
+    const isPreview = audioSrc ? omni.isPreviewAudioSource(audioSrc) : false;
 
     const onlineSource = song?.sourceRef?.kind === 'online' ? song.sourceRef : null;
     const providerId = onlineSource?.providerId;
@@ -174,6 +180,11 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
                 {song.name}
                 {song.artists.length > 0 ? ` · ${song.artists.map(artist => artist.name).join(', ')}` : ''}
             </div>
+            {isPreview && (
+                <div className="shrink-0 px-4 pb-1 text-zinc-500">
+                    <PreviewNotice className="justify-start" />
+                </div>
+            )}
             <div
                 className="flex-1 overflow-y-auto px-4 pb-24 pt-2"
                 onWheel={handleManualScroll}

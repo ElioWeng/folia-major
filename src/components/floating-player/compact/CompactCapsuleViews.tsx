@@ -4,6 +4,7 @@ import { Crosshair, Music } from 'lucide-react';
 import type { Theme } from '../../../types';
 import type { NowPlayingToastSong, StageTrackPillMode } from '../../app/overlays/NowPlayingToast';
 import type { TransitionBorderCue } from '../../app/overlays/now-playing-toast/useTransitionBorderCue';
+import { PreviewBadge } from '../PreviewNotice';
 import type { WallLocateAction } from '../../../stores/useBottomDockStore';
 
 // src/components/floating-player/compact/CompactCapsuleViews.tsx
@@ -35,6 +36,8 @@ export type CompactCapsuleInfo = {
     coverUrl: string | null;
     /** 小标（“接下来播放”）；平时不挂。 */
     label: string | null;
+    /** 正在播的是试听片段：标题行前挂一枚“试听”标记，胶囊高度不动。 */
+    isPreview?: boolean;
 };
 
 const NowPlayingToastTransitionBorder = lazy(() => import('../../app/overlays/now-playing-toast/NowPlayingToastTransitionBorder'));
@@ -145,6 +148,7 @@ export const CompactCollapsedView: React.FC<CompactCollapsedViewProps> = ({ info
                                 </span>
                             )}
                             <div className="flex min-w-0 items-baseline gap-1.5 select-none" style={{ color: primaryColor }}>
+                                {info.isPreview && <PreviewBadge />}
                                 <span className="max-w-[70%] shrink-0 truncate text-[13px] font-semibold leading-4">{info.title}</span>
                                 {info.artist && <span className="min-w-0 truncate text-xs leading-4 opacity-60">{info.artist}</span>}
                             </div>
