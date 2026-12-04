@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // test/unit/onlineMusic/trackQishuiServerless.test.ts
 // Vercel 曲目聚合入口的汽水音乐分支（api-ts/track.ts + api-ts/qishui.ts）：
 // 分享解析、视频分享分支、加密判定、未配置。上游一律用替身代替，
 // 绝不发真实请求；夹具照 2026-12-04 本地实测的响应形状写（音频地址已脱敏）。
 
-import { parseQishuiLandingUrl, resolveQishuiApiBase } from '../../../api-ts/qishui';
+import { createQishuiClient, parseQishuiLandingUrl, resolveQishuiApiBase } from '../../../api-ts/qishui';
 import { createTrackHandler } from '../../../api-ts/track';
 import type { TrackFetch, TrackFetchResponse, TrackHttpRequest, TrackHttpResponse } from '../../../api-ts/track';
 
@@ -80,10 +80,12 @@ interface QishuiFakeOptions {
     lyric?: Record<string, unknown>;
 }
 
-const createQishuiFetch = (options: QishuiFakeOptions = {}): { fetchImpl: TrackFetch; calls: string[] } => {
+const createQishuiFetch = (options: QishuiFakeOptions = {}): { fetchImpl: TrackFetch; calls: string[]; inits: Array<{ signal?: AbortSignal; headers?: Record<string, string> }> } => {
     const calls: string[] = [];
-    const fetchImpl: TrackFetch = async (url) => {
+    const inits: Array<{ signal?: AbortSignal; headers?: Record<string, string> }> = [];
+    const fetchImpl: TrackFetch = async (url, init) => {
         calls.push(url);
+        inits.push(init ?? {});
         if (url.startsWith(`${QISHUI_BASE}/share/resolve`)) {
             return jsonResponse({
                 code: 0,
@@ -112,23 +114,28 @@ const createQishuiFetch = (options: QishuiFakeOptions = {}): { fetchImpl: TrackF
         }
         throw new Error(`unexpected upstream url: ${url}`);
     };
-    return { fetchImpl, calls };
+    return { fetchImpl, calls, inits };
 };
 
 const run = async (
     req: TrackHttpRequest,
     fetchImpl: TrackFetch,
     qishuiApiBase: string | undefined = QISHUI_BASE,
+    extra: { timeoutMs?: number } = {},
 ): Promise<{ res: ReturnType<typeof createResponse>; body: any }> => {
     const res = createResponse();
     await createTrackHandler({
         fetchImpl,
         neteaseApiBase: 'https://netease.example',
         qishuiApiBase,
+        timeoutMs: extra.timeoutMs,
         now: () => 1700000000000,
     })(req, res);
     return { res, body: bodyOf(res) };
 };
+
+// token 只走服务端环境变量：测试用 stubEnv 注入，跑完恢复。
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('resolveQishuiApiBase', () => {
     it('accepts an absolute http(s) address and rejects anything else', () => {
@@ -295,5 +302,84 @@ describe('track handler: Qishui track', () => {
         expect(res.statusCode).toBe(503);
         expect(body.error).toBe('qishui_api_not_configured');
         expect(calls).toEqual([]);
+    });
+
+    it('returns 503 without any upstream call when the client itself has no base', async () => {
+        const result = await createQishuiClient({}).fetchTrack(TRACK_ID);
+        expect(result).toEqual({
+            ok: false,
+            status: 503,
+            code: 'qishui_api_not_configured',
+            message: 'QISHUI_API_BASE is not set: no qishui-api is reachable from this deployment',
+        });
+    });
+});
+
+describe('track handler: Qishui token header', () => {
+    it('sends X-Qishui-Token on every upstream call when a token is set', async () => {
+        vi.stubEnv('QISHUI_API_TOKEN', 'test-token');
+        const { fetchImpl, inits } = createQishuiFetch({
+            shareIds: { track_id: TRACK_ID, video_id: '', playlist_id: '' },
+        });
+        const { res } = await run(
+            { method: 'GET', url: `/api/track?shareUrl=${encodeURIComponent(SHORT_LINK)}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        // 分享解析与取曲目的上游调用都带头。
+        expect(inits.length).toBeGreaterThan(0);
+        for (const init of inits) {
+            expect(init.headers?.['X-Qishui-Token']).toBe('test-token');
+        }
+    });
+
+    it('sends no token header when no token is set', async () => {
+        vi.stubEnv('QISHUI_API_TOKEN', '');
+        const { fetchImpl, inits } = createQishuiFetch();
+        const { res } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(inits.length).toBeGreaterThan(0);
+        for (const init of inits) {
+            expect(init.headers).toBeUndefined();
+        }
+    });
+
+    it('treats a blank token as unset', async () => {
+        vi.stubEnv('QISHUI_API_TOKEN', '   ');
+        const { fetchImpl, inits } = createQishuiFetch();
+        const { res } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        for (const init of inits) {
+            expect(init.headers).toBeUndefined();
+        }
+    });
+});
+
+describe('track handler: Qishui timeout', () => {
+    it('answers 504 upstream_timeout when the upstream never answers', async () => {
+        const hangingFetch: TrackFetch = async (_url, init) => {
+            await new Promise<never>((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => {
+                    const error = new Error('The operation was aborted');
+                    error.name = 'AbortError';
+                    reject(error);
+                });
+            });
+            throw new Error('unreachable');
+        };
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            hangingFetch,
+            QISHUI_BASE,
+            { timeoutMs: 30 },
+        );
+        expect(res.statusCode).toBe(504);
+        expect(body.error).toBe('upstream_timeout');
     });
 });

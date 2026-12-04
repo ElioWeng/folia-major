@@ -90,7 +90,7 @@ export interface TrackFetchResponse {
     text: () => Promise<string>;
 }
 
-export type TrackFetch = (url: string, init?: { signal?: AbortSignal }) => Promise<TrackFetchResponse>;
+export type TrackFetch = (url: string, init?: { signal?: AbortSignal; headers?: Record<string, string> }) => Promise<TrackFetchResponse>;
 
 export interface CreateTrackHandlerOptions {
     fetchImpl?: TrackFetch;
@@ -350,7 +350,7 @@ export const createTrackHandler = (options: CreateTrackHandlerOptions = {}) => {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TRACK_TIMEOUT_MS;
     const neteaseApiBase = resolveNeteaseApiBase(options.neteaseApiBase ?? process.env.NETEASE_API_BASE);
     const qishuiApiBase = resolveQishuiApiBase(options.qishuiApiBase ?? process.env.QISHUI_API_BASE);
-    const qishuiClient = createQishuiClient({ base: qishuiApiBase, fetchImpl, timeoutMs, now: options.now });
+    const qishuiClient = createQishuiClient({ base: qishuiApiBase, fetchImpl, timeoutMs, now: options.now, token: process.env.QISHUI_API_TOKEN });
     const now = options.now ?? (() => Date.now());
 
     return async (req: TrackHttpRequest, res: TrackHttpResponse): Promise<void> => {
@@ -422,7 +422,7 @@ export const createTrackHandler = (options: CreateTrackHandlerOptions = {}) => {
             }
 
             // 汽水音乐：直给 track_id 走曲目；分享链接先解析再取曲目。
-            // 未配 QISHUI_API_BASE 时整个分支持 503（Vercel 上没有已部署的 qishui-api）。
+            // 未配 QISHUI_API_BASE 时整个分支持 503。
             if (provider === 'qishui') {
                 if (!qishuiApiBase) {
                     sendError(trackError(503, 'qishui_api_not_configured', 'QISHUI_API_BASE is not set: no qishui-api is reachable from this deployment'));

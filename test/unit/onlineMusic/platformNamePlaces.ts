@@ -45,7 +45,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'api/lyric-proxy.js': { n: { qq: 2, kugou: 1 }, kind: 'main', why: 'the built copy of api-ts/lyric-proxy.ts' },
     'api/apple/resolve.js': { n: { appleMusic: 1, deezer: 2, itunes: 1 }, kind: 'main', why: 'the built copy of api-ts/apple/resolve.ts' },
     'api/qq.js': { n: { qq: 10 }, kind: 'main', why: 'the built copy of api-ts/qq.ts' },
-    'api/qishui.js': { n: { qishui: 23, deezer: 1 }, kind: 'main', why: 'the built copy of api-ts/qishui.ts' },
+    'api/qishui.js': { n: { qishui: 22, deezer: 1 }, kind: 'main', why: 'the built copy of api-ts/qishui.ts' },
     'api/track.js': { n: { netease: 30, qishui: 21, appleMusic: 9, deezer: 1, itunes: 6 }, kind: 'main', why: 'the built copy of api-ts/track.ts' },
     'electron/aiCredentialStore.cjs': { n: { qq: 1, kugou: 1, bodian: 1 }, kind: 'doc' },
     'electron/backendLifecycle.cjs': { n: { netease: 1, qq: 1 }, kind: 'doc' },

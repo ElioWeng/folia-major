@@ -11,13 +11,12 @@
 //   audio_url 有 + has_spade_a false → 全曲；
 //   has_spade_a 非空 → 加密，直接判失败（绝不调 /decrypt/*、/download/*、/media/player）；
 //   无 audio_url → 受限，audioUrl: null，绝不把试听当全曲。
-// qishui-api 不暴露曲目时长（detail 与 audio/info 都没有 duration 字段），
+// 上游不暴露曲目时长（detail 与 audio/info 都没有 duration 字段），
 // durationMs 按 0（未知）下发，播放器以音频元数据为准。
 //
-// 地址不写死：QISHUI_API_BASE 从环境变量读。Vercel 上没有已部署的
-// qishui-api（本地是 http://localhost:3300，Preview 上调不通），未配置时
-// 汽水的分支持 503 qishui_api_not_configured；把 qishui-api 部署到 Preview
-// 可达的位置（Serverless 移植或 Render 免费层）是另一步，等用户定，不要擅自部署。
+// 地址不写死：QISHUI_API_BASE 从环境变量读；qishui-api 部署在 Vercel 新项目
+// （ElioWeng/qishui-api 的 fork，serverless 包装见该仓库）。未配置时汽水的分支
+// 回 503 qishui_api_not_configured；本地开发指向本地实例（默认 http://localhost:3300），鉴权见 QISHUI_API_TOKEN。
 
 import type { TrackFetch, TrackWirePayload } from './track.js';
 
@@ -39,6 +38,11 @@ export interface CreateQishuiClientOptions {
     fetchImpl?: TrackFetch;
     timeoutMs?: number;
     now?: () => number;
+    /**
+     * 防滥用鉴权 token：设了值时，每个上游请求带 X-Qishui-Token 头；未设不带。
+     * 只走服务端环境变量，不进客户端、不打日志。
+     */
+    token?: string;
 }
 
 // 与 track.ts 同款的最小类型守卫（api-ts 内各入口自带一份，见 deezer.ts 的先例）。
@@ -99,12 +103,17 @@ export const createQishuiClient = (options: CreateQishuiClientOptions = {}) => {
     });
     const timeoutMs = options.timeoutMs ?? DEFAULT_QISHUI_TIMEOUT_MS;
     const now = options.now ?? (() => Date.now());
+    // 空白 token 视同未设：本地开发不带头，不影响联调。
+    const token = options.token?.trim() || undefined;
 
     const fetchWithTimeout = async (url: string) => {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
-            return await fetchImpl(url, { signal: controller.signal });
+            return await fetchImpl(url, {
+                signal: controller.signal,
+                ...(token ? { headers: { 'X-Qishui-Token': token } } : {}),
+            });
         } finally {
             clearTimeout(timer);
         }
@@ -164,7 +173,7 @@ export const createQishuiClient = (options: CreateQishuiClientOptions = {}) => {
                 () => ({ failed: true, value: null }),
             ),
         ]);
-        // 不存在的曲目：qishui-api 照样回 code 0，但 name 与 audio_url 都为空
+        // 不存在的曲目：上游照样回 code 0，但 name 与 audio_url 都为空
         // （上游 raw.status_code 1000091 "SEO页面歌曲未知"）。空名即不存在。
         if (!isRecord(detail)) {
             return { ok: false, status: 502, code: 'upstream_failed', message: 'qishui-api did not answer' };
