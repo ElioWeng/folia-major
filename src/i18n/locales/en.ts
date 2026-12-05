@@ -1270,6 +1270,7 @@ export default {
       "hifi-signal-path": { "title": "HiFi signal path", "description": "Show how the current song reaches your DAC and whether it stays bit-perfect" },
       "settings-transition": { "title": "Smart transition", "description": "Jump to the FOLIA transition settings" },
       "settings-navidrome": { "title": "Navidrome server", "description": "Jump to the Navidrome server connection" },
+      "settings-qishui-cookie": { "title": "Qishui Cookie binding", "description": "Jump to the Qishui Music Cookie binding" },
       "settings-stage-mode": { "title": "Stage mode", "description": "Jump to the Stage external player settings" },
       "settings-media-cache": { "title": "Media cache", "description": "Jump to the downloaded audio cache" },
       "filter-view": { "title": "Filter this view", "description": "Narrow the cards on screen by name" },
@@ -2515,7 +2516,7 @@ export default {
     "ponderDescription": "Learn Folia's basic controls and operating model",
     "version": "Version"
   },
-  "qishui": { "recentPlayed": "Recently played on Qishui", "recommended": "Recommended for you", "cookieLogin": "Qishui Music sign-in (Cookie binding)", "cookieLoginDesc": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it here to unlock member-only and restricted tracks. It is stored only in this browser and never sent anywhere except the Qishui upstream.", "cookiePlaceholder": "Paste your Qishui Cookie (like sessionid=…)", "cookieSave": "Save", "cookieClear": "Sign out and clear", "cookieBound": "Bound", "cookieAnonymous": "Anonymous mode", "cookieInvalid": "That doesn't look like a Cookie — paste the full Cookie (like sessionid=…).", "cookieAuthExpired": "Your Qishui login may have expired — re-bind it in Settings", "cookieField": "Cookie" },
+  "qishui": { "recentPlayed": "Recently played on Qishui", "recommended": "Recommended for you", "cookieLogin": "Qishui Music sign-in (Cookie binding)", "cookieLoginDesc": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it here to unlock member-only and restricted tracks. It is stored only in this browser and never sent anywhere except the Qishui upstream.", "cookiePlaceholder": "Paste your Qishui Cookie (like sessionid=…)", "cookieSave": "Save", "cookieClear": "Sign out and clear", "cookieBound": "Bound", "cookieAnonymous": "Anonymous mode", "cookieInvalid": "That Cookie format is wrong: no spaces or line breaks — one or more name=value pairs separated by ;, like sessionid=….", "cookieAuthExpired": "Your Qishui login may have expired — re-bind it in Settings", "cookieAuthRequired": "This track needs a bound Qishui account — bind your Cookie in Settings", "cookieField": "Cookie" },
   "listeningRank": {
     "qqWeek": "Listening rank · This week",
     "qqYear": "Listening rank · Year",

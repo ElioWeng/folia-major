@@ -1270,6 +1270,7 @@ export default {
       "hifi-signal-path": { "title": "Đường tín hiệu HiFi", "description": "Xem bài hát hiện tại đi đến DAC của bạn như thế nào và có giữ được bit-perfect hay không" },
       "settings-transition": { "title": "Chuyển bài thông minh", "description": "Đi tới cài đặt chuyển bài FOLIA" },
       "settings-navidrome": { "title": "Máy chủ Navidrome", "description": "Đi tới kết nối máy chủ Navidrome" },
+      "settings-qishui-cookie": { "title": "Liên kết Cookie Qishui", "description": "Đi tới phần liên kết Cookie của Qishui Music" },
       "settings-stage-mode": { "title": "Chế độ Stage", "description": "Đi tới cài đặt trình phát ngoài Stage" },
       "settings-media-cache": { "title": "Bộ nhớ đệm đa phương tiện", "description": "Đi tới bộ nhớ đệm âm thanh đã tải về" },
       "filter-view": { "title": "Lọc chế độ xem này", "description": "Thu hẹp các thẻ trên màn hình theo tên" },
@@ -2515,7 +2516,7 @@ export default {
     "ponderDescription": "Tìm hiểu thao tác cơ bản và cơ chế vận hành của Folia",
     "version": "phiên bản"
   },
-  "qishui": { "recentPlayed": "Gần đây đã phát trên Qishui", "recommended": "Được đề xuất cho bạn", "cookieLogin": "Đăng nhập Qishui Music (liên kết Cookie)", "cookieLoginDesc": "Sao chép Cookie từ tiêu đề yêu cầu của ứng dụng Qishui bằng công cụ bắt gói tin rồi dán vào đây để mở các bài hát dành cho thành viên và bài hát bị giới hạn. Cookie chỉ được lưu trong trình duyệt này và không gửi đi nơi nào khác ngoài máy chủ Qishui.", "cookiePlaceholder": "Dán Cookie Qishui của bạn (dạng sessionid=…)", "cookieSave": "Lưu", "cookieClear": "Đăng xuất và xóa", "cookieBound": "Đã liên kết", "cookieAnonymous": "Chế độ ẩn danh", "cookieInvalid": "Nội dung này không giống Cookie — hãy dán Cookie đầy đủ (dạng sessionid=…).", "cookieAuthExpired": "Thông tin đăng nhập Qishui có thể đã hết hạn — hãy liên kết lại trong Cài đặt", "cookieField": "Cookie" },
+  "qishui": { "recentPlayed": "Gần đây đã phát trên Qishui", "recommended": "Được đề xuất cho bạn", "cookieLogin": "Đăng nhập Qishui Music (liên kết Cookie)", "cookieLoginDesc": "Sao chép Cookie từ tiêu đề yêu cầu của ứng dụng Qishui bằng công cụ bắt gói tin rồi dán vào đây để mở các bài hát dành cho thành viên và bài hát bị giới hạn. Cookie chỉ được lưu trong trình duyệt này và không gửi đi nơi nào khác ngoài máy chủ Qishui.", "cookiePlaceholder": "Dán Cookie Qishui của bạn (dạng sessionid=…)", "cookieSave": "Lưu", "cookieClear": "Đăng xuất và xóa", "cookieBound": "Đã liên kết", "cookieAnonymous": "Chế độ ẩn danh", "cookieInvalid": "Định dạng Cookie sai: không chứa khoảng trắng hay ký tự xuống dòng — một hoặc nhiều cặp tên=giá trị, phân tách bằng ;, dạng sessionid=….", "cookieAuthExpired": "Thông tin đăng nhập Qishui có thể đã hết hạn — hãy liên kết lại trong Cài đặt", "cookieAuthRequired": "Bài hát này cần tài khoản Qishui đã liên kết — hãy liên kết Cookie trong Cài đặt", "cookieField": "Cookie" },
   "listeningRank": {
     "qqWeek": "Bảng xếp hạng nghe · Tuần này",
     "qqYear": "Bảng xếp hạng nghe · Năm",

@@ -21,7 +21,7 @@
 
 import type { SongResult } from '../types';
 import type { TrackPlayPayload, TrackPlayWirePayload } from '../types/trackPlay';
-import { getQishuiCookie } from '../stores/useQishuiCookieStore';
+import { getQishuiCookie, isQishuiCookieLike } from '../stores/useQishuiCookieStore';
 import { parseLrc, parseLunaLyrics } from '../utils/lyrics/trackLyricParser';
 import { deleteStaleCachedTracks, readCachedTrack, writeCachedTrack } from './repositories/trackCacheRepository';
 
@@ -61,13 +61,18 @@ type ShareTarget =
 // 汽水 Cookie 绑定：设置里粘贴的 Cookie 只经 X-Qishui-Cookie 头传给同源 /api/track，
 // 再由服务端原样交给汽水上游；只对汽水 provider 的请求带这个头，别的不带。
 // 服务端说凭证已失效时的错误码：调用方据此提示重新绑定，与“没有音频”分开。
+// 匿名时上游拒掉是缺登录（qishui_auth_required），前端提示绑定而不是“凭证已过期”。
 export const QISHUI_AUTH_EXPIRED_CODE = 'qishui_auth_expired';
+export const QISHUI_AUTH_REQUIRED_CODE = 'qishui_auth_required';
 
 /** 只对汽水 provider 的 /api/track 请求带 X-Qishui-Cookie：没绑定就不带，匿名和以前一样。 */
 const qishuiHeaders = (serverProviderId: string): Record<string, string> | undefined => {
     if (serverProviderId !== 'qishui') return undefined;
     const cookie = getQishuiCookie();
-    return cookie ? { 'X-Qishui-Cookie': cookie } : undefined;
+    // 旧版本存下的值可能含换行等非法空白：真实 fetch 在构造 Headers 时会直接抛
+    // TypeError，整首请求都失败。这样的值视同未绑定，不带头、不抛错。
+    if (!cookie || !isQishuiCookieLike(cookie)) return undefined;
+    return { 'X-Qishui-Cookie': cookie };
 };
 
 /** 分享链接是不是汽水的：短链域名，或 music.douyin.com 下的汽水分享路径。 */
@@ -274,7 +279,8 @@ export const resolveTrackShare = async (
         if (payload) return { kind: 'track', payload };
         return {
             kind: 'unsupported',
-            reason: failure?.code === QISHUI_AUTH_EXPIRED_CODE ? 'auth-expired' : 'not-found',
+            reason: failure?.code === QISHUI_AUTH_EXPIRED_CODE ? 'auth-expired'
+                : failure?.code === QISHUI_AUTH_REQUIRED_CODE ? 'auth-required' : 'not-found',
         };
     }
     const fetchImpl = options.fetchImpl ?? fetch;
@@ -296,6 +302,9 @@ export const resolveTrackShare = async (
             }
             if (isRecord(body) && body.error === QISHUI_AUTH_EXPIRED_CODE) {
                 return { kind: 'unsupported', reason: 'auth-expired' };
+            }
+            if (isRecord(body) && body.error === QISHUI_AUTH_REQUIRED_CODE) {
+                return { kind: 'unsupported', reason: 'auth-required' };
             }
             if (response.status === 404) {
                 return { kind: 'unsupported', reason: 'not-found' };

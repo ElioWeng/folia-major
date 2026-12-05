@@ -264,6 +264,22 @@ describe('resolveTrackPlay with a bound Qishui cookie', () => {
         expect(sentHeaders(fetchImpl)).toBeUndefined();
     });
 
+    it('treats a stored cookie with a line break as unbound instead of throwing while building headers', async () => {
+        // 旧版本存下的含换行 Cookie：真实 fetch 在 new Headers 时直接抛 TypeError，
+        // 之前每次汽水请求都这样失败。这里照真实 fetch 的做法构造 Headers。
+        values.set('folia_qishui_cookie', 'sessionid=abc\nfoo=bar');
+        const fetchImpl = vi.fn(async (_url: unknown, init?: { headers?: Record<string, string> }) => {
+            if (init?.headers) new Headers(init.headers);
+            return { ok: true, json: async () => wirePayload() };
+        });
+        const payload = await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '6817324313184569345' },
+            { fetchImpl: fetchImpl as unknown as typeof fetch },
+        );
+        expect(payload?.title).toBe('起风了');
+        expect(sentHeaders(fetchImpl)).toBeUndefined();
+    });
+
     it('reports an expired credential instead of a bare null', async () => {
         bindCookie();
         const fetchImpl = vi.fn(errorFetch(401, { error: 'qishui_auth_expired' }));
@@ -290,6 +306,32 @@ describe('resolveTrackPlay with a bound Qishui cookie', () => {
             kind: 'unsupported',
             reason: 'auth-expired',
         });
+    });
+
+    it('reports a missing login, not an expired credential, on a bare Qishui id', async () => {
+        const fetchImpl = vi.fn(errorFetch(401, { error: 'qishui_auth_required' }));
+        expect(await resolveTrackShare('6817324313184569345', { fetchImpl })).toEqual({
+            kind: 'unsupported',
+            reason: 'auth-required',
+        });
+    });
+
+    it('reports a missing login, not an expired credential, on a Qishui share link', async () => {
+        const fetchImpl = vi.fn(errorFetch(401, { error: 'qishui_auth_required' }));
+        expect(await resolveTrackShare('https://qishui.douyin.com/s/i48yARTo/', { fetchImpl })).toEqual({
+            kind: 'unsupported',
+            reason: 'auth-required',
+        });
+    });
+
+    it('reports a missing login from resolveTrackPlayDetailed', async () => {
+        const fetchImpl = vi.fn(errorFetch(403, { error: 'qishui_auth_required' }));
+        const { payload, failure } = await resolveTrackPlayDetailed(
+            { providerId: 'qishui', trackId: '5555555555555555555' },
+            { fetchImpl },
+        );
+        expect(payload).toBeNull();
+        expect(failure).toEqual({ status: 403, code: 'qishui_auth_required' });
     });
 
     it('sends the cookie header on a Qishui share link, never on another provider link', async () => {

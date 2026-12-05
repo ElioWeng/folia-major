@@ -79,6 +79,7 @@ interface QishuiFakeOptions {
     detail?: Record<string, unknown>;
     detailStatus?: number;
     lyric?: Record<string, unknown>;
+    lyricStatus?: number;
 }
 
 const createQishuiFetch = (options: QishuiFakeOptions = {}): { fetchImpl: TrackFetch; calls: string[]; inits: Array<{ signal?: AbortSignal; headers?: Record<string, string> }> } => {
@@ -104,7 +105,10 @@ const createQishuiFetch = (options: QishuiFakeOptions = {}): { fetchImpl: TrackF
                 : response;
         }
         if (url.startsWith(`${QISHUI_BASE}/lyric`)) {
-            return jsonResponse(options.lyric ?? qishuiLyric);
+            const response = jsonResponse(options.lyric ?? qishuiLyric);
+            return options.lyricStatus !== undefined
+                ? { ...response, status: options.lyricStatus, ok: options.lyricStatus < 400 }
+                : response;
         }
         if (url.startsWith(`${QISHUI_BASE}/audio/info`)) {
             if (options.audioInfoThrows) {
@@ -428,6 +432,55 @@ describe('track handler: Qishui cookie binding', () => {
         expect(res.statusCode).toBe(401);
         expect(body.error).toBe('qishui_auth_expired');
         expect(body).not.toHaveProperty('trackId');
+    });
+
+    it('answers an anonymous upstream 401 with qishui_auth_required, never auth expired', async () => {
+        const { fetchImpl } = createQishuiFetch({ detailStatus: 401 });
+        const { res, body } = await run(
+            {
+                method: 'GET',
+                url: `/api/track?provider=qishui&id=${TRACK_ID}`,
+            },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(401);
+        expect(body.error).toBe('qishui_auth_required');
+        expect(body).not.toHaveProperty('trackId');
+    });
+
+    it('still returns the track when only the lyric call answers 403, with the inline lyric as fallback', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            lyricStatus: 403,
+            lyric: { code: 403, message: 'login required' },
+        });
+        const { res, body } = await run(
+            {
+                method: 'GET',
+                url: `/api/track?provider=qishui&id=${TRACK_ID}`,
+            },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.title).toBe('起风了');
+        expect(body.audioUrl).toContain('douyinvod.example');
+        expect(body.lyrics.lrc).toContain('[25810,2810]<0,370,0>');
+    });
+
+    it('still returns the track when only the lyric call answers 403 with a bound cookie', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            lyricStatus: 403,
+            lyric: { code: 403, message: 'login required' },
+        });
+        const { res, body } = await run(
+            {
+                method: 'GET',
+                url: `/api/track?provider=qishui&id=${TRACK_ID}`,
+                headers: { 'X-Qishui-Cookie': 'sessionid=abcdef1234' },
+            },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.title).toBe('起风了');
     });
 });
 

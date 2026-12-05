@@ -1270,6 +1270,7 @@ export default {
       "hifi-signal-path": { "title": "Jalur sinyal HiFi", "description": "Lihat bagaimana lagu ini sampai ke DAC dan apakah tetap bit-perfect" },
       "settings-transition": { "title": "Transisi cerdas", "description": "Langsung ke pengaturan transisi FOLIA" },
       "settings-navidrome": { "title": "Server Navidrome", "description": "Langsung ke pengaturan koneksi server Navidrome" },
+      "settings-qishui-cookie": { "title": "Tautan Cookie Qishui", "description": "Langsung ke pengaturan tautan Cookie Qishui Music" },
       "settings-stage-mode": { "title": "Mode Stage", "description": "Langsung ke pengaturan pemutar eksternal Stage" },
       "settings-media-cache": { "title": "Cache media", "description": "Langsung ke cache audio yang telah diunduh" },
       "filter-view": { "title": "Saring tampilan ini", "description": "Persempit kartu di layar berdasarkan nama" },
@@ -2515,7 +2516,7 @@ export default {
     "ponderDescription": "Pelajari kontrol dasar dan cara kerja Folia",
     "version": "Versi"
   },
-  "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda", "cookieLogin": "Masuk Qishui Music (tautkan Cookie)", "cookieLoginDesc": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel di sini untuk membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini dan tidak dikirim ke mana pun kecuali upstream Qishui.", "cookiePlaceholder": "Tempel Cookie Qishui Anda (seperti sessionid=…)", "cookieSave": "Simpan", "cookieClear": "Keluar dan hapus", "cookieBound": "Tertaut", "cookieAnonymous": "Mode anonim", "cookieInvalid": "Itu tidak terlihat seperti Cookie — tempel Cookie lengkap (seperti sessionid=…).", "cookieAuthExpired": "Login Qishui Anda mungkin sudah kedaluwarsa — tautkan ulang di Pengaturan", "cookieField": "Cookie" },
+  "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda", "cookieLogin": "Masuk Qishui Music (tautkan Cookie)", "cookieLoginDesc": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel di sini untuk membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini dan tidak dikirim ke mana pun kecuali upstream Qishui.", "cookiePlaceholder": "Tempel Cookie Qishui Anda (seperti sessionid=…)", "cookieSave": "Simpan", "cookieClear": "Keluar dan hapus", "cookieBound": "Tertaut", "cookieAnonymous": "Mode anonim", "cookieInvalid": "Format Cookie itu salah: tanpa spasi atau jeda baris — satu atau beberapa pasangan nama=nilai yang dipisahkan ;, seperti sessionid=….", "cookieAuthExpired": "Login Qishui Anda mungkin sudah kedaluwarsa — tautkan ulang di Pengaturan", "cookieAuthRequired": "Lagu ini memerlukan akun Qishui yang ditautkan — tautkan Cookie Anda di Pengaturan", "cookieField": "Cookie" },
   "listeningRank": {
     "qqWeek": "Peringkat dengar · Minggu ini",
     "qqYear": "Peringkat dengar · Tahunan",

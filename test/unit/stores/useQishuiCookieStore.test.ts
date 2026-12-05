@@ -25,10 +25,38 @@ describe('useQishuiCookieStore', () => {
         vi.resetModules();
     });
 
+    it('rejects a cookie with a line break or any whitespace inside it', async () => {
+        const { isQishuiCookieLike, useQishuiCookieStore, getQishuiCookie, QISHUI_COOKIE_KEY } = await import('@/stores/useQishuiCookieStore');
+        // 含换行的粘贴以前能通过前缀正则、存下来，之后每次汽水请求都在构造请求头时抛 TypeError。
+        expect(isQishuiCookieLike('sessionid=abc\nfoo=bar')).toBe(false);
+        expect(isQishuiCookieLike('sessionid=abc def')).toBe(false);
+        expect(isQishuiCookieLike('sessionid=abc\tfoo=bar')).toBe(false);
+        expect(useQishuiCookieStore.getState().saveQishuiCookie('sessionid=abc\nfoo=bar')).toBe(false);
+        expect(values.has(QISHUI_COOKIE_KEY)).toBe(false);
+        expect(getQishuiCookie()).toBeNull();
+    });
+
+    it('accepts one or more name=value pairs separated by semicolons', async () => {
+        const { isQishuiCookieLike } = await import('@/stores/useQishuiCookieStore');
+        // 分号分隔、每组都有名和值；整串不得含任何空白字符，所以分号后也不能有空格。
+        expect(isQishuiCookieLike('sessionid=abc;x=1')).toBe(true);
+        expect(isQishuiCookieLike('sessionid=abc;')).toBe(true);
+        expect(isQishuiCookieLike('sessionid=abc==')).toBe(true);
+        expect(isQishuiCookieLike('sessionid=abc; x=1')).toBe(false);
+        expect(isQishuiCookieLike('sessionid=')).toBe(false);
+        expect(isQishuiCookieLike('=abc')).toBe(false);
+        expect(isQishuiCookieLike('sessionid')).toBe(false);
+        expect(isQishuiCookieLike('sessionid=abc;x')).toBe(false);
+    });
+
     it('masks a cookie down to its last 4 characters', async () => {
         const { maskQishuiCookie, isQishuiCookieLike } = await import('@/stores/useQishuiCookieStore');
         expect(maskQishuiCookie(COOKIE)).toBe('••••1234');
-        expect(maskQishuiCookie('sessionid=abcdef1234; x=1')).toBe('•••• x=1');
+        // 有 sessionid 时露 sessionid 值的末 4 位，不是整串末尾（那里是别的键）；
+        // 没有 sessionid 才回退到整串末 4 位。
+        expect(maskQishuiCookie('sessionid=abcdef1234; x=1')).toBe('••••1234');
+        expect(maskQishuiCookie('x=1; sessionid=abcdef1234')).toBe('••••1234');
+        expect(maskQishuiCookie('foo=bar1234')).toBe('••••1234');
         expect(maskQishuiCookie('')).toBe('');
         expect(isQishuiCookieLike(COOKIE)).toBe(true);
         expect(isQishuiCookieLike('sessionid=abc')).toBe(true);

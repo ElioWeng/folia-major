@@ -21,7 +21,7 @@ import { omni } from '../../../services/onlineMusic/omni';
 import { PreviewNotice } from '../../floating-player/PreviewNotice';
 import { isPureMusicLyricLines } from '../../../utils/lyrics/pureMusic';
 import { resolveThemeFontWeight } from '../../../utils/fontStacks';
-import { QISHUI_AUTH_EXPIRED_CODE, resolveTrackPlayDetailed } from '../../../services/trackPlayService';
+import { QISHUI_AUTH_EXPIRED_CODE, QISHUI_AUTH_REQUIRED_CODE, resolveTrackPlayDetailed } from '../../../services/trackPlayService';
 import { nextManualScrollPauseUntil, resolveActiveLineIndex, shouldAutoScroll } from './syncedLyricsModel';
 
 interface SyncedLyricsProps {
@@ -55,6 +55,9 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
     // and points at Settings to re-bind. Lyrics failing never skips the song — the player is
     // unaffected, only this pane has nothing to show.
     const [qishuiAuthExpired, setQishuiAuthExpired] = useState(false);
+    // The same fallback, anonymous: the upstream refuses without a login, so the pane asks
+    // for a binding instead of claiming an expired credential.
+    const [qishuiAuthRequired, setQishuiAuthRequired] = useState(false);
     const [retryNonce, setRetryNonce] = useState(0);
     const attemptedRef = useRef<string | null>(null);
     const [activeIndex, setActiveIndex] = useState(-1);
@@ -68,6 +71,7 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
             setFallbackLines(null);
             setFallbackPureMusic(false);
             setQishuiAuthExpired(false);
+            setQishuiAuthRequired(false);
             return;
         }
         if (isLyricsLoading || !songKey || !providerId || !trackId) {
@@ -84,6 +88,7 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
                 return;
             }
             setQishuiAuthExpired(failure?.code === QISHUI_AUTH_EXPIRED_CODE);
+            setQishuiAuthRequired(failure?.code === QISHUI_AUTH_REQUIRED_CODE);
             if (!payload) {
                 return;
             }
@@ -154,6 +159,7 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
                 <Music2 size={20} />
                 <p className="text-sm">{t('syncedLyrics.failed')}</p>
                 {qishuiAuthExpired && <p className="text-sm text-amber-400/90">{t('qishui.cookieAuthExpired')}</p>}
+                {qishuiAuthRequired && <p className="text-sm text-amber-400/90">{t('qishui.cookieAuthRequired')}</p>}
                 <button
                     type="button"
                     onClick={() => setRetryNonce(nonce => nonce + 1)}
@@ -181,6 +187,7 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
                 <Music2 size={20} />
                 <p className="text-sm">{t('syncedLyrics.none')}</p>
                 {qishuiAuthExpired && <p className="text-sm text-amber-400/90">{t('qishui.cookieAuthExpired')}</p>}
+                {qishuiAuthRequired && <p className="text-sm text-amber-400/90">{t('qishui.cookieAuthRequired')}</p>}
             </div>
         );
     }

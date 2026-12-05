@@ -22,7 +22,9 @@
 // Cookie 绑定：用户在设置里粘贴的汽水 Cookie 经 /api/track 的 X-Qishui-Cookie 头传到这里，
 // 再以请求头 Cookie 原样交给上游（上游 server.js 取调用方的 Cookie 头传给路由）。
 // 只透传，不记日志、不进错误详情。匿名（没传 Cookie）时行为不变。
-// 上游 401/403 即凭证失效：回 qishui_auth_expired，与曲目本身无音频分开。
+// 上游 401/403：带了 Cookie 才算凭证失效（qishui_auth_expired）；匿名时上游
+// 拒掉是缺登录（qishui_auth_required），不是凭证过期。只有歌词一路 401/403
+// 时不让整首失败——detail 与 audio/info 正常就照常返回，歌词按无歌词处理。
 
 import type { TrackFetch, TrackWirePayload } from './track.js';
 
@@ -208,10 +210,15 @@ export const createQishuiClient = (options: CreateQishuiClientOptions = {}) => {
         ]);
         // 上游认出了凭证但说它已失效（401/403）：专门的错误码，前端据此提示重新绑定；
         // 与“曲目本身没有音频”分开——后者是曲目受限，不是凭证的问题。
-        const authStatus = [detail.status, lyric.status, audioInfoResult.value?.status]
+        // 只有真正带了 Cookie 时才算凭证失效；匿名时上游 401/403 是缺登录，
+        // 回 qishui_auth_required，前端提示绑定而不是“凭证已过期”。
+        // 歌词一路不参与判定：它 401/403 时整首照常返回，歌词按无歌词处理。
+        const authStatus = [detail.status, audioInfoResult.value?.status]
             .find(status => status === 401 || status === 403);
         if (authStatus !== undefined) {
-            return { ok: false, status: authStatus, code: 'qishui_auth_expired', message: 'Qishui login has expired' };
+            return cookie === undefined
+                ? { ok: false, status: authStatus, code: 'qishui_auth_required', message: 'Qishui login is required' }
+                : { ok: false, status: authStatus, code: 'qishui_auth_expired', message: 'Qishui login has expired' };
         }
         // 不存在的曲目：上游照样回 code 0，但 name 与 audio_url 都为空
         // （上游 raw.status_code 1000091 "SEO页面歌曲未知"）。空名即不存在。
