@@ -224,6 +224,48 @@ describe('resolveTrackPlay', () => {
         );
         expect(payload?.title).toBe('起风了');
     });
+
+    // 媒体错误恢复：缓存里的地址刚播失败，绕过它重新解析，拿到上游新签的另一条地址，
+    // 而不是把同一条坏链原样返回；新地址照常写回缓存，之后的正常播放仍走缓存。
+    it('re-resolves past a fresh cached row when bypassCache is set, and caches the fresh address', async () => {
+        await writeCachedTrack(wirePayload({
+            trackId: '5555555555555555555',
+            audioUrl: 'https://audio.example/old.mp4',
+        }));
+        const fetchImpl = vi.fn(jsonFetch(wirePayload({
+            trackId: '5555555555555555555',
+            audioUrl: 'https://audio.example/new.mp4',
+        })));
+        const { payload } = await resolveTrackPlayDetailed(
+            { providerId: 'qishui', trackId: '5555555555555555555' },
+            { fetchImpl, bypassCache: true },
+        );
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        expect(payload?.audioUrl).toBe('https://audio.example/new.mp4');
+        const again = await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '5555555555555555555' },
+            { fetchImpl },
+        );
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        expect(again?.audioUrl).toBe('https://audio.example/new.mp4');
+    });
+
+    // 绕过缓存时断网不回落到那条刚播失败的地址：回落它只会再播失败一次。
+    it('answers null on a network failure when bypassCache is set, instead of the refused cached row', async () => {
+        await writeCachedTrack(wirePayload({
+            trackId: '4444444444444444444',
+            audioUrl: 'https://audio.example/old.mp4',
+        }));
+        const fetchImpl = vi.fn(async () => {
+            throw new Error('offline');
+        }) as unknown as typeof fetch;
+        const { payload } = await resolveTrackPlayDetailed(
+            { providerId: 'qishui', trackId: '4444444444444444444' },
+            { fetchImpl, bypassCache: true },
+        );
+        expect(payload).toBeNull();
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe('resolveTrackPlay with a bound Qishui cookie', () => {

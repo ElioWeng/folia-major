@@ -3,6 +3,7 @@ import type { PersonalFmCatalog } from '../../types/personalFm';
 import type { SongResult, UnifiedSong } from '../../types';
 import type {
     AudioQualityPreference,
+    AudioSourceOptions,
     DailyStyleGroup,
     DailyStyleSelection,
     DailyStyleSongs,
@@ -1213,12 +1214,12 @@ export const omni = {
         return audioQualityFor(providerId, preference);
     },
 
-    async getAudioSource(song: SongResult, quality: AudioQualityPreference): Promise<OmniAudioSource | null> {
+    async getAudioSource(song: SongResult, quality: AudioQualityPreference, options?: AudioSourceOptions): Promise<OmniAudioSource | null> {
         const provider = providerForSong(song);
         const level = audioQualityFor(provider.id, quality);
         let source: OmniAudioSource | null;
         try {
-            source = await runRequest(provider, 'audio', async () => await (provider.playback?.getAudioSource(song, level) ?? null));
+            source = await runRequest(provider, 'audio', async () => await (provider.playback?.getAudioSource(song, level, options) ?? null));
         } catch (error) {
             // The provider gave no address. An extension may still give one, as it may where the provider answers null;
             // without one the very error goes on, for the caller to sort (failure/onlineFailureCase.ts).

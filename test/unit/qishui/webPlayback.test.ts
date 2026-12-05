@@ -71,6 +71,18 @@ describe('Qishui web playback', () => {
         expect(mockedResolve).toHaveBeenCalledWith({ providerId: 'qishui', trackId: '6817324313184569345', quality: 'standard' });
     });
 
+    // 媒体错误恢复：绕过 Dexie 缓存重新解析，而不是把刚播失败的地址原样返回。
+    it('re-resolves past the cached address when forceRefresh is set', async () => {
+        vi.stubGlobal('window', {});
+        mockedResolve.mockResolvedValue({ payload: payload(), failure: undefined });
+        const source = await resolveQishuiWebAudioSource(song(), 'standard', { forceRefresh: true });
+        expect(source?.url).toBe('https://audio.example/x.mp4');
+        expect(mockedResolve).toHaveBeenCalledWith(
+            { providerId: 'qishui', trackId: '6817324313184569345', quality: 'standard' },
+            { bypassCache: true },
+        );
+    });
+
     it('returns no address when the provider has no audio for the track', async () => {
         vi.stubGlobal('window', {});
         mockedResolve.mockResolvedValue({ payload: payload({ audioUrl: undefined }), failure: undefined });

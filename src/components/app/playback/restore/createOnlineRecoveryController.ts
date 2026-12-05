@@ -33,6 +33,9 @@ export interface OnlineRecoveryOptions {
     force?: boolean;
     // The media cache's copy is the one that failed to play: the platform is asked, not the cache.
     bypassMediaCache?: boolean;
+    // The provider's cached address is the one that failed to play: it is asked anew for a fresh
+    // signed URL instead of serving the refused one again. Only the media-error path sets it.
+    forceRefresh?: boolean;
 }
 
 type RecoveryControllerParams = {
@@ -122,6 +125,7 @@ export const createOnlineRecoveryController = ({
         shouldAutoplay,
         force = false,
         bypassMediaCache = false,
+        forceRefresh = false,
     }: OnlineRecoveryOptions): Promise<OnlineRecovery> => {
         const song = currentSong;
         const audioElement = audioRef.current;
@@ -155,7 +159,7 @@ export const createOnlineRecoveryController = ({
             }
 
             try {
-                const audioResult = await loadOnlineSongAudio(song, audioQuality, null, { bypassMediaCache });
+                const audioResult = await loadOnlineSongAudio(song, audioQuality, null, { bypassMediaCache, forceRefresh });
                 if (askedSongKeyRef.current !== songKey || startOfAskedSong() !== start || !audioRef.current) {
                     if (audioResult.kind === 'ok' && audioResult.blobUrl) {
                         URL.revokeObjectURL(audioResult.blobUrl);
@@ -200,6 +204,17 @@ export const createOnlineRecoveryController = ({
                 // A fresh address must not undo a pause pressed while it was asked for.
                 shouldAutoPlayRef.current = autoplay && (shouldAutoplay?.() ?? true);
                 currentOnlineAudioUrlFetchedAtRef.current = audioResult.fetchedAt;
+                // The address just recovered is itself already refreshed: a media error on it is the
+                // same failure again, not a new file to ask for — even where the provider mints a new
+                // path per request (a per-request signature in the path), so the origin+path key
+                // above would not recognise it. Without this, a provider whose fresh address also
+                // fails would be asked again for every failure, minting forever instead of skipping.
+                // A blob copy has no meaningful origin and keeps the failed address's key instead,
+                // so a copy that cannot be decoded is still asked past the media cache. Cleared
+                // again once playback succeeds, and on a new start, like the failed address.
+                if (audioResult.audioSrc && !audioResult.audioSrc.startsWith('blob:')) {
+                    lastAudioRecoverySourceRef.current = getOnlineRecoveryKey(audioResult.audioSrc);
+                }
                 setAudioSrc(audioResult.audioSrc);
                 return { recovered: true };
             } catch (error) {

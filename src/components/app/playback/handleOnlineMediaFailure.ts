@@ -50,7 +50,7 @@ export const handleOnlineMediaFailure = async ({
     // The retry the listener can press: the address once more (the same file may be asked for again),
     // from where it failed. Failing again, the reason is told again, with this same retry.
     const retry = (): void => {
-        void recoverOnlinePlaybackSource({ force: true, autoplay: true, resumeAt, bypassMediaCache: isBlob })
+        void recoverOnlinePlaybackSource({ force: true, autoplay: true, resumeAt, bypassMediaCache: isBlob, forceRefresh: true })
             .then(retried => {
                 if (!retried.recovered && !retried.stale) {
                     skipAfterPlaybackFailure(retried.failure ?? mediaFailure, { failedSongKey, failedStart, retry });
@@ -58,7 +58,7 @@ export const handleOnlineMediaFailure = async ({
             });
     };
 
-    const recovery = await recoverOnlinePlaybackSource({ failedSrc, resumeAt, autoplay, bypassMediaCache: isBlob });
+    const recovery = await recoverOnlinePlaybackSource({ failedSrc, resumeAt, autoplay, bypassMediaCache: isBlob, forceRefresh: true });
     if (recovery.recovered || recovery.stale) return;
     // An online song that cannot be played says why: what asking for its address again came to, or
     // else the media error's code.

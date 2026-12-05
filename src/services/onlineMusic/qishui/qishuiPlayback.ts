@@ -49,12 +49,12 @@ export const qishuiPlayback: OnlinePlaybackProvider = {
         }
         return (await readQishuiSongs([raw]))[0];
     },
-    getAudioSource: (song, quality) => isQishuiWebRuntime()
+    getAudioSource: (song, quality, options) => isQishuiWebRuntime()
         // No bridge on this page: the same-origin `/api/track` aggregation answers, with the
         // bound Cookie on the request; the preview flag rides along, so the trial-clip notice
         // and end-of-clip advance work the way they do for any other provider. The desktop
         // bridge path below is untouched.
-        ? resolveQishuiWebAudioSource(song, quality)
+        ? resolveQishuiWebAudioSource(song, quality, options)
         : requestQishui<ProviderAudioSource>('audio', { id: qishuiSongId(song), quality }),
     getAvailability(song) {
         const check = checks.get(qishuiSongId(song));

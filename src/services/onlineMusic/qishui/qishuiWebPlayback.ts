@@ -1,5 +1,5 @@
 import type { SongResult } from '../../../types';
-import type { AudioQualityPreference, ProviderAudioSource, ProviderLyricsResult } from '../../../types/onlineMusic';
+import type { AudioQualityPreference, AudioSourceOptions, ProviderAudioSource, ProviderLyricsResult } from '../../../types/onlineMusic';
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import { QISHUI_AUTH_EXPIRED_CODE, QISHUI_AUTH_REQUIRED_CODE, resolveTrackPlayDetailed } from '../../../services/trackPlayService';
 import { getQishuiAvailability } from './qishuiTransport';
@@ -28,12 +28,15 @@ export const isQishuiWebRuntime = (): boolean => !getQishuiAvailability().config
 export const resolveQishuiWebAudioSource = async (
     song: SongResult,
     quality: AudioQualityPreference,
+    options?: AudioSourceOptions,
 ): Promise<ProviderAudioSource | null> => {
-    const { payload, failure } = await resolveTrackPlayDetailed({
-        providerId: 'qishui',
-        trackId: qishuiSongId(song),
-        quality,
-    });
+    const input = { providerId: 'qishui', trackId: qishuiSongId(song), quality };
+    // A media error on the cached address: pass the Dexie row over and mint a fresh signed URL,
+    // instead of replaying the refused one. The options argument is only passed when set, so the
+    // normal path keeps its one-argument call.
+    const { payload, failure } = await (options?.forceRefresh
+        ? resolveTrackPlayDetailed(input, { bypassCache: true })
+        : resolveTrackPlayDetailed(input));
     if (payload?.audioUrl) {
         return {
             url: payload.audioUrl,

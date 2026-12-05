@@ -41,6 +41,12 @@ export interface TrackPlayServiceOptions {
     fetchImpl?: typeof fetch;
     /** Wait cap in milliseconds; defaults to TRACK_PLAY_CLIENT_TIMEOUT_MS. */
     timeoutMs?: number;
+    /**
+     * The cached row is passed over: the address it holds just failed to play, so asking the
+     * server again mints a fresh signed URL instead of replaying the refused one. A network
+     * failure then answers null rather than falling back to that same row.
+     */
+    bypassCache?: boolean;
 }
 
 export interface ResolveTrackPlayInput {
@@ -231,6 +237,9 @@ export interface ResolveTrackPlayOutcome {
  * back to the cached row only when the network fails. Null means the track
  * does not resolve (unknown id, encrypted, unsupported provider, or the
  * server explicitly refused — a refusal never serves a stale cached link).
+ * `options.bypassCache` passes the fresh row over and re-asks the server: the
+ * media-error recovery's way of minting a fresh signed URL for an address the
+ * media element already refused, instead of replaying it.
  * 汽水请求带上已绑定的 Cookie（有才带）；服务端说凭证已失效时，`failure.code`
  * 是 `qishui_auth_expired`，调用方据此提示重新绑定。
  */
@@ -243,7 +252,7 @@ export const resolveTrackPlayDetailed = async (
         return { payload: null };
     }
     const cached = await readCachedTrack(serverProviderId, input.trackId).catch(() => null);
-    if (cached && (Date.now() - cached.fetchedAt) < TRACK_AUDIO_URL_MAX_AGE_MS) {
+    if (!options.bypassCache && cached && (Date.now() - cached.fetchedAt) < TRACK_AUDIO_URL_MAX_AGE_MS) {
         return { payload: mapWireToPayload(cached) };
     }
     const params = new URLSearchParams({ provider: serverProviderId, id: input.trackId });
@@ -257,7 +266,9 @@ export const resolveTrackPlayDetailed = async (
         return { payload: mapWireToPayload(result.wire) };
     }
     if (result.kind === 'network-error') {
-        return { payload: cached ? mapWireToPayload(cached) : null };
+        // The cached row is the address that just failed to play where the caller passed it
+        // over (`bypassCache`): falling back to it would replay the refused URL.
+        return { payload: !options.bypassCache && cached ? mapWireToPayload(cached) : null };
     }
     // http-error：服务端已明确拒绝（曲目不存在、已加密、凭证已失效、未配置……），
     // 旧缓存不顶上去。

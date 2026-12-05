@@ -422,6 +422,16 @@ export interface SongDetailOptions {
     country?: string;
 }
 
+/**
+ * What `getAudioSource` may be asked for beyond the song and the level.
+ * `forceRefresh`: the address just failed to play, so the provider is asked anew instead of
+ * serving a cached address (a signed URL the media element already refused). A provider
+ * without a cached address ignores it; no other caller sets it.
+ */
+export interface AudioSourceOptions {
+    forceRefresh?: boolean;
+}
+
 export interface OnlinePlaybackProvider {
     /**
      * The song by id, or null where the platform has no song by it. Takes the song's `UnifiedSong.id`
@@ -443,7 +453,8 @@ export interface OnlinePlaybackProvider {
      */
     songDetailsPerRequest?: number;
     // 拿不到地址而知道为什么的抛错（provider 的 `describeFailure` 说它的意思）；null 是没有地址、也没有可说的。
-    getAudioSource(song: SongResult, quality: AudioQualityPreference): Promise<ProviderAudioSource | null>;
+    // `options.forceRefresh`：这条地址刚播失败，重新向平台要一条，不要拿缓存的地址顶上去；没有缓存地址的平台忽略它。
+    getAudioSource(song: SongResult, quality: AudioQualityPreference, options?: AudioSourceOptions): Promise<ProviderAudioSource | null>;
     /**
      * The quality levels the provider really tells apart, for one whose audio does not differ at
      * all four. Without it, all four (standard, high, lossless, hires). The quality option shows these levels only, and

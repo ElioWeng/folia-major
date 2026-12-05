@@ -134,6 +134,39 @@ describe('online playback recovery bounds', () => {
         expect(loadAudioSourceMock).toHaveBeenCalledTimes(1);
     });
 
+    // A provider that mints a new path per request (a per-request signature in the path, not the
+    // query): the refreshed URL's key differs from the failed one's, so the per-file guard above
+    // cannot tell the second failure is the same failure again. The recovered address takes the
+    // failed address's place in the guard, so the song is skipped instead of minted forever.
+    it('refuses a second recovery when the refreshed URL has a different path', async () => {
+        const firstUrl = 'https://cdn.example/aaa111.mp3?sig=one';
+        const secondUrl = 'https://cdn.example/bbb222.mp3?sig=two';
+        const { controller } = createController(firstUrl);
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: secondUrl });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: firstUrl, autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: secondUrl, autoplay: true }))
+            .resolves.toEqual({ recovered: false });
+        expect(loadAudioSourceMock).toHaveBeenCalledTimes(1);
+    });
+
+    // A blob copy has no meaningful origin, so it does not take the failed address's place in the
+    // guard: failing to decode it is still a recovery (past the media cache), not a repeat.
+    it('still asks past the media cache when a recovered blob copy cannot be decoded', async () => {
+        const firstUrl = streamUrl('one');
+        const { controller } = createController(firstUrl);
+        loadAudioSourceMock
+            .mockResolvedValueOnce({ kind: 'ok', audioSrc: 'blob:folia/recovered', blobUrl: 'blob:folia/recovered' })
+            .mockResolvedValueOnce({ kind: 'ok', audioSrc: streamUrl('two') });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: firstUrl, autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: 'blob:folia/recovered', autoplay: true, bypassMediaCache: true }))
+            .resolves.toEqual({ recovered: true });
+        expect(loadAudioSourceMock).toHaveBeenCalledTimes(2);
+    });
+
     it('lets a forced (manual) retry bypass the per-file guard', async () => {
         const firstUrl = streamUrl('one');
         const { controller } = createController(firstUrl);
@@ -202,7 +235,15 @@ describe('online playback recovery results', () => {
         loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: streamUrl('two') });
 
         await controller.recoverOnlinePlaybackSource({ failedSrc: 'blob:folia/cached', autoplay: true, bypassMediaCache: true });
-        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: true });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: true, forceRefresh: false });
+    });
+
+    it('passes forceRefresh through to the loader on a media-error recovery', async () => {
+        const { controller } = createController(streamUrl('one'));
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: streamUrl('two') });
+
+        await controller.recoverOnlinePlaybackSource({ failedSrc: streamUrl('one'), autoplay: true, forceRefresh: true });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: false, forceRefresh: true });
     });
 
     it('hands on a loader failure as it was, touching neither queue nor cache', async () => {
