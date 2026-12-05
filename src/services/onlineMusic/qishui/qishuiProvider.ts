@@ -12,6 +12,7 @@ import { qishuiMutations, qishuiSongId as songId } from './qishuiMutations';
 import { qishuiPlayback, clearQishuiPlayback, readQishuiSongs } from './qishuiPlayback';
 import { isQishuiWebRuntime, resolveQishuiWebLyrics } from './qishuiWebPlayback';
 import { describeQishuiFailure } from './qishuiFailure';
+import { getQishuiCookie, maskQishuiCookie } from '../../../stores/useQishuiCookieStore';
 
 // Car platform adapter; account and catalogue operations share the existing Omni entry points.
 // What belongs to one sign-in: the explore stream's memory, the scene catalogue and the playability checks.
@@ -67,9 +68,14 @@ export const qishuiProvider: OnlineMusicProvider = {
             const failure = getQishuiLastFailure();
             return failure ? [diagnosticLine`stage=${failure.stage} code=${failure.code} upstreamCode=${failure.upstreamCode}`] : [];
         },
-        getLoginTexts: () => ({ title: 'home.loginTitleQishui', note: 'home.loginNoteQishui',
-            // 网页上没有桥接、走 Cookie 绑定：登录窗口里那一幅说 Cookie 绑定，按钮跳到设置里的绑定卡片。
-            linkPaste: { noteKey: 'login.linkPasteNoteQishui', actionKey: 'login.linkPasteOpenQishui', settingsAnchor: 'qishuiCookie' } }),
+        getLoginTexts: () => {
+            // 绑定状态现读：登录窗口每次打开都重新问声明，绑完打开就是已绑定，退出清除后打开就回到引导。
+            const cookie = getQishuiCookie();
+            return { title: 'home.loginTitleQishui', note: 'home.loginNoteQishui',
+                // 网页上没有桥接、走 Cookie 绑定：登录窗口里那一幅说 Cookie 绑定，按钮跳到设置里的绑定卡片。
+                linkPaste: { noteKey: 'login.linkPasteNoteQishui', actionKey: 'login.linkPasteOpenQishui', settingsAnchor: 'qishuiCookie',
+                    ...(cookie ? { bound: { noteKey: 'login.linkPasteBoundQishui', actionKey: 'login.linkPasteManageQishui', mask: maskQishuiCookie(cookie) } } : {}) } };
+        },
         signInRanOut: clearAccountState,
         async getLoginStatus() { const user = await requestQishui('login_status'); return user ? normalizeQishuiUser(user) : null; },
         async startLogin() { return (await requestQishui<{ key: string }>('login_qr_key')).key; },

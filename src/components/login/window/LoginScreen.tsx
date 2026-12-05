@@ -193,10 +193,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         actions = switchAction;
     } else if (scene === 'link-paste' && providerId) {
         // 粘贴链接的平台：不用登录，也不切换当前平台；右边是那一幅的说明，按钮按平台声明的那一幅走
-        // （没有声明就是去搜索页粘贴链接）。
+        // （没有声明就是去搜索页粘贴链接）。已绑定的那一幅说已绑定、按钮去管理绑定，仍走同一条去设置卡片的路。
         headline = label;
-        note = linkPastePanel ? t(linkPastePanel.noteKey) : t('login.linkPasteNote');
-        actions = [{ label: t(linkPastePanel ? linkPastePanel.actionKey : 'login.linkPasteOpen'), primary: true, onClick: onOpenLinkPaste }];
+        const bound = linkPastePanel?.bound;
+        note = bound ? t(bound.noteKey, { mask: bound.mask }) : linkPastePanel ? t(linkPastePanel.noteKey) : t('login.linkPasteNote');
+        actions = [{ label: t(bound ? bound.actionKey : linkPastePanel ? linkPastePanel.actionKey : 'login.linkPasteOpen'), primary: true, onClick: onOpenLinkPaste }];
     } else {
         const key = sceneHeadline(scene, inBrowser);
         // 'title'：平台自己的登录标题；没有声明的平台是「登录到 平台名」。

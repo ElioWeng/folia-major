@@ -93,4 +93,27 @@ describe('the sign-in window\'s link-paste pane', () => {
         act(() => { buttons[0]?.click(); });
         expect(onOpenLinkPaste).toHaveBeenCalledTimes(1);
     });
+
+    it('shows the bound note and the manage button when the panel says the Cookie is bound, not the binding prompt', () => {
+        const onOpenLinkPaste = vi.fn();
+        const rows = [row('qishui', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } })];
+        draw(React.createElement(LoginScreen, {
+            isOpen: true, onClose: () => { }, rows, activeProviderId: 'netease',
+            chosen: { providerId: 'qishui', lead: 'link-paste' },
+            login: null, onChoose: () => { }, onStart: () => { }, onSubmitForm: async () => { throw new Error('no form'); },
+            onSelectMethod: () => { }, onReopenBrowser: () => { }, onRestartService: () => { }, onSwitch: () => { }, onSignOut: () => { },
+            onSync: () => { }, buildReport: async () => '', onOpenLinkPaste,
+            linkPastePanel: {
+                noteKey: 'login.linkPasteNoteQishui', actionKey: 'login.linkPasteOpenQishui', settingsAnchor: 'qishuiCookie',
+                bound: { noteKey: 'login.linkPasteBoundQishui', actionKey: 'login.linkPasteManageQishui', mask: '••••d455' },
+            },
+        }));
+        expect(place.textContent).toContain(i18n.t('login.linkPasteBoundQishui', { mask: '••••d455' }));
+        expect(place.textContent).not.toContain(i18n.t('login.linkPasteNoteQishui'));
+        const buttons = [...place.querySelectorAll('button')];
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0]?.textContent).toContain(i18n.t('login.linkPasteManageQishui'));
+        act(() => { buttons[0]?.click(); });
+        expect(onOpenLinkPaste).toHaveBeenCalledTimes(1);
+    });
 });

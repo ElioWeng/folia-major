@@ -12,15 +12,17 @@ import type { ProviderAccountSummary } from '@/types/onlineMusic';
 // at its ends. The components are drawn in jsdom: nothing is measured and nothing is timed.
 
 const seen = vi.hoisted(() => ({ done: null as null | { playing: boolean; providerId: string | null } }));
+// What the mocked omni answers for a row's link-paste panel: set per test, cleared after each.
+const linkPastePanels = vi.hoisted(() => ({} as Record<string, { noteKey: string; actionKey: string; settingsAnchor?: string; bound?: { noteKey: string; actionKey: string; mask: string } }>));
 
 vi.mock('@/services/onlineMusic/omni', () => ({
-    omni: { getProviderLabel: (id: string) => id, getLoginForm: () => null },
+    omni: { getProviderLabel: (id: string) => id, getLoginForm: () => null, getLinkPastePanel: (id: string) => linkPastePanels[id] ?? null },
 }));
 vi.mock('@/components/modal/settings/kit/motion', async original => ({ ...(await original() as object), useKitReducedMotion: () => false }));
 vi.mock('@/components/login/PlatformMark', () => ({
     AccountPicture: () => React.createElement('i', { 'data-picture': 'account' }),
     PlatformMark: () => React.createElement('i', { 'data-picture': 'mark' }),
-    platformMarkOf: () => null,
+    platformMarkOf: () => ({ letter: 'P', color: '#888888', onColor: '#ffffff' }),
 }));
 vi.mock('@/components/login/window/LoginWindow', () => ({ default: () => null }));
 vi.mock('@/components/login/done/LoginDone', async original => ({
@@ -32,6 +34,7 @@ vi.mock('@/components/login/done/LoginDone', async original => ({
     },
 }));
 
+import i18n from '@/i18n/config';
 import { loginDonePill } from '@/components/login/done/LoginDone';
 import { LOGIN_DONE } from '@/components/login/done/loginDoneFrame';
 import { useLoginWindowStore } from '@/components/login/loginWindowStore';
@@ -69,6 +72,7 @@ describe('the sign-in window, drawn', () => {
         place.remove();
         vi.unstubAllGlobals();
         useLoginWindowStore.setState({ landing: null });
+        for (const key of Object.keys(linkPastePanels)) delete linkPastePanels[key];
     });
 
     it('tells the animation after a scan to play only while the window is open, and which platform signs in', () => {
@@ -174,5 +178,23 @@ describe('the sign-in window, drawn', () => {
         list.scrollLeft = 100;
         expect(wheel(0, 40)).toBe(false);
         expect(wheel(40, 40)).toBe(false);
+    });
+
+    it('the link-paste row says bound when the panel says so, and no sign-in needed when it does not', () => {
+        const column = (): React.ReactElement => React.createElement(PlatformColumn, {
+            rows: [row('paste', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } })],
+            chosenId: 'paste', onChoose: () => { }, lie: 'column',
+        });
+        draw(column());
+        expect(place.textContent).toContain(i18n.t('home.providerNoAccount'));
+        expect(place.textContent).not.toContain(i18n.t('login.rowLinkPasteBound'));
+        // The panel is asked again on every draw: binding after the window opened is seen on the next draw.
+        linkPastePanels['paste'] = {
+            noteKey: 'login.linkPasteNoteQishui', actionKey: 'login.linkPasteOpenQishui', settingsAnchor: 'qishuiCookie',
+            bound: { noteKey: 'login.linkPasteBoundQishui', actionKey: 'login.linkPasteManageQishui', mask: '••••d455' },
+        };
+        draw(column());
+        expect(place.textContent).toContain(i18n.t('login.rowLinkPasteBound'));
+        expect(place.textContent).not.toContain(i18n.t('home.providerNoAccount'));
     });
 });
