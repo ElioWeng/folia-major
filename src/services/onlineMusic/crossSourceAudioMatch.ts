@@ -49,6 +49,45 @@ export type CrossSourceAudioPlayDecision =
 // there is no judge to appeal to — the deterministic score decides alone.
 const CROSS_SOURCE_AUDIO_MIN_SCORE = 80;
 
+// The whole match — the remembered copy and every provider tried live — shares one
+// budget: a tap on play must not hang for minutes while slow providers answer one after
+// another. 25 seconds is long enough for several ordinary searches and probes (each
+// normally well under a couple of seconds) and short enough that a stalled network still
+// answers the listener in a reasonable time; a provider's own request limit (60-70 s)
+// still bounds the request left running behind the race.
+export const CROSS_SOURCE_AUDIO_TOTAL_BUDGET_MS = 25_000;
+
+const BUDGET_EXCEEDED = Symbol('cross-source-audio-budget-exceeded');
+
+/**
+ * The task, or the budget marker when the deadline passes first. The task itself is not
+ * cancelled — the providers offer no cancellation — but its answer is dropped, and the
+ * caller stops asking anyone else.
+ */
+const raceWithBudget = async <T>(task: Promise<T>, deadlineMs: number): Promise<T | typeof BUDGET_EXCEEDED> => {
+    const remaining = deadlineMs - Date.now();
+    if (remaining <= 0) return BUDGET_EXCEEDED;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            task,
+            new Promise<typeof BUDGET_EXCEEDED>(resolve => {
+                timer = setTimeout(() => resolve(BUDGET_EXCEEDED), remaining);
+            }),
+        ]);
+    } finally {
+        if (timer !== undefined) clearTimeout(timer);
+    }
+};
+
+/** Whether a candidate clears the floor, on length, and on naming the song. */
+const isEligibleCrossSourceCandidate = (details: ReturnType<typeof calculateMatchScoreDetails>): boolean => (
+    details.score >= CROSS_SOURCE_AUDIO_MIN_SCORE
+    && details.durationMatched === true
+    && details.titleMatched
+    && (details.artistMatched || details.albumMatched === true)
+);
+
 // The search asks for a few answers so the best-scoring one wins, not just the first.
 const SEARCH_LIMIT = 5;
 
@@ -77,10 +116,11 @@ const probeFullTrackAudio = async (
 
 /**
  * One provider's best answer for a song: searched by title and artist, scored, and probed.
- * Only the best-scoring candidate is probed, and only when it clears the floor, agrees on
- * length, and names the song (title, plus artist or album). A miss, a failed request, or a
- * probe that answers with a clip reads as no match on this provider — never another song's
- * audio standing in for this one.
+ * The eligible candidates are probed best first, one after another, until one plays a
+ * whole song: a best hit that turns out to be a trial clip must not condemn the provider
+ * when the next hit on the same page is the whole song. A miss, a failed request, or a
+ * probe that answers with a clip reads as no match on this provider — never another
+ * song's audio standing in for this one.
  */
 const findFullTrackOnProvider = async (
     providerId: OmniProviderId,
@@ -95,32 +135,31 @@ const findFullTrackOnProvider = async (
         console.warn('[CrossSourceAudio] Search failed on a candidate provider; trying the next one', error);
         return null;
     }
-    const scored = page.items
+    const eligible = page.items
         .map(song => ({ song, details: calculateMatchScoreDetails(wanted, song) }))
+        .filter(item => isEligibleCrossSourceCandidate(item.details))
         .sort((a, b) => b.details.score - a.details.score);
-    const best = scored.find(item =>
-        item.details.score >= CROSS_SOURCE_AUDIO_MIN_SCORE
-        && item.details.durationMatched === true
-        && item.details.titleMatched
-        && (item.details.artistMatched || item.details.albumMatched === true));
-    if (!best) return null;
-    const probed = await probeFullTrackAudio(best.song, quality);
-    if (!probed) return null;
-    return {
-        song: best.song,
-        providerId,
-        score: best.details.score,
-        audioUrl: probed.audioUrl,
-        ...(probed.replayGain ? { replayGain: probed.replayGain } : {}),
-    };
+    for (const candidate of eligible) {
+        const probed = await probeFullTrackAudio(candidate.song, quality);
+        if (!probed) continue;
+        return {
+            song: candidate.song,
+            providerId,
+            score: candidate.details.score,
+            audioUrl: probed.audioUrl,
+            ...(probed.replayGain ? { replayGain: probed.replayGain } : {}),
+        };
+    }
+    return null;
 };
 
 /**
  * The full-track copy of a song, from the first provider that has one, in declared priority
- * order. A remembered match is re-resolved and re-probed on every play: the row holds only
- * the identity, so a copy that lost its whole audio is noticed here instead of playing a
- * clip. A song with no match anywhere is not cached: a catalogue may gain the song tomorrow,
- * and a cached miss would hide it until the row expired.
+ * order. A remembered match is re-resolved, re-scored and re-probed on every play: the row
+ * holds only the identity, so a copy that lost its whole audio — or whose catalogue entry
+ * changed into another version since it was stored — is noticed here instead of playing a
+ * clip or the wrong song. A song with no match anywhere is not cached: a catalogue may
+ * gain the song tomorrow, and a cached miss would hide it until the row expired.
  */
 export const findCrossSourceFullTrack = async (
     input: CrossSourceAudioMatchInput,
@@ -134,23 +173,34 @@ export const findCrossSourceFullTrack = async (
         ...(input.album ? { album: input.album } : {}),
     };
     const sourceTrackId = String(input.sourceMediaId);
+    const deadlineMs = Date.now() + CROSS_SOURCE_AUDIO_TOTAL_BUDGET_MS;
     try {
         const cached = await readCachedCrossSourceAudioMatch(input.sourceProviderId, sourceTrackId, input.durationMs);
         if (cached) {
-            const song = await omni.getSongDetail(cached.matchedProviderId, cached.matchedTrackId);
-            if (song) {
-                const probed = await probeFullTrackAudio(song, quality);
-                if (probed) {
-                    return {
-                        song,
-                        providerId: cached.matchedProviderId,
-                        score: cached.score,
-                        audioUrl: probed.audioUrl,
-                        ...(probed.replayGain ? { replayGain: probed.replayGain } : {}),
-                    };
+            const song = await raceWithBudget(
+                omni.getSongDetail(cached.matchedProviderId, cached.matchedTrackId),
+                deadlineMs,
+            );
+            if (song !== BUDGET_EXCEEDED && song) {
+                const details = calculateMatchScoreDetails(wanted, song);
+                if (isEligibleCrossSourceCandidate(details)) {
+                    const probed = await raceWithBudget(probeFullTrackAudio(song, quality), deadlineMs);
+                    if (probed !== BUDGET_EXCEEDED && probed) {
+                        return {
+                            song,
+                            providerId: cached.matchedProviderId,
+                            score: details.score,
+                            audioUrl: probed.audioUrl,
+                            ...(probed.replayGain ? { replayGain: probed.replayGain } : {}),
+                        };
+                    }
+                    if (probed === BUDGET_EXCEEDED) return null;
                 }
+            } else if (song === BUDGET_EXCEEDED) {
+                return null;
             }
-            // The remembered copy is gone, or only a clip now: forget it and match live below.
+            // The remembered copy is gone, only a clip now, or another song under the
+            // same id: forget it and match live below.
             await deleteCachedCrossSourceAudioMatch(input.sourceProviderId, sourceTrackId, input.durationMs);
         }
     } catch (error) {
@@ -159,7 +209,8 @@ export const findCrossSourceFullTrack = async (
     const providers = options.providers ?? omni.getCrossSourceAudioProviders();
     for (const providerId of providers) {
         if (providerId === input.sourceProviderId) continue;
-        const match = await findFullTrackOnProvider(providerId, wanted, quality);
+        const match = await raceWithBudget(findFullTrackOnProvider(providerId, wanted, quality), deadlineMs);
+        if (match === BUDGET_EXCEEDED) return null;
         if (!match) continue;
         try {
             await writeCachedCrossSourceAudioMatch({

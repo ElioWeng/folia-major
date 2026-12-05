@@ -14,8 +14,9 @@ import {
 
 // Spotify Web's playback side: steering for Spotify's Web Playback SDK player. The Web API
 // hands out no audio address (the audio is DRM-protected; a track object carries only a
-// 30-second preview URL), so there is no `playback` member and no `getAudioSource`: Folia
-// steers the player and the player sounds the song, and only for a Premium subscriber.
+// 30-second preview URL), so the `playback` member is detail-only (`getSongDetail`, with
+// `getAudioSource` returning null): Folia steers the player and the player sounds the song,
+// and only for a Premium subscriber.
 // The SDK script (https://sdk.scdn.co/spotify-player.js) is loaded on demand and only
 // after a successful sign-in; the player is a singleton named 'Folia' and its
 // `getOAuthToken` callback hands it a fresh access token from `spotifyWebAuth.ts`.

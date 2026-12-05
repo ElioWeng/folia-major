@@ -29,7 +29,7 @@ const repoMock = vi.hoisted(() => ({
 
 vi.mock('@/services/repositories/crossSourceAudioMatchRepository', () => repoMock);
 
-const { findCrossSourceFullTrack, decideCrossSourceAudioPlay } = await import('@/services/onlineMusic/crossSourceAudioMatch');
+import { CROSS_SOURCE_AUDIO_TOTAL_BUDGET_MS, findCrossSourceFullTrack, decideCrossSourceAudioPlay } from '@/services/onlineMusic/crossSourceAudioMatch';
 
 const song = (overrides: Partial<UnifiedSong> = {}): UnifiedSong => ({
     id: 'm1',
@@ -141,6 +141,20 @@ describe('findCrossSourceFullTrack', () => {
         expect(omniMock.getAudioSource).not.toHaveBeenCalled();
     });
 
+    it('tries the next candidate on the same provider when the best one is only a trial clip', async () => {
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([
+            song({ id: 'm1' }),
+            song({ id: 'm2', sourceRef: { kind: 'online', providerId: 'first', mediaId: 'm2' } }),
+        ]));
+        omniMock.getAudioSource.mockImplementation(async (candidate: UnifiedSong) => (
+            candidate.id === 'm1' ? previewAudio() : fullAudio('https://audio.example/full-second.mp3')
+        ));
+        const match = await findCrossSourceFullTrack(wanted);
+        expect(match).toMatchObject({ providerId: 'first', audioUrl: 'https://audio.example/full-second.mp3' });
+        expect(match?.song.id).toBe('m2');
+        expect(omniMock.searchProviderSongs).toHaveBeenCalledTimes(1);
+    });
+
     it('drops a candidate the probe marks as a trial clip, and tries the next provider', async () => {
         omniMock.searchProviderSongs.mockImplementation(async (providerId: string) => (
             pageOf([song({ id: providerId === 'first' ? 'm1' : 'm2', sourceRef: { kind: 'online', providerId, mediaId: providerId === 'first' ? 'm1' : 'm2' } })])
@@ -192,7 +206,7 @@ describe('findCrossSourceFullTrack', () => {
         expect(omniMock.getCrossSourceAudioProviders).not.toHaveBeenCalled();
     });
 
-    it('serves a cached match without searching, after re-resolving and re-probing it', async () => {
+    it('serves a cached match without searching, after re-resolving, re-scoring and re-probing it', async () => {
         repoMock.readCachedCrossSourceAudioMatch.mockResolvedValue({
             key: 'source:s1:233000',
             sourceProviderId: 'source',
@@ -206,8 +220,45 @@ describe('findCrossSourceFullTrack', () => {
         omniMock.getSongDetail.mockResolvedValue(song());
         omniMock.getAudioSource.mockResolvedValue(fullAudio());
         const match = await findCrossSourceFullTrack(wanted);
-        expect(match).toMatchObject({ providerId: 'first', score: 95, audioUrl: 'https://audio.example/full.mp3' });
+        // The score is the one re-computed from the re-resolved song, not the stored one.
+        expect(match).toMatchObject({ providerId: 'first', score: 100, audioUrl: 'https://audio.example/full.mp3' });
         expect(omniMock.searchProviderSongs).not.toHaveBeenCalled();
+    });
+
+    it('forgets a cached match whose re-resolved song no longer clears the floor, and matches live instead', async () => {
+        repoMock.readCachedCrossSourceAudioMatch.mockResolvedValue({
+            key: 'source:s1:233000',
+            sourceProviderId: 'source',
+            sourceTrackId: 's1',
+            sourceDurationMs: 233000,
+            matchedProviderId: 'first',
+            matchedTrackId: 'm1',
+            score: 95,
+            fetchedAt: Date.now(),
+        });
+        omniMock.getSongDetail.mockResolvedValue(song({
+            name: 'Castle on the Hill',
+            artists: [{ id: 'a9', name: 'Someone Else' }],
+            album: { id: 'al9', name: 'Other Album', coverUrl: '' },
+        }));
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([]));
+        expect(await findCrossSourceFullTrack(wanted)).toBeNull();
+        expect(repoMock.deleteCachedCrossSourceAudioMatch).toHaveBeenCalledWith('source', 's1', 233000);
+        expect(omniMock.searchProviderSongs).toHaveBeenCalled();
+        expect(omniMock.getAudioSource).not.toHaveBeenCalled();
+    });
+
+    it('stops after the total budget instead of waiting out every provider', async () => {
+        vi.useFakeTimers();
+        try {
+            omniMock.searchProviderSongs.mockReturnValue(new Promise(() => {}));
+            const pending = findCrossSourceFullTrack(wanted);
+            await vi.advanceTimersByTimeAsync(CROSS_SOURCE_AUDIO_TOTAL_BUDGET_MS + 1000);
+            await expect(pending).resolves.toBeNull();
+            expect(omniMock.searchProviderSongs).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('forgets a cached match the probe now reports as a clip, and matches live instead', async () => {

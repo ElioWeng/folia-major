@@ -2029,7 +2029,10 @@ export default {
     "pasteEmpty": "Hãy dán liên kết bài hát hoặc danh sách phát trước",
     "pasteNotFound": "Không tìm thấy bài hát hoặc danh sách phát đó",
     "pasteUnsupported": "Liên kết này không phải là liên kết bài hát hoặc danh sách phát mà nguồn này có thể mở",
-    "pasteFailed": "Không thể phân giải liên kết — hãy kiểm tra mạng và thử lại"
+    "pasteFailed": "Không thể phân giải liên kết — hãy kiểm tra mạng và thử lại",
+    "pasteUnsupportedPodcast": "Liên kết chương trình hoặc podcast chưa được hỗ trợ",
+    "pasteAddedTrack": "Đã thêm vào hàng đợi",
+    "pasteOpenedPlaylist": "Đã mở danh sách phát"
   },
   "personalFmMode": {
     "openPicker": "Chuyển chế độ FM cá nhân",

@@ -69,6 +69,9 @@ describe('Spotify Web library and catalog', () => {
         expect(page.items).toHaveLength(2);
         expect(page.hasMore).toBe(false);
         expect(page.nextOffset).toBe(3);
+        // The total counts the playlists the page actually hands back, not the rows
+        // dropped while normalizing them.
+        expect(page.total).toBe(2);
     });
 
     it('reads playlist tracks page by page, skipping missing tracks, local tracks and episodes', async () => {
@@ -125,6 +128,38 @@ describe('Spotify Web library and catalog', () => {
         expect(liked).toEqual({ ids: ['4uLU6hMCjMI75M1A2tKUQC', '4uLU6hMCjMI75M1A2tKUQD', '4uLU6hMCjMI75M1A2tKUQE'], whole: true });
         expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe('https://api.spotify.com/v1/me/tracks?limit=50&offset=0');
         expect(vi.mocked(fetch).mock.calls[1]?.[0]).toBe('https://api.spotify.com/v1/me/tracks?limit=50&offset=2');
+    });
+
+    it('stops after 50 requests and reports the liked list as not whole', async () => {
+        vi.mocked(fetch).mockImplementation(async (url) => {
+            // A tick per page, so a runaway read yields to the test timeout instead of
+            // spinning the loop without ever letting it fire.
+            await new Promise(resolve => setTimeout(resolve, 1));
+            const offset = Number(new URL(String(url)).searchParams.get('offset') ?? '0');
+            return jsonResponse(200, playlistTracksPage(
+                [playlistTrack(`track${offset}`)],
+                `https://api.spotify.com/v1/me/tracks?offset=${offset + 1}`,
+                100000,
+            )) as unknown as Response;
+        });
+        const liked = await spotifyWebLibrary.getLikedSongIds!('user-1');
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(50);
+        expect(liked.ids).toHaveLength(50);
+        expect(liked.whole).toBe(false);
+    });
+
+    it('stops when a page brings no rows although it still names a next page', async () => {
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(jsonResponse(200, playlistTracksPage(
+                [playlistTrack()], 'https://api.spotify.com/v1/me/tracks?offset=1', 100,
+            )) as unknown as Response)
+            .mockResolvedValueOnce(jsonResponse(200, playlistTracksPage(
+                [], 'https://api.spotify.com/v1/me/tracks?offset=1', 100,
+            )) as unknown as Response);
+        const liked = await spotifyWebLibrary.getLikedSongIds!('user-1');
+        expect(liked.ids).toHaveLength(1);
+        expect(liked.whole).toBe(false);
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
     });
 
     it('throws instead of handing back half a liked list when a page fails', async () => {

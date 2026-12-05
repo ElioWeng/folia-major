@@ -441,7 +441,7 @@ export interface OnlineSearchProvider {
 export type SearchLinkPasteResolution =
     | { kind: 'track'; song: UnifiedSong }
     | { kind: 'playlist'; collection: ProviderCollection }
-    | { kind: 'unsupported'; reason: 'no-link-or-id' | 'not-found' | 'unsupported-kind' };
+    | { kind: 'unsupported'; reason: 'no-link-or-id' | 'not-found' | 'unsupported-kind' | 'unsupported-podcast' };
 
 /**
  * Options for looking a song up by id: `country` is the storefront

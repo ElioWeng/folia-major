@@ -2,6 +2,7 @@ import type { LyricData, SongResult } from '../../../types';
 import { buildTimedWords } from '../estimatedLineTiming';
 import { parseLrc } from '../trackLyricParser';
 import { hasRenderableLyrics } from '../validity';
+import { calculateMatchScoreDetails } from '../matchScore';
 
 // src/utils/lyrics/providers/lrclibProvider.ts
 // LRCLIB lyric database, asked straight from the browser (its CORS headers allow it, so no
@@ -202,7 +203,15 @@ const fetchLrclibLyricsUncached = async (target: LrclibLyricTarget): Promise<Lrc
             return { id: entry.id, lyrics };
         }
     }
-    const nearest = (await searchLrclibEntries(cleanTarget, signal)).at(0);
+    // The fuzzy search answers by relevance, not by identity: the nearest in duration may
+    // be another song by the same artist. Take the nearest entry that still names this
+    // song — title and artist by the same thresholds the lyric match scores with — and
+    // no entry at all where none does, so the next lyric source gets its turn instead of
+    // this song wearing another song's words.
+    const nearest = (await searchLrclibEntries(cleanTarget, signal)).find(candidate => {
+        const details = calculateMatchScoreDetails(cleanTarget, toLrclibSongResult(candidate, target.durationMs));
+        return details.titleMatched && details.artistMatched;
+    });
     if (!nearest) {
         return null;
     }

@@ -2029,7 +2029,10 @@ export default {
     "pasteEmpty": "Paste a song or playlist link first",
     "pasteNotFound": "That song or playlist could not be found",
     "pasteUnsupported": "This link is not a song or playlist link this source opens",
-    "pasteFailed": "Could not resolve the link — check your network and try again"
+    "pasteFailed": "Could not resolve the link — check your network and try again",
+    "pasteUnsupportedPodcast": "Show and podcast links are not supported yet",
+    "pasteAddedTrack": "Added to the queue",
+    "pasteOpenedPlaylist": "Playlist opened"
   },
   "personalFmMode": {
     "openPicker": "Switch the Personal FM mode",

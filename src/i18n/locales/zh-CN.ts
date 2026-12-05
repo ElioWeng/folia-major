@@ -2029,7 +2029,10 @@ export default {
     "pasteEmpty": "先粘贴一个歌曲或歌单链接",
     "pasteNotFound": "找不到这首歌或这个歌单",
     "pasteUnsupported": "这个链接不是该来源能打开的歌曲或歌单链接",
-    "pasteFailed": "解析失败，请检查网络后重试"
+    "pasteFailed": "解析失败，请检查网络后重试",
+    "pasteUnsupportedPodcast": "节目或播客链接暂不支持",
+    "pasteAddedTrack": "已加入队列",
+    "pasteOpenedPlaylist": "已打开歌单"
   },
   "personalFmMode": {
     "openPicker": "切换私人 FM 模式",

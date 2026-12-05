@@ -141,6 +141,37 @@ describe('lrclibProvider', () => {
         expect(searchParams.get('artist_name')).toBe('Café Tacvba');
     });
 
+    it('skips a nearer entry whose title does not match, and takes the matching one', async () => {
+        fetchMock.mockImplementation(async (url: string) => {
+            if (url.includes('/api/search')) {
+                return jsonResponse(200, [
+                    entry({ id: 1, trackName: 'Castle on the Hill', duration: 233, syncedLyrics: '[00:01.00]wrong song' }),
+                    entry({ id: 2, duration: 240, syncedLyrics: '[00:01.00]near version' }),
+                ]);
+            }
+            return jsonResponse(404, { message: 'not found' });
+        });
+
+        const result = await fetchLrclibLyrics(target);
+
+        expect(result?.id).toBe(2);
+        expect(result?.lyrics.lines[0]?.fullText).toBe('near version');
+    });
+
+    it('returns null when no fuzzy entry matches the title and artist', async () => {
+        fetchMock.mockImplementation(async (url: string) => {
+            if (url.includes('/api/search')) {
+                return jsonResponse(200, [
+                    entry({ id: 1, trackName: 'Castle on the Hill', duration: 233, syncedLyrics: '[00:01.00]wrong song' }),
+                    entry({ id: 2, trackName: 'Photograph', duration: 234, syncedLyrics: '[00:01.00]another wrong song' }),
+                ]);
+            }
+            return jsonResponse(404, { message: 'not found' });
+        });
+
+        await expect(fetchLrclibLyrics(target)).resolves.toBeNull();
+    });
+
     it('tries /api/search when /api/get misses, keeping the lyric nearest in duration', async () => {
         fetchMock.mockImplementation(async (url: string) => {
             if (url.includes('/api/search')) {

@@ -2029,7 +2029,10 @@ export default {
     "pasteEmpty": "Tempel tautan lagu atau playlist terlebih dahulu",
     "pasteNotFound": "Lagu atau playlist itu tidak ditemukan",
     "pasteUnsupported": "Tautan ini bukan tautan lagu atau playlist yang dapat dibuka sumber ini",
-    "pasteFailed": "Tidak dapat mengurai tautan — periksa jaringan Anda dan coba lagi"
+    "pasteFailed": "Tidak dapat mengurai tautan — periksa jaringan Anda dan coba lagi",
+    "pasteUnsupportedPodcast": "Tautan acara atau podcast belum didukung",
+    "pasteAddedTrack": "Ditambahkan ke antrean",
+    "pasteOpenedPlaylist": "Playlist dibuka"
   },
   "personalFmMode": {
     "openPicker": "Ganti mode FM Pribadi",

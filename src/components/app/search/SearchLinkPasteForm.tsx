@@ -9,7 +9,7 @@ import { omni } from '../../../services/onlineMusic/omni';
 // 粘贴的链接经 omni 交给那个平台解析：单曲进队列准备（不直接播），歌单进歌单页。
 // 哪个平台、哪种链接由平台自己认，这里不认任何平台的名字。
 
-type PasteReason = 'no-link-or-id' | 'not-found' | 'unsupported-kind';
+type PasteReason = 'no-link-or-id' | 'not-found' | 'unsupported-kind' | 'unsupported-podcast';
 
 // 解析失败的原因，写给粘贴框看的文案键。
 const reasonKey = (reason: PasteReason): string => {
@@ -17,6 +17,7 @@ const reasonKey = (reason: PasteReason): string => {
         case 'no-link-or-id': return 'search.pasteEmpty';
         case 'not-found': return 'search.pasteNotFound';
         case 'unsupported-kind': return 'search.pasteUnsupported';
+        case 'unsupported-podcast': return 'search.pasteUnsupportedPodcast';
     }
 };
 
@@ -36,6 +37,7 @@ export const SearchLinkPasteForm: React.FC<SearchLinkPasteFormProps> = ({
     const { t } = useTranslation();
     const [text, setText] = useState('');
     const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
     const [isResolving, setIsResolving] = useState(false);
 
     const handleSubmit = useCallback(async () => {
@@ -46,6 +48,7 @@ export const SearchLinkPasteForm: React.FC<SearchLinkPasteFormProps> = ({
         }
         setIsResolving(true);
         setError('');
+        setNotice('');
         let resolution: SearchLinkPasteResolution;
         try {
             resolution = await omni.resolvePastedLink(providerId, value);
@@ -58,11 +61,13 @@ export const SearchLinkPasteForm: React.FC<SearchLinkPasteFormProps> = ({
         if (resolution.kind === 'track') {
             onAddTrackToQueue(resolution.song);
             setText('');
+            setNotice(t('search.pasteAddedTrack'));
             return;
         }
         if (resolution.kind === 'playlist') {
             onOpenCollection(resolution.collection);
             setText('');
+            setNotice(t('search.pasteOpenedPlaylist'));
             return;
         }
         setError(t(reasonKey(resolution.reason)));
@@ -80,7 +85,11 @@ export const SearchLinkPasteForm: React.FC<SearchLinkPasteFormProps> = ({
                 <span className={`search-field-mark ${isResolving ? 'is-busy' : ''}`} aria-hidden="true" />
                 <input
                     value={text}
-                    onChange={event => setText(event.target.value)}
+                    onChange={event => {
+                        setText(event.target.value);
+                        setError('');
+                        setNotice('');
+                    }}
                     placeholder={t('search.pastePlaceholder', { provider: providerLabel })}
                     aria-label={t('search.pastePlaceholder', { provider: providerLabel })}
                 />
@@ -94,6 +103,8 @@ export const SearchLinkPasteForm: React.FC<SearchLinkPasteFormProps> = ({
             </form>
             {error ? (
                 <p className="mt-2 text-sm font-semibold opacity-70" role="alert">{error}</p>
+            ) : notice ? (
+                <p className="mt-2 text-sm font-semibold opacity-70" role="status">{notice}</p>
             ) : null}
         </div>
     );

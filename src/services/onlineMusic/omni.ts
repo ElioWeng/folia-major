@@ -1169,7 +1169,12 @@ export const omni = {
 
     canPlaySong(song: SongResult): boolean {
         const provider = getOnlineMusicProviderForSong(song);
-        return Boolean(provider?.playback) || (canPlaySongExternally(song) && provider?.externalPlayback?.canPlay?.(song) !== false);
+        // The `playback` member alone does not mean the provider hands out audio: a
+        // detail-only member (look a song up by id, no audio address) must not count,
+        // so the capability gates it, as `canPlayOnlineMusicSong` does. The external
+        // player is the other route, and only where its own `canPlay` allows it.
+        return (providerSupports(provider, 'playback') && Boolean(provider?.playback))
+            || (canPlaySongExternally(song) && provider?.externalPlayback?.canPlay?.(song) !== false);
     },
 
     // A provider whose audio plays in a player of its own outside this app: the app steers that

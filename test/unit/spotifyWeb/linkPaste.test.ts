@@ -25,7 +25,11 @@ describe('Spotify Web link parsing', () => {
         ['https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQCC', null],
         ['https://example.com/track/4uLU6hMCjMI75M1A2tKUQC', null],
         ['https://open.spotify.com/user/someone', null],
-        ['spotify:episode:4uLU6hMCjMI75M1A2tKUQC', null],
+        ['https://open.spotify.com/episode/4uLU6hMCjMI75M1A2tKUQC', { kind: 'episode', id: '4uLU6hMCjMI75M1A2tKUQC' }],
+        ['https://open.spotify.com/show/4uLU6hMCjMI75M1A2tKUQC', { kind: 'show', id: '4uLU6hMCjMI75M1A2tKUQC' }],
+        ['https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=generator', { kind: 'track', id: '4uLU6hMCjMI75M1A2tKUQC' }],
+        ['spotify:episode:4uLU6hMCjMI75M1A2tKUQC', { kind: 'episode', id: '4uLU6hMCjMI75M1A2tKUQC' }],
+        ['spotify:show:4uLU6hMCjMI75M1A2tKUQC', { kind: 'show', id: '4uLU6hMCjMI75M1A2tKUQC' }],
     ];
     it.each(cases)('parses %s', (text, expected) => {
         expect(parseSpotifyWebLink(text)).toEqual(expected);
@@ -91,6 +95,14 @@ describe('Spotify Web pasted-link resolution', () => {
             .resolves.toEqual({ kind: 'unsupported', reason: 'unsupported-kind' });
         await expect(omni.resolvePastedLink('spotifyWeb', 'spotify:artist:42aaaaaaaaaaaaaaaaaaaa'))
             .resolves.toEqual({ kind: 'unsupported', reason: 'unsupported-kind' });
+        expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('answers unsupported-podcast for episode and show links instead of no-link-or-id', async () => {
+        await expect(omni.resolvePastedLink('spotifyWeb', 'https://open.spotify.com/episode/4uLU6hMCjMI75M1A2tKUQC'))
+            .resolves.toEqual({ kind: 'unsupported', reason: 'unsupported-podcast' });
+        await expect(omni.resolvePastedLink('spotifyWeb', 'spotify:show:4uLU6hMCjMI75M1A2tKUQC'))
+            .resolves.toEqual({ kind: 'unsupported', reason: 'unsupported-podcast' });
         expect(fetch).not.toHaveBeenCalled();
     });
 

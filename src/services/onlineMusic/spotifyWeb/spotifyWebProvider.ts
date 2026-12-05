@@ -66,13 +66,18 @@ export const spotifyWebProvider: OnlineMusicProvider = {
         async searchPlaylists(query, limit, offset) {
             if (!query.trim()) return { items: [], hasMore: false, nextOffset: offset };
             const page = await requestSpotifyWeb<ProviderPage<unknown>>('search_playlists', { query, limit, offset });
+            const rawCount = page.items.length;
             const items = page.items.flatMap(item => {
                 try { return [normalizeSpotifyWebCollection(item)]; } catch (error) {
                     console.warn('[SpotifyWebProvider] Skipped a searched playlist without an id', error);
                     return [];
                 }
             });
-            return { ...page, items };
+            // The total counts the playlists the page hands back, as in `library.getUserPlaylists`.
+            const total = typeof page.total === 'number'
+                ? Math.max(0, page.total - (rawCount - items.length))
+                : undefined;
+            return { ...page, ...(total === undefined ? {} : { total }), items };
         },
         // 粘贴链接解析：单曲取元数据后进队列准备（不直接播，实际播放由跨源匹配接管），
         // 歌单进歌单页；专辑与歌手链接本次只解析、不打开。
@@ -86,6 +91,9 @@ export const spotifyWebProvider: OnlineMusicProvider = {
             if (parsed.kind === 'playlist') {
                 const collection = await spotifyWebCatalog.getPlaylistDetail?.(parsed.id);
                 return collection ? { kind: 'playlist', collection } : { kind: 'unsupported', reason: 'not-found' };
+            }
+            if (parsed.kind === 'episode' || parsed.kind === 'show') {
+                return { kind: 'unsupported', reason: 'unsupported-podcast' };
             }
             return { kind: 'unsupported', reason: 'unsupported-kind' };
         },
