@@ -182,8 +182,8 @@ const toDurationMs = (value: unknown): number => {
     return raw < 1000 ? Math.round(raw * 1000) : Math.round(raw);
 };
 
-/** One playlist track from the upstream's normalized feed item (or null when it has no id or name). */
-const parseRecommendTrack = (raw: unknown, fallbackCoverTemplatePrefix?: string): QishuiRecommendTrack | null => {
+/** One playlist track from the upstream's normalized feed item (or null when it has no id or name). Exported for the search entry: the search upstream hands out the same track shape. */
+export const parseRecommendTrack = (raw: unknown, fallbackCoverTemplatePrefix?: string): QishuiRecommendTrack | null => {
     const item = isRecord(raw) ? raw : null;
     const track = isRecord(item?.track) ? item.track : isRecord(raw) ? raw : null;
     if (!track) return null;
@@ -223,8 +223,8 @@ const parseRecommendTrack = (raw: unknown, fallbackCoverTemplatePrefix?: string)
     };
 };
 
-/** Upstream 401/403 on a read: a bound Cookie ran out, anonymous means a login is missing. */
-const authFailure = (status: number, cookie: string | undefined): QishuiFailure => (cookie === undefined
+/** Upstream 401/403 on a read: a bound Cookie ran out, anonymous means a login is missing. Exported for the search entry, which follows the same rule. */
+export const authFailure = (status: number, cookie: string | undefined): QishuiFailure => (cookie === undefined
     ? { ok: false, status, code: 'qishui_auth_required', message: 'Qishui login is required' }
     : { ok: false, status, code: 'qishui_auth_expired', message: 'Qishui login has expired' });
 

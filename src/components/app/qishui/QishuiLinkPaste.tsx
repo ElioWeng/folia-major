@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UnifiedSong } from '../../../types';
-import type { OmniCollection, ProviderCollection } from '../../../types/onlineMusic';
+import type { MediaId, OmniCollection, OmniProviderId, ProviderCollection } from '../../../types/onlineMusic';
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import { omni } from '../../../services/onlineMusic/omni';
 import { resolveTrackShare, trackPlayPayloadToSongResult } from '../../../services/trackPlayService';
+import SearchResultsList from '../search/SearchResultsList';
 
 // Qishui on the web: the pasted-link entry on the search page. No bridge here,
 // so a pasted share link (or a bare track id) resolves through `/api/track`
@@ -88,6 +89,166 @@ export const QishuiPasteForm: React.FC<QishuiPasteFormProps> = ({ onPlayTrack })
             {error ? (
                 <p className="mt-2 text-sm font-semibold opacity-70" role="alert">{error}</p>
             ) : null}
+        </div>
+    );
+};
+
+type QishuiTabBodyProps = {
+    onPlayTrack: (track: UnifiedSong) => void;
+    onAddTrackToQueue: (track: UnifiedSong) => void;
+    onCollectTrack?: (track: UnifiedSong) => void;
+    canSaveTrackToPlaylist?: (track: UnifiedSong) => boolean;
+    onSaveTrackToPlaylist?: (track: UnifiedSong) => void;
+    onOpenArtist: (track: UnifiedSong, artistName: string, artistId?: MediaId, entityId?: string) => void;
+    onOpenAlbum: (track: UnifiedSong, albumName: string, albumId?: MediaId, entityId?: string) => void;
+    onOpenCollection: (collection: OmniCollection) => void;
+};
+
+/** 搜到的这页结果是哪家平台答上来的：汽水自己的，或汽水没有时顶上的另一家。 */
+type SearchErrorKind = '' | 'auth-expired' | 'failed';
+
+/**
+ * 汽水标签页的整块内容：上面的关键词搜索框，下面是搜到的歌，没搜时是推荐歌单。
+ * 搜索先问汽水自己的搜索（同源 `/api/qishuiSearch`，带已绑定的 Cookie）：
+ * 有结果就播汽水的；汽水搜不到或没答上来，就问另一家能搜的平台顶上——
+ * 歌照样出得来，只是来源写清楚，不把别家的歌说成汽水的。粘贴入口不在
+ * 这里，它在页头那一行，还是原来的样子。
+ */
+export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
+    onPlayTrack,
+    onAddTrackToQueue,
+    onCollectTrack,
+    canSaveTrackToPlaylist,
+    onSaveTrackToPlaylist,
+    onOpenArtist,
+    onOpenAlbum,
+    onOpenCollection,
+}) => {
+    const { t } = useTranslation();
+    const [query, setQuery] = useState('');
+    const [submitted, setSubmitted] = useState('');
+    const [results, setResults] = useState<UnifiedSong[]>([]);
+    const [source, setSource] = useState<OmniProviderId | null>(null);
+    const [isSearching, setIsSearching] = useState(false);
+    const [error, setError] = useState<SearchErrorKind>('');
+    const [scrollTop, setScrollTop] = useState(0);
+    // 连着搜两次时，先发的慢请求不许盖掉后一次的结果：只有最新一次搜索能写 state。
+    const requestIdRef = useRef(0);
+
+    const runSearch = useCallback(async (keyword: string) => {
+        const q = keyword.trim();
+        const requestId = ++requestIdRef.current;
+        setSubmitted(q);
+        if (!q) {
+            setResults([]);
+            setSource(null);
+            setError('');
+            return;
+        }
+        setIsSearching(true);
+        setError('');
+        try {
+            // 汽水先答，答不上来由另一家能搜的平台顶上；谁答的写谁，不把别家的歌说成汽水的。
+            const { page, providerId: answeredId, primaryError, fallbackError } = await omni.searchProviderSongsWithFallback('qishui', q, { limit: 20, offset: 0 });
+            if (requestId !== requestIdRef.current) return;
+            setResults(page.items);
+            setSource(answeredId);
+            // 凭证过期时先说过期：这是唯一可行的指引（去设置里重新绑定），别让它淹没在通用失败里。
+            if (primaryError instanceof OnlineProviderError && primaryError.code === 'auth-expired') {
+                setError('auth-expired');
+            } else if (page.items.length === 0) {
+                // 两边都没答上来才算失败；只是搜不到（都没错）就走下面的无结果文案。
+                setError(primaryError !== undefined || fallbackError !== undefined ? 'failed' : '');
+            }
+        } catch {
+            if (requestId !== requestIdRef.current) return;
+            setResults([]);
+            setSource(null);
+            setError('failed');
+        } finally {
+            if (requestId === requestIdRef.current) setIsSearching(false);
+        }
+    }, []);
+
+    const searched = submitted.trim() !== '';
+
+    return (
+        <div className="flex h-full flex-col gap-4">
+            <form
+                className="search-field shrink-0"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    void runSearch(query);
+                }}
+            >
+                <span className={`search-field-mark ${isSearching ? 'is-busy' : ''}`} aria-hidden="true" />
+                <input
+                    value={query}
+                    onChange={event => setQuery(event.target.value)}
+                    placeholder={t('qishui.searchPlaceholder')}
+                    aria-label={t('qishui.searchPlaceholder')}
+                />
+                <button
+                    type="submit"
+                    disabled={isSearching}
+                    className="search-flat-button shrink-0"
+                >
+                    {t('qishui.searchButton')}
+                </button>
+            </form>
+            {error === 'auth-expired' ? (
+                <p className="shrink-0 text-sm font-semibold opacity-70" role="alert">{t('qishui.cookieAuthExpired')}</p>
+            ) : null}
+            {source !== null && source !== 'qishui' && results.length > 0 ? (
+                <p className="shrink-0 text-sm font-semibold opacity-60">{t('qishui.searchFallbackOther', { provider: omni.getProviderLabel(source) })}</p>
+            ) : null}
+            <div className="min-h-0 flex-1">
+                {isSearching ? (
+                    <div className="flex h-full items-center justify-center">
+                        <div className="search-loader" role="status" aria-label={t('localMusic.searching')}>
+                            <i />
+                            <i />
+                            <i />
+                        </div>
+                    </div>
+                ) : error === 'failed' && results.length === 0 ? (
+                    <div className="flex h-full flex-col items-center justify-center gap-6 text-center">
+                        <div className="search-void" aria-hidden="true" />
+                        <p className="text-sm font-semibold opacity-70">{t('search.error')}</p>
+                        <button
+                            type="button"
+                            onClick={() => void runSearch(submitted)}
+                            className="search-flat-button"
+                        >
+                            {t('search.retry')}
+                        </button>
+                    </div>
+                ) : searched ? (
+                    results.length > 0 ? (
+                        <SearchResultsList
+                            tracks={results}
+                            revealKey={`qishui-search:${submitted}:${source ?? ''}`}
+                            scrollTop={scrollTop}
+                            onScrollTopChange={setScrollTop}
+                            onPlayTrack={onPlayTrack}
+                            onAddTrackToQueue={onAddTrackToQueue}
+                            onCollectTrack={onCollectTrack}
+                            canSaveTrackToPlaylist={canSaveTrackToPlaylist}
+                            onSaveTrackToPlaylist={onSaveTrackToPlaylist}
+                            onOpenArtist={onOpenArtist}
+                            onOpenAlbum={onOpenAlbum}
+                            onOpenCollection={onOpenCollection}
+                        />
+                    ) : (
+                        <div className="flex h-full flex-col items-center justify-center gap-6 text-center">
+                            <div className="search-void" aria-hidden="true" />
+                            <p className="text-sm font-semibold opacity-60">{t('home.noResults')}</p>
+                        </div>
+                    )
+                ) : (
+                    <QishuiRecommendedPlaylists onOpenCollection={onOpenCollection} />
+                )}
+            </div>
         </div>
     );
 };

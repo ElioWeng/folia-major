@@ -622,6 +622,47 @@ export const omni = {
         return searchWith(provider.search, query, page, context);
     },
 
+    // One provider's search, with a fallback: when the provider answers nothing (or does not
+    // answer at all), the first other provider that can search is asked instead — the registry
+    // order decides who that is — and the answer says who answered, so a caller that labels
+    // results by their source reads `providerId` instead of assuming. The errors are handed
+    // back, not thrown, so the caller can tell "nothing found" from "a search failed".
+    async searchProviderSongsWithFallback(
+        providerId: OmniProviderId,
+        query: string,
+        page: PageInput,
+        context?: ProviderSearchContext,
+    ): Promise<{ page: OmniPage<UnifiedSong>; providerId: OmniProviderId; primaryError?: unknown; fallbackError?: unknown }> {
+        const ask = async (id: OmniProviderId): Promise<OmniPage<UnifiedSong>> => {
+            const provider = requireOnlineMusicProvider(id);
+            if (!providerSupports(provider, 'search') || !provider.search) return emptyPage(page.offset);
+            return searchWith(provider.search, query, page, context);
+        };
+        let primaryError: unknown;
+        let primary: OmniPage<UnifiedSong>;
+        try {
+            primary = await ask(providerId);
+        } catch (error) {
+            primaryError = error;
+            primary = emptyPage(page.offset);
+        }
+        if (primary.items.length > 0) return { page: primary, providerId, primaryError };
+        const fallback = listOnlineMusicProviders().find(candidate =>
+            candidate.id !== providerId && providerSupports(candidate, 'search') && candidate.search);
+        if (!fallback) return { page: primary, providerId, primaryError };
+        let fallbackError: unknown;
+        let fallbackPage: OmniPage<UnifiedSong>;
+        try {
+            fallbackPage = await ask(fallback.id);
+        } catch (error) {
+            fallbackError = error;
+            fallbackPage = emptyPage(page.offset);
+        }
+        return fallbackPage.items.length > 0
+            ? { page: fallbackPage, providerId: fallback.id, primaryError, fallbackError }
+            : { page: primary, providerId, primaryError, fallbackError };
+    },
+
     // What the provider's search finds: songs wherever it searches, albums and playlists where it has
     // a search for them and also opens them. Empty for a provider that is not there or has no search.
     getProviderSearchKinds(providerId: OmniProviderId): OmniSearchKind[] {

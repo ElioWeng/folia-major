@@ -21,7 +21,7 @@ import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
 import { useAppleMusicEmbed } from '../appleMusic/useAppleMusicEmbed';
 import AppleMusicEmbedForm from '../appleMusic/AppleMusicEmbedForm';
 import AppleMusicEmbedPlayer from '../appleMusic/AppleMusicEmbedPlayer';
-import { QishuiPasteForm, QishuiRecommendedPlaylists } from '../qishui/QishuiLinkPaste';
+import { QishuiPasteForm, QishuiTabBody } from '../qishui/QishuiLinkPaste';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
 import { useSearchSources } from './searchSources';
 import { collectToScratchpad } from '../../../stores/useScratchpadStore';
@@ -263,7 +263,16 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                             <div className="flex h-full flex-col">
                                 <div className="min-h-0 flex-1 overflow-y-auto">
                                     {isQishuiPaste ? (
-                                        <QishuiRecommendedPlaylists onOpenCollection={onOpenCollection} />
+                                        <QishuiTabBody
+                                            onPlayTrack={onPlayTrack}
+                                            onAddTrackToQueue={onAddTrackToQueue}
+                                            onCollectTrack={collectTrack}
+                                            canSaveTrackToPlaylist={canOpenPlaylistPickerFor}
+                                            onSaveTrackToPlaylist={saveTrackToPlaylist}
+                                            onOpenArtist={onOpenArtist}
+                                            onOpenAlbum={onOpenAlbum}
+                                            onOpenCollection={onOpenCollection}
+                                        />
                                     ) : embed.target ? (
                                         <AppleMusicEmbedPlayer controls={embed} onPlayTrack={onPlayTrack} onSeekTrack={onSeekTrack} onPauseAppPlayback={onPauseAppPlayback} />
                                     ) : (

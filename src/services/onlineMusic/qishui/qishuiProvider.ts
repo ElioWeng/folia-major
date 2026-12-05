@@ -2,10 +2,11 @@ import type { OnlineMusicProvider, ProviderPage, LoginState } from '../../../typ
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import { createProviderSongMetadata } from '../../../utils/songMetadata';
 import { requestQishui, getQishuiAvailability, getQishuiLastFailure, QishuiRequestError } from './qishuiTransport';
-import { normalizeQishuiSong, normalizeQishuiUser, normalizeQishuiCollection } from './qishuiNormalize';
+import { normalizeQishuiSong, normalizeQishuiUser, normalizeQishuiCollection, normalizeQishuiServerTrack } from './qishuiNormalize';
 import { qishuiCatalog, qishuiLibrary } from './qishuiCatalog';
 import { parseQishuiLyrics } from './qishuiLyrics';
 import { diagnosticLine } from '../login/loginDiagnosticReport';
+import { fetchQishuiSearchSongs } from './qishuiServerCatalog';
 import { qishuiExplore, clearQishuiExplore } from './qishuiExplore';
 import { qishuiRecommendations, clearQishuiRecommendations } from './qishuiRecommendations';
 import { qishuiMutations, qishuiSongId as songId } from './qishuiMutations';
@@ -34,6 +35,14 @@ export const qishuiProvider: OnlineMusicProvider = {
     search: {
         async searchSongs(query, limit, offset) {
             if (!query.trim()) return { items: [], hasMore: false, nextOffset: offset };
+            // No bridge on this page (the web build): keyword search goes through the
+            // same-origin `/api/qishuiSearch` entry, with the bound Cookie on the
+            // request. An empty page is not an error — the search page decides the
+            // fallback. The desktop bridge path below is untouched.
+            if (isQishuiWebRuntime()) {
+                const { tracks, hasMore } = await fetchQishuiSearchSongs(query, limit, offset);
+                return { items: tracks.map(normalizeQishuiServerTrack), hasMore, nextOffset: offset + tracks.length };
+            }
             const page = await requestQishui<ProviderPage<unknown>>('search', { query, limit, offset });
             return { ...page, items: await readQishuiSongs(page.items) };
         },

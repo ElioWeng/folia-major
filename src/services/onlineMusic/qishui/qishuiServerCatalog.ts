@@ -144,6 +144,38 @@ export const fetchQishuiRecommendedPlaylists = async (
     };
 };
 
+/** The same-origin search endpoint (`/api/qishuiSearch`, see api-ts/qishuiSearch.ts). */
+export const QISHUI_SEARCH_ENDPOINT = '/api/qishuiSearch';
+
+/**
+ * Keyword search for songs: the browser's only way to the upstream /search read.
+ * The bound Cookie rides the same X-Qishui-Cookie header the other server reads
+ * use (readEndpoint sends it); an empty page is not an error — the caller
+ * decides the fallback.
+ */
+export const fetchQishuiSearchSongs = async (
+    query: string,
+    limit: number,
+    offset?: number,
+    options: QishuiServerRecommendClientOptions = {},
+): Promise<{ tracks: QishuiServerTrack[]; hasMore: boolean; nextCursor: string }> => {
+    const params = new URLSearchParams({
+        q: query,
+        limit: String(Math.min(50, Math.max(1, Math.floor(limit) || 20))),
+    });
+    if (offset !== undefined && Number.isFinite(offset) && offset > 0) {
+        params.set('cursor', String(Math.floor(offset)));
+    }
+    const body = await readEndpoint(`${QISHUI_SEARCH_ENDPOINT}?${params.toString()}`, options);
+    return {
+        tracks: (Array.isArray(body.tracks) ? body.tracks : [])
+            .map(parseTrack)
+            .filter((entry): entry is QishuiServerTrack => entry !== null),
+        hasMore: body.hasMore === true,
+        nextCursor: toNonEmptyString(body.nextCursor) ?? '',
+    };
+};
+
 /** One playlist's meta and one page of its tracks, cursor-paged upstream. */
 export const fetchQishuiPlaylistDetail = async (
     playlistId: string,
