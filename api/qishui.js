@@ -18,6 +18,11 @@
 // （ElioWeng/qishui-api 的 fork，serverless 包装见该仓库）。未配置时汽水的分支
 // 回 503 qishui_api_not_configured，没有默认地址；本地开发须手动把 QISHUI_API_BASE
 // 指向本地实例（如 http://localhost:3300，见 vite.config.ts 的 dev 中间件说明），鉴权见 QISHUI_API_TOKEN。
+//
+// Cookie 绑定：用户在设置里粘贴的汽水 Cookie 经 /api/track 的 X-Qishui-Cookie 头传到这里，
+// 再以请求头 Cookie 原样交给上游（上游 server.js 取调用方的 Cookie 头传给路由）。
+// 只透传，不记日志、不进错误详情。匿名（没传 Cookie）时行为不变。
+// 上游 401/403 即凭证失效：回 qishui_auth_expired，与曲目本身无音频分开。
 /** 默认的上游调用时限（毫秒）：留在平台默认函数时长之内。 */
 export const DEFAULT_QISHUI_TIMEOUT_MS = 8000;
 // 与 track.ts 同款的最小类型守卫（api-ts 内各入口自带一份，见 deezer.ts 的先例）。
@@ -77,22 +82,35 @@ export const createQishuiClient = (options = {}) => {
     const now = options.now ?? (() => Date.now());
     // 空白 token 视同未设：本地开发不带头，不影响联调。
     const token = options.token?.trim() || undefined;
-    const fetchWithTimeout = async (url) => {
+    const fetchWithTimeout = async (url, cookie) => {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
             return await fetchImpl(url, {
                 signal: controller.signal,
-                ...(token ? { headers: { 'X-Qishui-Token': token } } : {}),
+                // X-Qishui-Token 是服务端自己的防滥用鉴权（环境变量），Cookie 是用户绑定的
+                // 汽水登录凭证：两个头用途不同，都带上，互不覆盖。都没有时不带 headers。
+                ...(token || cookie ? {
+                    headers: {
+                        ...(token ? { 'X-Qishui-Token': token } : {}),
+                        ...(cookie ? { Cookie: cookie } : {}),
+                    },
+                } : {}),
             });
         }
         finally {
             clearTimeout(timer);
         }
     };
-    const fetchJsonWithTimeout = async (url) => {
-        const response = await fetchWithTimeout(url);
+    const fetchJsonWithTimeout = async (url, cookie) => {
+        const response = await fetchWithTimeout(url, cookie);
         return response.json();
+    };
+    /** 曲目三路并行要看状态码（401/403 即凭证失效），所以这里同时回状态与内容。 */
+    const fetchJsonWithStatus = async (url, cookie) => {
+        const response = await fetchWithTimeout(url, cookie);
+        const data = await response.json().catch(() => null);
+        return { status: response.status, data };
     };
     const notConfigured = () => ({
         ok: false,
@@ -104,11 +122,12 @@ export const createQishuiClient = (options = {}) => {
      * 分享链接 → 曲目或视频。先走 /share/resolve 本地解析（短链里没有数字
      * ID 时 ids 全空，不报错）；空了再跟随跳转拿落地页，只读最终 URL。
      */
-    const resolveShare = async (shareUrl) => {
+    const resolveShare = async (shareUrl, options = {}) => {
         if (!base) {
             throw Object.assign(new Error('QISHUI_API_BASE is not set'), { status: 503, code: 'qishui_api_not_configured' });
         }
-        const resolved = await fetchJsonWithTimeout(`${base}/share/resolve?url=${encodeURIComponent(shareUrl)}`).catch(() => null);
+        const cookie = options.cookie?.trim() || undefined;
+        const resolved = await fetchJsonWithTimeout(`${base}/share/resolve?url=${encodeURIComponent(shareUrl)}`, cookie).catch(() => null);
         const ids = isRecord(resolved) && isRecord(resolved.data) ? resolved.data.ids : undefined;
         if (isRecord(ids)) {
             const trackId = toNonEmptyString(ids.track_id);
@@ -120,28 +139,39 @@ export const createQishuiClient = (options = {}) => {
                 return { kind: 'video', videoId };
             }
         }
-        // 短链跟随跳转：只读跟随后的最终 URL，不读、不爬页面内容。
+        // 短链跟随跳转：只读跟随后的最终 URL，不读、不爬页面内容。Cookie 不跟过去：
+        // 短链可能跳到别处，这里只要 URL，不要把凭证交出去。
         const landing = await fetchWithTimeout(shareUrl);
         return parseQishuiLandingUrl(landing.url);
     };
-    const fetchTrack = async (trackId) => {
+    const fetchTrack = async (trackId, options = {}) => {
         if (!base) {
             return notConfigured();
         }
+        const cookie = options.cookie?.trim() || undefined;
         const fetchedAt = now();
         const [detail, lyric, audioInfoResult] = await Promise.all([
-            fetchJsonWithTimeout(`${base}/song/detail?track_id=${encodeURIComponent(trackId)}`),
-            fetchJsonWithTimeout(`${base}/lyric?track_id=${encodeURIComponent(trackId)}`).catch(() => null),
+            fetchJsonWithStatus(`${base}/song/detail?track_id=${encodeURIComponent(trackId)}`, cookie),
+            fetchJsonWithStatus(`${base}/lyric?track_id=${encodeURIComponent(trackId)}`, cookie)
+                .catch(() => ({ status: 0, data: null })),
             // /audio/info 是加密判定唯一的权威：它必须成功回答，
             // 否则整首歌按“无法确认未加密”处理，绝不降级用 detail 的直链。
-            fetchJsonWithTimeout(`${base}/audio/info?track_id=${encodeURIComponent(trackId)}`).then((value) => ({ failed: false, value }), () => ({ failed: true, value: null })),
+            fetchJsonWithStatus(`${base}/audio/info?track_id=${encodeURIComponent(trackId)}`, cookie).then((value) => ({ failed: false, value }), () => ({ failed: true, value: null })),
         ]);
+        // 上游认出了凭证但说它已失效（401/403）：专门的错误码，前端据此提示重新绑定；
+        // 与“曲目本身没有音频”分开——后者是曲目受限，不是凭证的问题。
+        const authStatus = [detail.status, lyric.status, audioInfoResult.value?.status]
+            .find(status => status === 401 || status === 403);
+        if (authStatus !== undefined) {
+            return { ok: false, status: authStatus, code: 'qishui_auth_expired', message: 'Qishui login has expired' };
+        }
         // 不存在的曲目：上游照样回 code 0，但 name 与 audio_url 都为空
         // （上游 raw.status_code 1000091 "SEO页面歌曲未知"）。空名即不存在。
-        if (!isRecord(detail)) {
+        const detailBody = detail.data;
+        if (!isRecord(detailBody)) {
             return { ok: false, status: 502, code: 'upstream_failed', message: 'qishui-api did not answer' };
         }
-        const data = isRecord(detail.data) ? detail.data : null;
+        const data = isRecord(detailBody.data) ? detailBody.data : null;
         if (!data) {
             return { ok: false, status: 502, code: 'upstream_failed', message: 'qishui-api did not answer' };
         }
@@ -149,9 +179,9 @@ export const createQishuiClient = (options = {}) => {
         if (!title) {
             return { ok: false, status: 404, code: 'track_not_found', message: 'No such song on Qishui' };
         }
-        const info = !audioInfoResult.failed
-            && isRecord(audioInfoResult.value) && isRecord(audioInfoResult.value.data)
-            ? audioInfoResult.value.data
+        const audioBody = !audioInfoResult.failed ? audioInfoResult.value?.data : null;
+        const info = isRecord(audioBody) && isRecord(audioBody.data)
+            ? audioBody.data
             : null;
         if (!info) {
             return { ok: false, status: 502, code: 'upstream_failed', message: 'qishui-api did not answer the audio check' };
@@ -173,7 +203,8 @@ export const createQishuiClient = (options = {}) => {
             .filter((name) => Boolean(name))
             .join(', ') || 'Unknown Artist';
         const album = isRecord(data.album) ? data.album : undefined;
-        const lyricData = isRecord(lyric) && isRecord(lyric.data) ? lyric.data : null;
+        const lyricBody = lyric.data;
+        const lyricData = isRecord(lyricBody) && isRecord(lyricBody.data) ? lyricBody.data : null;
         const lrc = toNonEmptyString(lyricData?.lrc) ?? toNonEmptyString(data.lyric) ?? '';
         return {
             ok: true,

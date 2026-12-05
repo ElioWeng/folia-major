@@ -2515,7 +2515,7 @@ export default {
     "ponderDescription": "Pelajari kontrol dasar dan cara kerja Folia",
     "version": "Versi"
   },
-  "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda" },
+  "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda", "cookieLogin": "Masuk Qishui Music (tautkan Cookie)", "cookieLoginDesc": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel di sini untuk membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini dan tidak dikirim ke mana pun kecuali upstream Qishui.", "cookiePlaceholder": "Tempel Cookie Qishui Anda (seperti sessionid=…)", "cookieSave": "Simpan", "cookieClear": "Keluar dan hapus", "cookieBound": "Tertaut", "cookieAnonymous": "Mode anonim", "cookieInvalid": "Itu tidak terlihat seperti Cookie — tempel Cookie lengkap (seperti sessionid=…).", "cookieAuthExpired": "Login Qishui Anda mungkin sudah kedaluwarsa — tautkan ulang di Pengaturan", "cookieField": "Cookie" },
   "listeningRank": {
     "qqWeek": "Peringkat dengar · Minggu ini",
     "qqYear": "Peringkat dengar · Tahunan",

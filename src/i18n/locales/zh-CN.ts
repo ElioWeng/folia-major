@@ -2515,7 +2515,7 @@ export default {
     "ponderDescription": "了解 Folia 的基本操作与运行逻辑",
     "version": "版本"
   },
-  "qishui": { "recentPlayed": "汽水最近播放", "recommended": "为你推荐" },
+  "qishui": { "recentPlayed": "汽水最近播放", "recommended": "为你推荐", "cookieLogin": "汽水音乐账号登录（Cookie 绑定）", "cookieLoginDesc": "用抓包工具从汽水客户端请求头里复制 Cookie 粘贴到这里，可解锁会员与受限曲目。只保存在本机浏览器，不会发给除汽水上游外的任何一方。", "cookiePlaceholder": "粘贴汽水 Cookie（形如 sessionid=…）", "cookieSave": "保存", "cookieClear": "退出清除", "cookieBound": "已绑定", "cookieAnonymous": "匿名模式", "cookieInvalid": "这段内容不像 Cookie，请粘贴完整的 Cookie（形如 sessionid=…）。", "cookieAuthExpired": "汽水登录凭证可能已过期，请在设置中重新绑定", "cookieField": "Cookie" },
   "listeningRank": {
     "qqWeek": "听歌排行 · 本周",
     "qqYear": "听歌排行 · 年榜",

@@ -21,7 +21,7 @@ import { omni } from '../../../services/onlineMusic/omni';
 import { PreviewNotice } from '../../floating-player/PreviewNotice';
 import { isPureMusicLyricLines } from '../../../utils/lyrics/pureMusic';
 import { resolveThemeFontWeight } from '../../../utils/fontStacks';
-import { resolveTrackPlay } from '../../../services/trackPlayService';
+import { QISHUI_AUTH_EXPIRED_CODE, resolveTrackPlayDetailed } from '../../../services/trackPlayService';
 import { nextManualScrollPauseUntil, resolveActiveLineIndex, shouldAutoScroll } from './syncedLyricsModel';
 
 interface SyncedLyricsProps {
@@ -51,6 +51,10 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
 
     const [fallbackLines, setFallbackLines] = useState<Line[] | null>(null);
     const [fallbackPureMusic, setFallbackPureMusic] = useState(false);
+    // The /api/track fallback said the bound Qishui login has expired: the lyrics pane says so
+    // and points at Settings to re-bind. Lyrics failing never skips the song — the player is
+    // unaffected, only this pane has nothing to show.
+    const [qishuiAuthExpired, setQishuiAuthExpired] = useState(false);
     const [retryNonce, setRetryNonce] = useState(0);
     const attemptedRef = useRef<string | null>(null);
     const [activeIndex, setActiveIndex] = useState(-1);
@@ -63,6 +67,7 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
         if (storeLyrics && storeLyrics.lines.length > 0) {
             setFallbackLines(null);
             setFallbackPureMusic(false);
+            setQishuiAuthExpired(false);
             return;
         }
         if (isLyricsLoading || !songKey || !providerId || !trackId) {
@@ -74,8 +79,12 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
         }
         attemptedRef.current = attemptKey;
         let cancelled = false;
-        void resolveTrackPlay({ providerId, trackId }).then(payload => {
-            if (cancelled || !payload) {
+        void resolveTrackPlayDetailed({ providerId, trackId }).then(({ payload, failure }) => {
+            if (cancelled) {
+                return;
+            }
+            setQishuiAuthExpired(failure?.code === QISHUI_AUTH_EXPIRED_CODE);
+            if (!payload) {
                 return;
             }
             setFallbackLines(payload.lyrics);
@@ -144,6 +153,7 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
             <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-zinc-500">
                 <Music2 size={20} />
                 <p className="text-sm">{t('syncedLyrics.failed')}</p>
+                {qishuiAuthExpired && <p className="text-sm text-amber-400/90">{t('qishui.cookieAuthExpired')}</p>}
                 <button
                     type="button"
                     onClick={() => setRetryNonce(nonce => nonce + 1)}
@@ -170,6 +180,7 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
             <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-zinc-500">
                 <Music2 size={20} />
                 <p className="text-sm">{t('syncedLyrics.none')}</p>
+                {qishuiAuthExpired && <p className="text-sm text-amber-400/90">{t('qishui.cookieAuthExpired')}</p>}
             </div>
         );
     }

@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // test/unit/trackPlay/trackPlayService.test.ts
 // The browser side of `/api/track`: share-text extraction, wire mapping
@@ -12,6 +12,7 @@ import {
     extractShareTarget,
     mapWireToPayload,
     resolveTrackPlay,
+    resolveTrackPlayDetailed,
     resolveTrackShare,
     trackPlayPayloadToSongResult,
 } from '../../../src/services/trackPlayService';
@@ -209,6 +210,96 @@ describe('resolveTrackPlay', () => {
             { fetchImpl },
         );
         expect(payload?.title).toBe('起风了');
+    });
+});
+
+describe('resolveTrackPlay with a bound Qishui cookie', () => {
+    let values: Map<string, string>;
+
+    beforeEach(async () => {
+        await appDatabase.cachedTracks.clear();
+        values = new Map();
+        const storage = {
+            getItem: (key: string) => values.get(key) ?? null,
+            setItem: (key: string, value: string) => values.set(key, value),
+            removeItem: (key: string) => { values.delete(key); },
+        };
+        vi.stubGlobal('localStorage', storage);
+        vi.stubGlobal('window', { localStorage: storage });
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    const bindCookie = () => values.set('folia_qishui_cookie', 'sessionid=abcdef1234');
+    const sentHeaders = (fetchImpl: ReturnType<typeof vi.fn>) => (
+        (fetchImpl.mock.calls[0]?.[1] as { headers?: Record<string, string> } | undefined)?.headers
+    );
+
+    it('sends X-Qishui-Cookie on a Qishui request when bound', async () => {
+        bindCookie();
+        const fetchImpl = vi.fn(jsonFetch(wirePayload()));
+        await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '6817324313184569345' },
+            { fetchImpl },
+        );
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        expect(sentHeaders(fetchImpl)).toEqual({ 'X-Qishui-Cookie': 'sessionid=abcdef1234' });
+    });
+
+    it('sends no cookie header when nothing is bound', async () => {
+        const fetchImpl = vi.fn(jsonFetch(wirePayload()));
+        await resolveTrackPlay(
+            { providerId: 'qishui', trackId: '6817324313184569345' },
+            { fetchImpl },
+        );
+        expect(sentHeaders(fetchImpl)).toBeUndefined();
+    });
+
+    it('never sends the cookie header to another provider', async () => {
+        bindCookie();
+        const fetchImpl = vi.fn(jsonFetch(wirePayload({ providerId: 'netease', trackId: '123' })));
+        await resolveTrackPlay({ providerId: 'netease', trackId: '123' }, { fetchImpl });
+        expect(sentHeaders(fetchImpl)).toBeUndefined();
+    });
+
+    it('reports an expired credential instead of a bare null', async () => {
+        bindCookie();
+        const fetchImpl = vi.fn(errorFetch(401, { error: 'qishui_auth_expired' }));
+        const { payload, failure } = await resolveTrackPlayDetailed(
+            { providerId: 'qishui', trackId: '5555555555555555555' },
+            { fetchImpl },
+        );
+        expect(payload).toBeNull();
+        expect(failure).toEqual({ status: 401, code: 'qishui_auth_expired' });
+    });
+
+    it('reports an expired credential on a bare Qishui id', async () => {
+        bindCookie();
+        const fetchImpl = vi.fn(errorFetch(401, { error: 'qishui_auth_expired' }));
+        expect(await resolveTrackShare('6817324313184569345', { fetchImpl })).toEqual({
+            kind: 'unsupported',
+            reason: 'auth-expired',
+        });
+    });
+
+    it('reports an expired credential on a Qishui share link', async () => {
+        const fetchImpl = vi.fn(errorFetch(401, { error: 'qishui_auth_expired' }));
+        expect(await resolveTrackShare('https://qishui.douyin.com/s/i48yARTo/', { fetchImpl })).toEqual({
+            kind: 'unsupported',
+            reason: 'auth-expired',
+        });
+    });
+
+    it('sends the cookie header on a Qishui share link, never on another provider link', async () => {
+        bindCookie();
+        const fetchImpl = vi.fn(jsonFetch(wirePayload()));
+        await resolveTrackShare('https://qishui.douyin.com/s/i48yARTo/', { fetchImpl });
+        expect(sentHeaders(fetchImpl)).toEqual({ 'X-Qishui-Cookie': 'sessionid=abcdef1234' });
+        const appleFetch = vi.fn(jsonFetch(wirePayload({ providerId: 'apple', trackId: '1193701392' })));
+        await resolveTrackShare('https://music.apple.com/us/album/hello/1544494115?i=1544494392', { fetchImpl: appleFetch });
+        expect(sentHeaders(appleFetch)).toBeUndefined();
     });
 });
 

@@ -21,6 +21,7 @@
 
 import type { SongResult } from '../types';
 import type { TrackPlayPayload, TrackPlayWirePayload } from '../types/trackPlay';
+import { getQishuiCookie } from '../stores/useQishuiCookieStore';
 import { parseLrc, parseLunaLyrics } from '../utils/lyrics/trackLyricParser';
 import { deleteStaleCachedTracks, readCachedTrack, writeCachedTrack } from './repositories/trackCacheRepository';
 
@@ -57,8 +58,31 @@ type ShareTarget =
     | { kind: 'trackId'; trackId: string }
     | { kind: 'none' };
 
-// A bare track id is a long digit run (汽水音乐 ids are 19 digits); short
-// numbers (years, counts) must not match.
+// 汽水 Cookie 绑定：设置里粘贴的 Cookie 只经 X-Qishui-Cookie 头传给同源 /api/track，
+// 再由服务端原样交给汽水上游；只对汽水 provider 的请求带这个头，别的不带。
+// 服务端说凭证已失效时的错误码：调用方据此提示重新绑定，与“没有音频”分开。
+export const QISHUI_AUTH_EXPIRED_CODE = 'qishui_auth_expired';
+
+/** 只对汽水 provider 的 /api/track 请求带 X-Qishui-Cookie：没绑定就不带，匿名和以前一样。 */
+const qishuiHeaders = (serverProviderId: string): Record<string, string> | undefined => {
+    if (serverProviderId !== 'qishui') return undefined;
+    const cookie = getQishuiCookie();
+    return cookie ? { 'X-Qishui-Cookie': cookie } : undefined;
+};
+
+/** 分享链接是不是汽水的：短链域名，或 music.douyin.com 下的汽水分享路径。 */
+export const isQishuiShareUrl = (url: string): boolean => {
+    let parsed: URL;
+    try {
+        parsed = new URL(url);
+    } catch {
+        return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname;
+    return host === 'qishui.douyin.com' || host.endsWith('.qishui.douyin.com')
+        || ((host === 'music.douyin.com' || host.endsWith('.music.douyin.com')) && pathname.startsWith('/qishui/share/'));
+};
 const BARE_TRACK_ID_PATTERN = /\b\d{15,}\b/;
 const URL_PATTERN = /https?:\/\/[^\s"'<>]+/i;
 
@@ -137,24 +161,37 @@ export const mapWireToPayload = (wire: TrackPlayWirePayload): TrackPlayPayload =
     };
 };
 
+/** 服务端明确拒绝一次 /api/track 请求时说的事：状态码与错误码（只取 error 字段，不取别的）。 */
+export interface TrackPlayFailure {
+    status: number;
+    code?: string;
+}
+
 type FetchWireResult =
     | { kind: 'ok'; wire: TrackPlayWirePayload }
-    | { kind: 'http-error'; status: number }
+    | { kind: 'http-error'; failure: TrackPlayFailure }
     | { kind: 'network-error' };
 
 const fetchWire = async (
     url: string,
     options: TrackPlayServiceOptions,
+    headers?: Record<string, string>,
 ): Promise<FetchWireResult> => {
     const fetchImpl = options.fetchImpl ?? fetch;
     const timeoutMs = options.timeoutMs ?? TRACK_PLAY_CLIENT_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        const response = await fetchImpl(url, { signal: controller.signal });
+        const response = await fetchImpl(url, { signal: controller.signal, ...(headers ? { headers } : {}) });
         const body: unknown = await response.json();
         if (!response.ok || !isRecord(body) || typeof body.trackId !== 'string') {
-            return { kind: 'http-error', status: response.status };
+            return {
+                kind: 'http-error',
+                failure: {
+                    status: response.status,
+                    ...(isRecord(body) && typeof body.error === 'string' ? { code: body.error } : {}),
+                },
+            };
         }
         return { kind: 'ok', wire: body as unknown as TrackPlayWirePayload };
     } catch {
@@ -164,6 +201,13 @@ const fetchWire = async (
     }
 };
 
+/** `resolveTrackPlay` 的完整回答：曲目，和服务端明确拒绝时才有的失败（状态码与错误码）。 */
+export interface ResolveTrackPlayOutcome {
+    payload: TrackPlayPayload | null;
+    /** 服务端明确拒绝时才有；断网、缓存命中或未知 provider 时没有。 */
+    failure?: TrackPlayFailure;
+}
+
 /**
  * Resolve one track to a playable payload. Cache-first: a fresh cached row
  * answers without a request (a row without an audio URL is fresh for the
@@ -171,36 +215,43 @@ const fetchWire = async (
  * back to the cached row only when the network fails. Null means the track
  * does not resolve (unknown id, encrypted, unsupported provider, or the
  * server explicitly refused — a refusal never serves a stale cached link).
+ * 汽水请求带上已绑定的 Cookie（有才带）；服务端说凭证已失效时，`failure.code`
+ * 是 `qishui_auth_expired`，调用方据此提示重新绑定。
  */
-export const resolveTrackPlay = async (
+export const resolveTrackPlayDetailed = async (
     input: ResolveTrackPlayInput,
     options: TrackPlayServiceOptions = {},
-): Promise<TrackPlayPayload | null> => {
+): Promise<ResolveTrackPlayOutcome> => {
     const serverProviderId = toServerProviderId(input.providerId);
     if (!serverProviderId) {
-        return null;
+        return { payload: null };
     }
     const cached = await readCachedTrack(serverProviderId, input.trackId).catch(() => null);
     if (cached && (Date.now() - cached.fetchedAt) < TRACK_AUDIO_URL_MAX_AGE_MS) {
-        return mapWireToPayload(cached);
+        return { payload: mapWireToPayload(cached) };
     }
     const params = new URLSearchParams({ provider: serverProviderId, id: input.trackId });
     if (input.quality) {
         params.set('quality', input.quality);
     }
-    const result = await fetchWire(`${TRACK_PLAY_ENDPOINT}?${params.toString()}`, options);
+    const result = await fetchWire(`${TRACK_PLAY_ENDPOINT}?${params.toString()}`, options, qishuiHeaders(serverProviderId));
     if (result.kind === 'ok') {
         await writeCachedTrack(result.wire).catch(() => undefined);
         maybeCleanupStaleTracks();
-        return mapWireToPayload(result.wire);
+        return { payload: mapWireToPayload(result.wire) };
     }
     if (result.kind === 'network-error') {
-        return cached ? mapWireToPayload(cached) : null;
+        return { payload: cached ? mapWireToPayload(cached) : null };
     }
-    // http-error：服务端已明确拒绝（曲目不存在、已加密、未配置……），
+    // http-error：服务端已明确拒绝（曲目不存在、已加密、凭证已失效、未配置……），
     // 旧缓存不顶上去。
-    return null;
+    return { payload: null, failure: result.failure };
 };
+
+export const resolveTrackPlay = async (
+    input: ResolveTrackPlayInput,
+    options: TrackPlayServiceOptions = {},
+): Promise<TrackPlayPayload | null> => (await resolveTrackPlayDetailed(input, options)).payload;
 
 /**
  * Resolve a pasted share text: extract the link (or bare track id) and ask
@@ -216,23 +267,35 @@ export const resolveTrackShare = async (
         return { kind: 'unsupported', reason: 'no-link-or-id' };
     }
     if (target.kind === 'trackId') {
-        const payload = await resolveTrackPlay({ providerId: 'qishui', trackId: target.trackId }, options);
-        return payload ? { kind: 'track', payload } : { kind: 'unsupported', reason: 'not-found' };
+        const { payload, failure } = await resolveTrackPlayDetailed(
+            { providerId: 'qishui', trackId: target.trackId },
+            options,
+        );
+        if (payload) return { kind: 'track', payload };
+        return {
+            kind: 'unsupported',
+            reason: failure?.code === QISHUI_AUTH_EXPIRED_CODE ? 'auth-expired' : 'not-found',
+        };
     }
     const fetchImpl = options.fetchImpl ?? fetch;
     const timeoutMs = options.timeoutMs ?? TRACK_PLAY_CLIENT_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+        // 汽水分享链接也带上已绑定的 Cookie（有才带）；别的 provider 的链接不带。
+        const shareHeaders = isQishuiShareUrl(target.url) ? qishuiHeaders('qishui') : undefined;
         const response = await fetchImpl(
             `${TRACK_PLAY_ENDPOINT}?shareUrl=${encodeURIComponent(target.url)}`,
-            { signal: controller.signal },
+            { signal: controller.signal, ...(shareHeaders ? { headers: shareHeaders } : {}) },
         );
         const body: unknown = await response.json();
         if (!response.ok) {
             if (isRecord(body) && body.error === 'video_share_no_track'
                 && typeof body.videoId === 'string') {
                 return { kind: 'video', videoId: body.videoId };
+            }
+            if (isRecord(body) && body.error === QISHUI_AUTH_EXPIRED_CODE) {
+                return { kind: 'unsupported', reason: 'auth-expired' };
             }
             if (response.status === 404) {
                 return { kind: 'unsupported', reason: 'not-found' };

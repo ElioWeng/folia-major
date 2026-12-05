@@ -16,6 +16,8 @@
 // 密钥：本层不持有任何密钥、不读任何密钥环境变量。网易云后端地址只认
 // `NETEASE_API_BASE`（绝对 http(s) 地址时）或默认的 api-enhanced 域名；
 // `VITE_NETEASE_API_BASE` 是同源 rewrite 路径（`/api/netease`），服务端用不上。
+// 汽水 Cookie：调用方经 `X-Qishui-Cookie` 头传来的用户绑定凭证，只原样交给
+// qishui-api，不记日志、不回显、不进错误详情。
 //
 // 超时：上游调用时限默认 8 秒（仿 deezer.ts），超时回 504。
 // 错误：入参不合法 400；曲目不存在 404；非 GET 405；不支持的 provider 501；
@@ -121,6 +123,22 @@ const toNonEmptyString = (value: unknown): string | undefined => {
     if (typeof value !== 'string') return undefined;
     const trimmed = value.trim();
     return trimmed.length > 0 ? trimmed : undefined;
+};
+
+/** 请求头里取值：Node 会把收到的头名转小写，但测试可能按原样传，大小写都认。 */
+const readHeader = (headers: TrackHttpRequest['headers'], name: string): string | undefined => {
+    if (!headers) return undefined;
+    const wanted = name.toLowerCase();
+    for (const [key, value] of Object.entries(headers)) {
+        if (key.toLowerCase() !== wanted) continue;
+        if (typeof value === 'string') return value.trim() || undefined;
+        if (Array.isArray(value)) {
+            const first = value.find(entry => typeof entry === 'string' && entry.trim());
+            return first?.trim();
+        }
+        return undefined;
+    }
+    return undefined;
 };
 
 /**
@@ -428,12 +446,15 @@ export const createTrackHandler = (options: CreateTrackHandlerOptions = {}) => {
                     sendError(trackError(503, 'qishui_api_not_configured', 'QISHUI_API_BASE is not set: no qishui-api is reachable from this deployment'));
                     return;
                 }
+                // 用户绑定的汽水 Cookie：只在这个分支读、只交给 qishui-api；
+                // 没带就是匿名，和以前一样。
+                const qishuiCookie = readHeader(req.headers, 'X-Qishui-Cookie');
                 if (id) {
                     if (!/^\d+$/.test(id)) {
                         sendError(trackError(400, 'invalid_request', 'A Qishui track id is a positive number'));
                         return;
                     }
-                    const result = await qishuiClient.fetchTrack(id);
+                    const result = await qishuiClient.fetchTrack(id, { cookie: qishuiCookie });
                     if (!result.ok) {
                         sendError(trackError(result.status, result.code, result.message));
                         return;
@@ -441,7 +462,7 @@ export const createTrackHandler = (options: CreateTrackHandlerOptions = {}) => {
                     send(200, result.payload);
                     return;
                 }
-                const resolution = await qishuiClient.resolveShare(resolvedShareUrl ?? '');
+                const resolution = await qishuiClient.resolveShare(resolvedShareUrl ?? '', { cookie: qishuiCookie });
                 if (resolution.kind === 'video') {
                     sendError(trackError(422, 'video_share_no_track', 'This Qishui link shares a video, not a song', { videoId: resolution.videoId }));
                     return;
@@ -450,7 +471,7 @@ export const createTrackHandler = (options: CreateTrackHandlerOptions = {}) => {
                     sendError(trackError(422, 'unsupported_share', 'This Qishui link names no song'));
                     return;
                 }
-                const shared = await qishuiClient.fetchTrack(resolution.trackId);
+                const shared = await qishuiClient.fetchTrack(resolution.trackId, { cookie: qishuiCookie });
                 if (!shared.ok) {
                     sendError(trackError(shared.status, shared.code, shared.message));
                     return;

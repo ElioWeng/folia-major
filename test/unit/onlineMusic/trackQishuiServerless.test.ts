@@ -77,6 +77,7 @@ interface QishuiFakeOptions {
     audioInfo?: Record<string, unknown>;
     audioInfoThrows?: boolean;
     detail?: Record<string, unknown>;
+    detailStatus?: number;
     lyric?: Record<string, unknown>;
 }
 
@@ -97,7 +98,10 @@ const createQishuiFetch = (options: QishuiFakeOptions = {}): { fetchImpl: TrackF
             });
         }
         if (url.startsWith(`${QISHUI_BASE}/song/detail`)) {
-            return jsonResponse(options.detail ?? qishuiDetail);
+            const response = jsonResponse(options.detail ?? qishuiDetail);
+            return options.detailStatus !== undefined
+                ? { ...response, status: options.detailStatus, ok: options.detailStatus < 400 }
+                : response;
         }
         if (url.startsWith(`${QISHUI_BASE}/lyric`)) {
             return jsonResponse(options.lyric ?? qishuiLyric);
@@ -358,6 +362,72 @@ describe('track handler: Qishui token header', () => {
         for (const init of inits) {
             expect(init.headers).toBeUndefined();
         }
+    });
+});
+
+describe('track handler: Qishui cookie binding', () => {
+    it('forwards a bound cookie as the upstream Cookie header, keeping the token header', async () => {
+        vi.stubEnv('QISHUI_API_TOKEN', 'test-token');
+        const { fetchImpl, inits } = createQishuiFetch();
+        const { res, body } = await run(
+            {
+                method: 'GET',
+                url: `/api/track?provider=qishui&id=${TRACK_ID}`,
+                headers: { 'X-Qishui-Cookie': 'sessionid=abcdef1234' },
+            },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.title).toBe('起风了');
+        expect(inits.length).toBeGreaterThan(0);
+        for (const init of inits) {
+            expect(init.headers?.Cookie).toBe('sessionid=abcdef1234');
+            expect(init.headers?.['X-Qishui-Token']).toBe('test-token');
+        }
+    });
+
+    it('reads the cookie header whatever its casing', async () => {
+        const { fetchImpl, inits } = createQishuiFetch();
+        const { res } = await run(
+            {
+                method: 'GET',
+                url: `/api/track?provider=qishui&id=${TRACK_ID}`,
+                headers: { 'x-qishui-cookie': 'sessionid=abcdef1234' },
+            },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(inits.length).toBeGreaterThan(0);
+        for (const init of inits) {
+            expect(init.headers?.Cookie).toBe('sessionid=abcdef1234');
+        }
+    });
+
+    it('sends no Cookie header upstream when nothing is bound', async () => {
+        const { fetchImpl, inits } = createQishuiFetch();
+        const { res } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        for (const init of inits) {
+            expect(init.headers?.Cookie).toBeUndefined();
+        }
+    });
+
+    it('answers an upstream 401 with qishui_auth_expired, never a generic failure', async () => {
+        const { fetchImpl } = createQishuiFetch({ detailStatus: 401 });
+        const { res, body } = await run(
+            {
+                method: 'GET',
+                url: `/api/track?provider=qishui&id=${TRACK_ID}`,
+                headers: { 'X-Qishui-Cookie': 'sessionid=expired' },
+            },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(401);
+        expect(body.error).toBe('qishui_auth_expired');
+        expect(body).not.toHaveProperty('trackId');
     });
 });
 

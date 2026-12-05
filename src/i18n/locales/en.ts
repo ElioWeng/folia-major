@@ -2515,7 +2515,7 @@ export default {
     "ponderDescription": "Learn Folia's basic controls and operating model",
     "version": "Version"
   },
-  "qishui": { "recentPlayed": "Recently played on Qishui", "recommended": "Recommended for you" },
+  "qishui": { "recentPlayed": "Recently played on Qishui", "recommended": "Recommended for you", "cookieLogin": "Qishui Music sign-in (Cookie binding)", "cookieLoginDesc": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it here to unlock member-only and restricted tracks. It is stored only in this browser and never sent anywhere except the Qishui upstream.", "cookiePlaceholder": "Paste your Qishui Cookie (like sessionid=…)", "cookieSave": "Save", "cookieClear": "Sign out and clear", "cookieBound": "Bound", "cookieAnonymous": "Anonymous mode", "cookieInvalid": "That doesn't look like a Cookie — paste the full Cookie (like sessionid=…).", "cookieAuthExpired": "Your Qishui login may have expired — re-bind it in Settings", "cookieField": "Cookie" },
   "listeningRank": {
     "qqWeek": "Listening rank · This week",
     "qqYear": "Listening rank · Year",
