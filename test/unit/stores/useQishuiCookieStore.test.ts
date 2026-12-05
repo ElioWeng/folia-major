@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const deleteByProviderMock = vi.hoisted(() => vi.fn(() => Promise.resolve(0)));
+
+// The store drops the provider's cached tracks on sign-out; the Dexie table
+// itself is covered by trackCacheRepository.test.ts, so this file only pins
+// the wiring — the store calls the repository with this provider.
+vi.mock('@/services/repositories/trackCacheRepository', () => ({
+    deleteCachedTracksByProvider: deleteByProviderMock,
+}));
+
 // test/unit/stores/useQishuiCookieStore.test.ts
 // 汽水 Cookie 绑定存储：只在用户按保存时写本机 localStorage，zustand 状态里只有
 // “绑没绑定”和末 4 位掩码，完整值不进状态、不回显。退出清除整键删掉。
@@ -18,6 +27,7 @@ describe('useQishuiCookieStore', () => {
         };
         vi.stubGlobal('localStorage', storage);
         vi.stubGlobal('window', { localStorage: storage });
+        deleteByProviderMock.mockClear();
     });
 
     afterEach(() => {
@@ -107,6 +117,9 @@ describe('useQishuiCookieStore', () => {
         expect(getQishuiCookie()).toBeNull();
         expect(useQishuiCookieStore.getState().bound).toBe(false);
         expect(useQishuiCookieStore.getState().boundMask).toBeNull();
+        // A cached member-only track must not keep being served after sign-out.
+        expect(deleteByProviderMock).toHaveBeenCalledWith('qishui');
+        expect(deleteByProviderMock).toHaveBeenCalledTimes(1);
     });
 
     it('reads an already stored cookie as bound when the module loads', async () => {

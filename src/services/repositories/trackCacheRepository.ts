@@ -34,6 +34,15 @@ export const deleteCachedTrack = async (providerId: string, trackId: string): Pr
     await appDatabase.cachedTracks.delete(trackCacheKey(providerId, trackId));
 };
 
+/** Drop every cached row of one provider (by the `providerId` index); returns how many were dropped. */
+export const deleteCachedTracksByProvider = async (providerId: string): Promise<number> => {
+    const keys = await appDatabase.cachedTracks
+        .where('providerId').equals(providerId)
+        .primaryKeys();
+    await appDatabase.cachedTracks.bulkDelete(keys);
+    return keys.length;
+};
+
 /** Drop rows older than `maxAgeMs`; returns how many were dropped. */
 export const deleteStaleCachedTracks = async (maxAgeMs: number): Promise<number> => {
     const cutoff = Date.now() - maxAgeMs;

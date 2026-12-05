@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { deleteCachedTracksByProvider } from '../services/repositories/trackCacheRepository';
 import { getStoredString, removeStoredKey, setStoredString } from './storagePrimitives';
 
 // src/stores/useQishuiCookieStore.ts
@@ -78,6 +79,11 @@ export const useQishuiCookieStore = create<QishuiCookieState>(set => ({
     },
     clearQishuiCookie: () => {
         removeStoredKey(QISHUI_COOKIE_KEY);
+        // Signing out also drops this provider's cached tracks: a cached member-only
+        // track would otherwise keep being served cache-first after the credential
+        // is gone. Other providers' rows are untouched. The delete runs in the
+        // background; sign-out itself stays synchronous.
+        void deleteCachedTracksByProvider('qishui').catch(() => undefined);
         set({ bound: false, boundMask: null });
     },
 }));

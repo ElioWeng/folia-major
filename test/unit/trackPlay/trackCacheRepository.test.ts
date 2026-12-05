@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { appDatabase } from '../../../src/services/appDatabase';
 import {
     deleteCachedTrack,
+    deleteCachedTracksByProvider,
     deleteStaleCachedTracks,
     readCachedTrack,
     trackCacheKey,
@@ -67,5 +68,22 @@ describe('trackCacheRepository', () => {
         expect(dropped).toBe(1);
         expect(await readCachedTrack('qishui', 'old')).toBeNull();
         expect(await readCachedTrack('qishui', 'fresh')).not.toBeNull();
+    });
+
+    it('drops only one provider\'s rows when signing that provider out', async () => {
+        await writeCachedTrack(wirePayload({ trackId: 'one' }));
+        await writeCachedTrack(wirePayload({ trackId: 'two' }));
+        await writeCachedTrack(wirePayload({ providerId: 'netease', trackId: 'three' }));
+        const dropped = await deleteCachedTracksByProvider('qishui');
+        expect(dropped).toBe(2);
+        expect(await readCachedTrack('qishui', 'one')).toBeNull();
+        expect(await readCachedTrack('qishui', 'two')).toBeNull();
+        expect(await readCachedTrack('netease', 'three')).not.toBeNull();
+    });
+
+    it('drops nothing when the provider has no cached rows', async () => {
+        await writeCachedTrack(wirePayload({ providerId: 'netease', trackId: 'three' }));
+        expect(await deleteCachedTracksByProvider('qishui')).toBe(0);
+        expect(await readCachedTrack('netease', 'three')).not.toBeNull();
     });
 });

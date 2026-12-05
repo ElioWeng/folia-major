@@ -22,6 +22,7 @@ import { PreviewNotice } from '../../floating-player/PreviewNotice';
 import { isPureMusicLyricLines } from '../../../utils/lyrics/pureMusic';
 import { resolveThemeFontWeight } from '../../../utils/fontStacks';
 import { QISHUI_AUTH_EXPIRED_CODE, QISHUI_AUTH_REQUIRED_CODE, resolveTrackPlayDetailed } from '../../../services/trackPlayService';
+import { useQishuiCookieStore } from '../../../stores/useQishuiCookieStore';
 import { nextManualScrollPauseUntil, resolveActiveLineIndex, shouldAutoScroll } from './syncedLyricsModel';
 
 interface SyncedLyricsProps {
@@ -58,6 +59,9 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
     // The same fallback, anonymous: the upstream refuses without a login, so the pane asks
     // for a binding instead of claiming an expired credential.
     const [qishuiAuthRequired, setQishuiAuthRequired] = useState(false);
+    // Whether the binding the fallback may send is in place: re-binding (or signing out)
+    // retries the same song, so the banner below follows the new result.
+    const qishuiBound = useQishuiCookieStore(state => state.bound);
     const [retryNonce, setRetryNonce] = useState(0);
     const attemptedRef = useRef<string | null>(null);
     const [activeIndex, setActiveIndex] = useState(-1);
@@ -67,17 +71,22 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
 
     // Store lyrics win; otherwise one `/api/track` attempt per song.
     useEffect(() => {
+        // The banner belongs to the song that produced the auth failure: clear it
+        // before any early return, so switching to another song — or to a local
+        // one, which has no song key — never leaves the previous song's banner behind.
+        setQishuiAuthExpired(false);
+        setQishuiAuthRequired(false);
         if (storeLyrics && storeLyrics.lines.length > 0) {
             setFallbackLines(null);
             setFallbackPureMusic(false);
-            setQishuiAuthExpired(false);
-            setQishuiAuthRequired(false);
             return;
         }
         if (isLyricsLoading || !songKey || !providerId || !trackId) {
             return;
         }
-        const attemptKey = `${songKey}:${retryNonce}`;
+        // The binding state is part of the attempt: re-binding (or signing out)
+        // retries the same song instead of trusting the attempt already made.
+        const attemptKey = `${songKey}:${retryNonce}:${qishuiBound}`;
         if (attemptedRef.current === attemptKey) {
             return;
         }
@@ -98,7 +107,7 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
         return () => {
             cancelled = true;
         };
-    }, [storeLyrics, isLyricsLoading, songKey, providerId, trackId, retryNonce]);
+    }, [storeLyrics, isLyricsLoading, songKey, providerId, trackId, retryNonce, qishuiBound]);
 
     const displayLines = storeLyrics && storeLyrics.lines.length > 0
         ? storeLyrics.lines
