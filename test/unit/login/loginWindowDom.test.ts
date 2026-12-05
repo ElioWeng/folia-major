@@ -188,6 +188,7 @@ describe('the sign-in window, drawn', () => {
         draw(column());
         expect(place.textContent).toContain(i18n.t('home.providerNoAccount'));
         expect(place.textContent).not.toContain(i18n.t('login.rowLinkPasteBound'));
+        expect(place.querySelector('[data-row="paste"]')?.getAttribute('aria-label')).toBeNull();
         // The panel is asked again on every draw: binding after the window opened is seen on the next draw.
         linkPastePanels['paste'] = {
             noteKey: 'login.linkPasteNoteQishui', actionKey: 'login.linkPasteOpenQishui', settingsAnchor: 'qishuiCookie',
@@ -196,5 +197,6 @@ describe('the sign-in window, drawn', () => {
         draw(column());
         expect(place.textContent).toContain(i18n.t('login.rowLinkPasteBound'));
         expect(place.textContent).not.toContain(i18n.t('home.providerNoAccount'));
+        expect(place.querySelector('[data-row="paste"]')?.getAttribute('aria-label')).toContain(i18n.t('login.rowLinkPasteBound'));
     });
 });

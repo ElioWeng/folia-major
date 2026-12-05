@@ -2123,7 +2123,7 @@ export default {
     "linkPasteOpen": "Tempel tautan",
     "linkPasteNoteQishui": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel untuk menautkan akun — ini membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini.",
     "linkPasteOpenQishui": "Tautkan Cookie",
-    "linkPasteBoundQishui": "Sudah ditautkan · {{mask}} — lagu khusus anggota dan lagu terbatas sudah terbuka.",
+    "linkPasteBoundQishui": "Sudah ditautkan · {{mask}} — penautan ini dapat membuka lagu khusus anggota dan lagu terbatas.",
     "linkPasteManageQishui": "Kelola penautan Cookie",
     "rowLinkPasteBound": "Sudah ditautkan",
     "signInRanOut": "Login kedaluwarsa",

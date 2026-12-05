@@ -2123,7 +2123,7 @@ export default {
     "linkPasteOpen": "去粘贴链接",
     "linkPasteNoteQishui": "用抓包工具从汽水客户端请求头里复制 Cookie 粘贴绑定账号，可解锁会员与受限曲目；Cookie 只保存在本机浏览器。",
     "linkPasteOpenQishui": "去绑定 Cookie",
-    "linkPasteBoundQishui": "已绑定 · {{mask}}，会员与受限曲目已解锁。",
+    "linkPasteBoundQishui": "已绑定 · {{mask}}，可解锁会员与受限曲目。",
     "linkPasteManageQishui": "管理 Cookie 绑定",
     "rowLinkPasteBound": "已绑定",
     "signInRanOut": "登录已过期",

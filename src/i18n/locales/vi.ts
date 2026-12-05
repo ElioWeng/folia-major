@@ -2123,7 +2123,7 @@ export default {
     "linkPasteOpen": "Đi dán liên kết",
     "linkPasteNoteQishui": "Sao chép Cookie từ tiêu đề yêu cầu của ứng dụng Qishui bằng công cụ bắt gói tin rồi dán để liên kết tài khoản — mở khóa nhạc thành viên và nhạc giới hạn. Cookie chỉ lưu trong trình duyệt này.",
     "linkPasteOpenQishui": "Liên kết Cookie",
-    "linkPasteBoundQishui": "Đã liên kết · {{mask}} — đã mở khóa nhạc thành viên và nhạc giới hạn.",
+    "linkPasteBoundQishui": "Đã liên kết · {{mask}} — liên kết này có thể mở khóa nhạc thành viên và nhạc giới hạn.",
     "linkPasteManageQishui": "Quản lý liên kết Cookie",
     "rowLinkPasteBound": "Đã liên kết",
     "signInRanOut": "Đăng nhập đã hết hạn",

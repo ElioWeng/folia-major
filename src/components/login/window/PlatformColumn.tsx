@@ -171,8 +171,8 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
     };
 
     const fade = (more.before || more.after) ? `linear-gradient(${lie === 'column' ? 'to bottom' : 'to right'}, ${more.before ? 'transparent, #000 30px' : '#000'}, ${more.after ? '#000 calc(100% - 30px), transparent' : '#000'})` : undefined;
-    const stateText = (status: ReturnType<typeof rowStatus>, messageKey?: string): string | null => (
-        status === 'signed-in' ? t('login.rowSignedIn') : status === 'ran-out' ? t('login.rowRanOut') : status === 'off' ? t(messageKey ?? 'home.providerNotConfigured') : null
+    const stateText = (status: ReturnType<typeof rowStatus>, messageKey?: string, bound = false): string | null => (
+        status === 'signed-in' ? t('login.rowSignedIn') : status === 'ran-out' ? t('login.rowRanOut') : status === 'off' ? t(messageKey ?? 'home.providerNotConfigured') : status === 'link-paste' && bound ? t('login.rowLinkPasteBound') : null
     );
 
     return (
@@ -211,7 +211,7 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
                     const status = rowStatus(row);
                     // 粘贴链接的行现问声明：已绑定就画已绑定；声明是每次画的时候现取的，绑完、退出清除后打开窗口都是新鲜的。
                     const bound = status === 'link-paste' && omni.getLinkPastePanel(row.providerId)?.bound !== undefined;
-                    const state = stateText(status, row.availability.messageKey);
+                    const state = stateText(status, row.availability.messageKey, bound);
                     const name = providerDisplayName(t, row);
                     const chosen = row.providerId === chosenId;
                     const bright = chosen || row.providerId === lit?.providerId;

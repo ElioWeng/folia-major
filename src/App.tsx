@@ -20,6 +20,7 @@ import ThemeQuickEditorHost from './components/panelTab/ThemeQuickEditor';
 import AppDialogs from './components/app/dialogs/AppDialogs';
 import { useProviderSignOut } from './components/app/dialogs/useProviderSignOut';
 import LoginHost from './components/login/LoginHost';
+import { useLoginWindowStore } from './components/login/loginWindowStore';
 import { useSettingsDialogModel } from './components/app/dialogs/useSettingsDialogModel';
 import AppOverlays from './components/app/overlays/AppOverlays';
 import PonderHost from './components/ponder/PonderHost';
@@ -1710,6 +1711,7 @@ export default function App() {
     // 独立隐藏指针：空闲一段就自己藏起来，控制栏保持显示。与控制栏的自动隐藏互不依赖，谁满足谁藏。
     const idleCursorHidden = useIdleCursorHide(isPlayerView && hideCursorWhenIdle && !isMainWindowClickThroughEnabled);
     const isSettingsModalOpen = settingsModalState.isOpen;
+    const isLoginWindowOpen = useLoginWindowStore(state => state.isOpen);
     const {
         obsBrowserSourceStatus,
         isObsBrowserSourceRendering,
@@ -1863,7 +1865,9 @@ export default function App() {
         canUseTransitionPerformance,
     }, lyricSegmentationActions);
     const commandPalette = useCommandPalette({
+        // 登录窗口开着时也不开：窗口里的绑定状态只在打开时现读，窗口开着时经命令面板去设置里绑/清 Cookie，回来会看到旧状态。
         isBlocked: isSettingsModalOpen
+            || isLoginWindowOpen
             || (currentView === 'home' && isSearchOpen)
             || isLyricMatchOpen
             || Boolean(pendingUnavailableReplacement),

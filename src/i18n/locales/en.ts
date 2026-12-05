@@ -2123,7 +2123,7 @@ export default {
     "linkPasteOpen": "Go paste a link",
     "linkPasteNoteQishui": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it to bind your account — this unlocks member-only and restricted tracks. The Cookie is stored only in this browser.",
     "linkPasteOpenQishui": "Bind Cookie",
-    "linkPasteBoundQishui": "Bound · {{mask}} — member-only and restricted tracks unlocked.",
+    "linkPasteBoundQishui": "Bound · {{mask}} — this binding can unlock member-only and restricted tracks.",
     "linkPasteManageQishui": "Manage Cookie binding",
     "rowLinkPasteBound": "Bound",
     "signInRanOut": "Sign-in expired",
