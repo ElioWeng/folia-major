@@ -108,7 +108,11 @@ const readEndpoint = async (
                 throw new OnlineProviderError('auth-required', 'Sign in to Qishui first', 'qishui');
             }
             if (response.status === 404) {
-                throw new OnlineProviderError('not-playable', 'Qishui did not return the playlist', 'qishui');
+                // The playlist is not there at all: not "no audio for a track".
+                // The code says the thing is unavailable and the status rides
+                // along, so the failure rules can tell it apart from a track
+                // that answered without an address.
+                throw new OnlineProviderError('unavailable', 'Qishui did not return the playlist', 'qishui', undefined, 404);
             }
             if (response.status === 503) {
                 throw new OnlineProviderError('unavailable', 'Qishui recommendations are not configured', 'qishui');

@@ -5,6 +5,7 @@ import { describeQishuiFailure } from '@/services/onlineMusic/qishui/qishuiFailu
 import { clearQishuiPlayback } from '@/services/onlineMusic/qishui/qishuiPlayback';
 import { readQishuiSceneIcon, requestQishui } from '@/services/onlineMusic/qishui/qishuiTransport';
 import { onlineFailureOf, stopsPlayback } from '@/services/onlineMusic/failure/onlineFailureCase';
+import { onlineFailureMessage } from '@/services/onlineMusic/failure/onlineFailureTexts';
 import { omni } from '@/services/onlineMusic/omni';
 import { track } from './fixtures';
 
@@ -39,6 +40,16 @@ describe('Qishui failure cases', () => {
         const error = await thrownBy(async () => { throw new Error('An object could not be cloned.'); });
         expect(describeQishuiFailure('audio', error)).toEqual({ case: 'local-service-stopped' });
         expect(caseOf(error).case).toBe('local-service-stopped');
+    });
+    it('names a playlist the server answers 404 for as taken down, not no audio', async () => {
+        // The recommendation endpoint's 404: the playlist is gone. It must not
+        // come out as "no audio", and the title says it is unavailable.
+        const error = new OnlineProviderError('unavailable', 'Qishui did not return the playlist', 'qishui', undefined, 404);
+        expect(describeQishuiFailure('collection', error)).toEqual({ case: 'taken-down' });
+        const shown = onlineFailureOf({ operation: 'collection', providerId: 'qishui' },
+            { error, detail: describeQishuiFailure('collection', error) ?? undefined });
+        expect(shown.case).toBe('taken-down');
+        expect(onlineFailureMessage(shown, key => key).title).toBe('status.songUnavailable');
     });
     it('names protected audio only as no playable audio, without a pointless retry', async () => {
         const error = await thrownBy(refusal('unsupported', 'Qishui returned protected audio only; decryption is disabled'));

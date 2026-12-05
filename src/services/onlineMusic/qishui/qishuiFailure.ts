@@ -28,6 +28,10 @@ export const describeQishuiFailure = (_operation: OnlineFailureOperation, error:
     if (error.code === 'auth-expired') return { case: 'sign-in-expired' };
     // Nobody is signed in: say "sign in to play", not "the sign-in ran out".
     if (error.code === 'auth-required' && error.message === SIGNED_OUT) return { signedOut: true };
+    // The server answered 404 for a playlist: it is gone, not "no audio".
+    // No shared code maps to that case on its own, so the provider names it
+    // here; the 404's own sentence is the only one that says this.
+    if (error.code === 'unavailable' && error.message === 'Qishui did not return the playlist') return { case: 'taken-down' };
     // Only encrypted audio came back: there is no address Folia can play, and asking again gives the same.
     if (error.code === 'unsupported' && error.message === PROTECTED_ONLY) return { case: 'no-audio' };
     // A status outside 2xx: "Qishui HTTP 503" (429 comes as unavailable, 401/403 as auth-required).

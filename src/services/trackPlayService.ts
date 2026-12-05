@@ -18,8 +18,8 @@
 // 回退要补的那条路。汽水音乐在网页上也没有桥：它的 provider 适配器同样经
 // 这里解析音频与歌词（见 qishuiWebPlayback.ts），因为那是同一层服务端聚合，
 // 不是平台原始接口；桌面端仍走 Electron 桥。搜索仍走 omni，本服务不碰搜索。
-// 分享解析（resolveTrackShare）与转 SongResult 目前没有生产调用方：
-// 粘贴分享链接的入口 UI 是后续分支的工作，这里先把解析与缓存能力留好。
+// 分享解析（resolveTrackShare）与转 UnifiedSong（trackPlayPayloadToSongResult）的生产调用方
+// 是粘贴分享链接的入口 UI（QishuiLinkPaste.tsx）：粘贴播放入口经这里解析与缓存。
 
 import type { UnifiedSong } from '../types';
 import type { TrackPlayPayload, TrackPlayWirePayload } from '../types/trackPlay';
@@ -340,7 +340,7 @@ export const resolveTrackShare = async (
 };
 
 /**
- * A resolved payload back into a `SongResult` for the normal play path.
+ * A resolved payload back into a `UnifiedSong` for the normal play path.
  * NetEase, and Qishui on the web: both resolve through `/api/track`, and the
  * Qishui provider's web playback adapter plays exactly this `sourceRef`
  * through omni. Apple Music payloads are trial clips (their own preview

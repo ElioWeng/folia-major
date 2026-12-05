@@ -26,6 +26,19 @@ const SERVER_PLAYLIST_CACHE_TTL_MS = 5 * 60_000;
 const SERVER_PLAYLIST_CACHE_MAX = 5;
 const SERVER_PLAYLIST_PAGE_SIZE = 50;
 
+// One cache write: refreshing an entry moves it to the newest end of the
+// insertion order, so the "drop the oldest" eviction below never drops an
+// entry that was just refreshed (Map.set alone keeps the old position).
+const storeServerPlaylist = (id: string, next: ServerPlaylistCacheEntry): void => {
+    serverPlaylistCache.delete(id);
+    serverPlaylistCache.set(id, next);
+    while (serverPlaylistCache.size > SERVER_PLAYLIST_CACHE_MAX) {
+        const oldest = serverPlaylistCache.keys().next().value;
+        if (oldest === undefined) break;
+        serverPlaylistCache.delete(oldest);
+    }
+};
+
 const readServerPlaylistTracks = async (
     id: string,
     limit: number,
@@ -42,23 +55,27 @@ const readServerPlaylistTracks = async (
         ? collection.providerData.playlistType
         : undefined;
     while (entry.hasMore && entry.tracks.length < offset + limit) {
+        const cursorBefore = entry.nextCursor;
         const page = await fetchQishuiPlaylistDetail(id, SERVER_PLAYLIST_PAGE_SIZE,
             entry.nextCursor ? entry.nextCursor : undefined, { playlistType });
+        const freshTracks = page.tracks.map(normalizeQishuiServerTrack);
+        // The upstream said there is more, but this page adds nothing, or its
+        // cursor did not move on from the one this read used: there is no next
+        // page to reach, so stop here instead of re-reading the same page.
+        // The entry is still stored, with hasMore off, so a later read does
+        // not try the same dead page again.
+        const stalled = freshTracks.length === 0 || page.nextCursor === cursorBefore;
         entry = {
-            tracks: [...entry.tracks, ...page.tracks.map(normalizeQishuiServerTrack)],
+            tracks: [...entry.tracks, ...freshTracks],
             nextCursor: page.nextCursor,
-            hasMore: page.hasMore,
+            hasMore: stalled ? false : page.hasMore,
             fetchedAt: Date.now(),
             ...(page.playlist?.trackCount !== undefined
                 ? { trackCount: page.playlist.trackCount }
                 : entry.trackCount !== undefined ? { trackCount: entry.trackCount } : {}),
         };
-        serverPlaylistCache.set(id, entry);
-        while (serverPlaylistCache.size > SERVER_PLAYLIST_CACHE_MAX) {
-            const oldest = serverPlaylistCache.keys().next().value;
-            if (oldest === undefined) break;
-            serverPlaylistCache.delete(oldest);
-        }
+        storeServerPlaylist(id, entry);
+        if (stalled) break;
     }
     const items = entry.tracks.slice(offset, offset + limit);
     return {
@@ -91,12 +108,23 @@ export const qishuiCatalog: OnlineCatalogProvider = {
     async getPlaylistDetail(id, collection) {
         if (id === RECENT_ID) return recentCollection();
         if (isQishuiWebRuntime() && isServerPlaylist(collection)) {
-            const { playlist } = await fetchQishuiPlaylistDetail(String(id), 1, undefined, {
+            const { playlist, tracks, hasMore, nextCursor } = await fetchQishuiPlaylistDetail(String(id), 1, undefined, {
                 playlistType: typeof collection?.providerData?.playlistType === 'number'
                     ? collection.providerData.playlistType
                     : undefined,
             });
             if (!playlist) return null;
+            // This read already pulled the first track: keep it, with the cursor
+            // it came with, so the tracks read that follows continues from there
+            // instead of re-reading the first page from the top. fetchedAt and
+            // trackCount mean the same as at the tracks read's own write.
+            storeServerPlaylist(String(id), {
+                tracks: tracks.map(normalizeQishuiServerTrack),
+                nextCursor,
+                hasMore,
+                fetchedAt: Date.now(),
+                ...(playlist.trackCount !== undefined ? { trackCount: playlist.trackCount } : {}),
+            });
             return {
                 ...normalizeQishuiServerPlaylist(playlist),
                 ...(collection ?? {}),
