@@ -2516,7 +2516,7 @@ export default {
     "ponderDescription": "了解 Folia 的基本操作与运行逻辑",
     "version": "版本"
   },
-  "qishui": { "recentPlayed": "汽水最近播放", "recommended": "为你推荐", "cookieLogin": "汽水音乐账号登录（Cookie 绑定）", "cookieLoginDesc": "用抓包工具从汽水客户端请求头里复制 Cookie 粘贴到这里，可解锁会员与受限曲目。只保存在本机浏览器，不会发给除汽水上游外的任何一方。", "cookiePlaceholder": "粘贴汽水 Cookie（形如 sessionid=…）", "cookieSave": "保存", "cookieClear": "退出清除", "cookieBound": "已绑定", "cookieAnonymous": "匿名模式", "cookieInvalid": "Cookie 格式不对：不能含空格或换行，须是一组或多组 名=值（用 ; 分隔），形如 sessionid=…。", "cookieAuthExpired": "汽水登录凭证可能已过期，请在设置中重新绑定", "cookieAuthRequired": "这首歌需要绑定汽水账号才能听，请在设置中绑定 Cookie", "cookieField": "Cookie" },
+  "qishui": { "recentPlayed": "汽水最近播放", "recommended": "为你推荐", "cookieLogin": "汽水音乐账号登录（Cookie 绑定）", "cookieLoginDesc": "用抓包工具从汽水客户端请求头里复制 Cookie 粘贴到这里，可解锁会员与受限曲目。只保存在本机浏览器，不会发给除汽水上游外的任何一方。", "cookiePlaceholder": "粘贴汽水 Cookie（形如 sessionid=…）", "cookieSave": "保存", "cookieClear": "退出清除", "cookieBound": "已绑定", "cookieAnonymous": "匿名模式", "cookieInvalid": "Cookie 格式不对：不能含换行或控制字符，须是一组或多组 名=值（用 ; 分隔），形如 sessionid=…。", "cookieAuthExpired": "汽水登录凭证可能已过期，请在设置中重新绑定", "cookieAuthRequired": "这首歌需要绑定汽水账号才能听，请在设置中绑定 Cookie", "cookieField": "Cookie" },
   "listeningRank": {
     "qqWeek": "听歌排行 · 本周",
     "qqYear": "听歌排行 · 年榜",

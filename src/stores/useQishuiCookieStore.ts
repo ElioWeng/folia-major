@@ -29,18 +29,24 @@ export const getQishuiCookie = (): string | null => {
 };
 
 /**
- * 一段粘贴文本是不是像 Cookie：去首尾空白后不得含任何空白字符（含内部换行），
- * 且是一或多组 `名=值`（分号分隔，每组都有名和值；值里可含 `=`，如 base64 垫的
- * `==`；首尾多余的分号忽略）。旧的前缀正则没有尾锚点，含换行的粘贴也能通过，
- * 存下来之后每次汽水请求都在构造请求头时抛 TypeError。
+ * 一段粘贴文本是不是像 Cookie：去首尾空白后不得含任何控制字符（\r、\n、
+ * \x00-\x1F、\x7F），且是一或多组 `名=值`（分号分隔，分号两侧的空格允许，
+ * 每组都有名和值；值里可含 `=`，如 base64 垫的 `==`；首尾多余的分号忽略）。
+ * 浏览器请求头 / DevTools 里复制出来的标准写法就是 `sessionid=abc; x=1`，
+ * 分号后的空格是合法的；只有回车、换行与控制字符才会让 new Headers 抛
+ * TypeError，所以只挡控制字符，不挡空格。
  */
 export const isQishuiCookieLike = (value: string): boolean => {
     const trimmed = value.trim();
-    if (trimmed.length === 0 || /\s/.test(trimmed)) return false;
-    const segments = trimmed.split(';').filter(segment => segment.length > 0);
+    if (trimmed.length === 0 || /[\u0000-\u001F\u007F]/.test(trimmed)) return false;
+    const segments = trimmed.split(';').map(segment => segment.trim()).filter(segment => segment.length > 0);
     return segments.length > 0
         && segments.every(segment => /^[^\s=;]+=[^\s;]+$/.test(segment));
 };
+
+/** 把一段像 Cookie 的粘贴规范化：按 `;` 切开，每组去首尾空白，再用 `;` 拼回。 */
+export const normalizeQishuiCookie = (value: string): string =>
+    value.trim().split(';').map(segment => segment.trim()).filter(segment => segment.length > 0).join(';');
 
 interface QishuiCookieState {
     /** 是否已绑定（zustand 状态里不存 Cookie 本身）。 */
@@ -63,8 +69,11 @@ export const useQishuiCookieStore = create<QishuiCookieState>(set => ({
     saveQishuiCookie: cookie => {
         const trimmed = cookie.trim();
         if (!isQishuiCookieLike(trimmed)) return false;
-        setStoredString(QISHUI_COOKIE_KEY, trimmed);
-        set({ bound: true, boundMask: maskQishuiCookie(trimmed) });
+        // 存 canonical 形式：`sessionid=abc; x=1` 存成 `sessionid=abc;x=1`，
+        // 下游读到的总是不含分隔符两侧空格的同一份值。
+        const canonical = normalizeQishuiCookie(trimmed);
+        setStoredString(QISHUI_COOKIE_KEY, canonical);
+        set({ bound: true, boundMask: maskQishuiCookie(canonical) });
         return true;
     },
     clearQishuiCookie: () => {

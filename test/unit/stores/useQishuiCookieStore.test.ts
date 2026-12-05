@@ -25,28 +25,43 @@ describe('useQishuiCookieStore', () => {
         vi.resetModules();
     });
 
-    it('rejects a cookie with a line break or any whitespace inside it', async () => {
+    it('rejects a cookie with a line break, carriage return or any control character inside it', async () => {
         const { isQishuiCookieLike, useQishuiCookieStore, getQishuiCookie, QISHUI_COOKIE_KEY } = await import('@/stores/useQishuiCookieStore');
         // 含换行的粘贴以前能通过前缀正则、存下来，之后每次汽水请求都在构造请求头时抛 TypeError。
         expect(isQishuiCookieLike('sessionid=abc\nfoo=bar')).toBe(false);
+        expect(isQishuiCookieLike('sessionid=abc\r\nfoo=bar')).toBe(false);
         expect(isQishuiCookieLike('sessionid=abc def')).toBe(false);
         expect(isQishuiCookieLike('sessionid=abc\tfoo=bar')).toBe(false);
         expect(useQishuiCookieStore.getState().saveQishuiCookie('sessionid=abc\nfoo=bar')).toBe(false);
+        expect(useQishuiCookieStore.getState().saveQishuiCookie('sessionid=abc\r\nfoo=bar')).toBe(false);
         expect(values.has(QISHUI_COOKIE_KEY)).toBe(false);
         expect(getQishuiCookie()).toBeNull();
     });
 
     it('accepts one or more name=value pairs separated by semicolons', async () => {
         const { isQishuiCookieLike } = await import('@/stores/useQishuiCookieStore');
-        // 分号分隔、每组都有名和值；整串不得含任何空白字符，所以分号后也不能有空格。
+        // 分号分隔、每组都有名和值；分号两侧的空格允许（浏览器请求头 / DevTools 复制
+        // 出来的标准写法就是 `sessionid=abc; x=1`），只有控制字符才拒。
         expect(isQishuiCookieLike('sessionid=abc;x=1')).toBe(true);
+        expect(isQishuiCookieLike('sessionid=abc; x=1')).toBe(true);
+        expect(isQishuiCookieLike('sessionid=abc ;x=1')).toBe(true);
+        expect(isQishuiCookieLike('sessionid=abc; x=1; y=2')).toBe(true);
         expect(isQishuiCookieLike('sessionid=abc;')).toBe(true);
+        expect(isQishuiCookieLike('; sessionid=abc; ')).toBe(true);
         expect(isQishuiCookieLike('sessionid=abc==')).toBe(true);
-        expect(isQishuiCookieLike('sessionid=abc; x=1')).toBe(false);
         expect(isQishuiCookieLike('sessionid=')).toBe(false);
         expect(isQishuiCookieLike('=abc')).toBe(false);
         expect(isQishuiCookieLike('sessionid')).toBe(false);
         expect(isQishuiCookieLike('sessionid=abc;x')).toBe(false);
+    });
+
+    it('saves a cookie with spaces after the semicolon in canonical form', async () => {
+        const { useQishuiCookieStore, getQishuiCookie, QISHUI_COOKIE_KEY } = await import('@/stores/useQishuiCookieStore');
+        expect(useQishuiCookieStore.getState().saveQishuiCookie('sessionid=abcdef1234; x=1')).toBe(true);
+        expect(values.get(QISHUI_COOKIE_KEY)).toBe('sessionid=abcdef1234;x=1');
+        expect(getQishuiCookie()).toBe('sessionid=abcdef1234;x=1');
+        expect(useQishuiCookieStore.getState().bound).toBe(true);
+        expect(useQishuiCookieStore.getState().boundMask).toBe('••••1234');
     });
 
     it('masks a cookie down to its last 4 characters', async () => {
