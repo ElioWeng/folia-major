@@ -2565,6 +2565,7 @@ export default {
     "spotify": "Spotify",
     "appleMusic": "Apple Music",
     "amll": "AMLLDB",
+    "lrclib": "LRCLIB",
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",

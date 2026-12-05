@@ -19,6 +19,7 @@ const matchLocal = async (results: UnifiedSong[]) => {
     const candidate = normalizeLyricMatchMetadataCandidate('qishui', selected, {
         title: selected.name, artist: 'Artist', album: 'Album', durationMs: 200000,
     });
+    if (!candidate) throw new Error('Expected a metadata candidate for a platform source');
     const local: LocalSong = {
         id: 'local-1', filePath: 'Library/song.flac', fileSize: 1, mimeType: 'audio/flac', addedAt: 1,
         titleOrigin: 'manual-match',

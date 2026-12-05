@@ -2,6 +2,7 @@ import { LyricData, LyricProviderSource, SongResult } from '../../types';
 import { getOnlineMusicProvider } from '../../services/onlineMusic/providerRegistry';
 import type { OnlineProviderId, ProviderLyricSearchAlias, ProviderLyricsResult } from '../../types/onlineMusic';
 import { fetchAmllDbLyrics, getAmllDbMusicIds } from './providers/amllDbProvider';
+import { fetchLrclibLyrics } from './providers/lrclibProvider';
 import { applyChorusRangesByTime } from './chorusEffects';
 import type { ChorusRange } from './chorusEffects';
 import { normalizeLyricMatchDurationMs } from './duration';
@@ -416,14 +417,49 @@ async function matchUnderArtist(
         return null;
     };
 
-    // AMLL DB is the one source that is not a platform: it has no songs of its own to search,
-    // and a step of its own here. Another source that is not a platform has none yet and is
-    // passed over.
+    // A lyric source that is not a platform and has no songs of its own to search: asked by
+    // title and artist, in its turn in the source order. Its lines are timed by line at best,
+    // so they are kept as the fallback while a word-level match can still win, and the
+    // chorus of the song's own provider marks them the way it marks any other winner.
+    const tryLrclib = async (): Promise<AutoMatchBestLyricResult> => {
+        const fetched = await fetchLrclibLyrics({
+            title,
+            artist,
+            durationMs: normalizedDurationMs,
+            album: options.album,
+        });
+        if (!fetched || !hasRenderableLyrics(fetched.lyrics)) {
+            return null;
+        }
+        const song: SongResult = {
+            id: `lrclib:${fetched.id}`,
+            name: title,
+            artists: artist ? [{ id: 0, name: artist }] : [],
+            album: { id: 0, name: options.album || '' },
+            durationMs: normalizedDurationMs,
+            sourceRef: { kind: 'online', providerId: 'lrclib', mediaId: `lrclib:${fetched.id}` },
+        };
+        const match: AutoMatchBestLyricMatch = {
+            lyrics: await resolveMatchedLyrics(fetched.lyrics, { lyrics: fetched.lyrics, isPureMusic: false }, 'lrclib', song),
+            source: 'lrclib',
+            id: song.id,
+            song,
+        };
+        if (fetched.lyrics.isWordByWord) {
+            return match;
+        }
+        lineByLineFallback ??= match;
+        return null;
+    };
+
+    // A source that is not a platform has no songs of its own to search, and a step of its own
+    // here: AMLL DB is asked by its song ids, the other one by title and artist. A further
+    // source that is not a platform has none yet and is passed over.
     const trySource = async (source: LyricProviderSource): Promise<AutoMatchBestLyricResult> => {
         try {
             return getLyricSource(source).platform
                 ? await tryPlatformSource(source)
-                : source === 'amll' ? await tryAmllDb() : null;
+                : source === 'amll' ? await tryAmllDb() : source === 'lrclib' ? await tryLrclib() : null;
         } catch (error) {
             console.error(`[autoMatchBestLyric] ${source} search/fetch failed:`, error);
             return null;

@@ -2564,7 +2564,8 @@ export default {
     "kugou": "Kugou Music",
     "spotify": "Spotify",
     "appleMusic": "Apple Music",
-    "amll": "AMLLDB"
+    "amll": "AMLLDB",
+    "lrclib": "LRCLIB"
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",

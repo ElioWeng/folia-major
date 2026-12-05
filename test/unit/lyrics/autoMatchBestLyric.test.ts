@@ -40,6 +40,15 @@ vi.mock('@/utils/lyrics/providers/amllDbProvider', async (importOriginal) => ({
     fetchAmllDbLyrics: vi.fn()
 }));
 
+// The automatic pick asks this source last, so a test that runs the whole order would
+// otherwise call the live service. These tests pin the other sources, not this one.
+vi.mock('@/utils/lyrics/providers/lrclibProvider', () => ({
+    fetchLrclibLyrics: vi.fn().mockResolvedValue(null),
+    fetchLrclibLyricsById: vi.fn().mockResolvedValue(null),
+    searchLrclibSongs: vi.fn().mockResolvedValue([]),
+    fetchLrclibLyricsForSong: vi.fn().mockResolvedValue(null),
+}));
+
 const createLyrics = (isWordByWord: boolean) => ({
     lines: [{
         fullText: 'Test lyric',

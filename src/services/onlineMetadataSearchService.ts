@@ -86,7 +86,12 @@ export const normalizeLyricMatchMetadataCandidate = (
     lyricSource: LyricProviderSource,
     result: SongResult,
     target: OnlineMetadataSearchTarget,
-): OnlineMetadataCandidate => {
+): OnlineMetadataCandidate | null => {
+    // A lyric-database entry has no song behind it on any platform, so there is no metadata
+    // candidate for it: the lyrics are used on their own, and the song keeps its own names.
+    if (lyricSource === 'lrclib') {
+        return null;
+    }
     const source: OnlineMetadataSource = lyricSource === 'amll'
         ? result.amllDbPlatform === 'qq' ? 'qq' : 'netease'
         : lyricSource;
