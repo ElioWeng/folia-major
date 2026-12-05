@@ -53,7 +53,7 @@ export const spotifyWebProvider: OnlineMusicProvider = {
     getAvailability: getSpotifyWebTransportAvailability,
     capabilities: { search: true, playback: false, externalPlayback: true, lyrics: false, wordByWordLyrics: false, auth: true,
         userLibrary: true, playlists: true, albums: false, artists: false, recommendations: false,
-        mutations: false, songDetail: true, searchLinkPaste: true },
+        mutations: false, songDetail: true, searchLinkPaste: true, crossSourceAudioFirst: true },
     normalizeSong: normalizeSpotifyWebSong, normalizeUser: normalizeSpotifyWebUser, normalizeCollection: normalizeSpotifyWebCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeSpotifyWebFailure,

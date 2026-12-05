@@ -235,13 +235,14 @@ describe('toFoliumPlaybackFailureReason', () => {
         'retry-later': 'network',
         'not-configured': 'unknown',
         'no-audio': 'unknown',
+        'no-full-track': 'unknown',
         'audio-unplayable': 'unknown',
         refused: 'unknown',
         unknown: 'unknown',
     };
 
-    it('classes all eighteen host reasons', () => {
-        expect(Object.keys(CLASSES)).toHaveLength(18);
+    it('classes all nineteen host reasons', () => {
+        expect(Object.keys(CLASSES)).toHaveLength(19);
         for (const [reason, expected] of Object.entries(CLASSES)) {
             expect(toFoliumPlaybackFailureReason(reason as OnlineFailureCaseId), reason).toBe(expected);
         }

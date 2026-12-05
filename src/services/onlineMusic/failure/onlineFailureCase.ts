@@ -51,6 +51,9 @@ const CASES: Record<OnlineFailureCaseId, { stops: boolean; retry: boolean; unpla
     // 只有平台的记录说它下架了才是这一种（getAvailability），或者 provider 自己点名。
     'taken-down': { stops: false, retry: false },
     'no-audio': { stops: false, retry: false },
+    // No provider has a whole copy of this song for this account: same countdown to the next
+    // song as no audio at all, and nothing to retry — asking again gives the same answer.
+    'no-full-track': { stops: false, retry: false },
     'audio-unplayable': { stops: false, retry: false },
     'not-public': { stops: false, retry: false },
     refused: { stops: false, retry: true },

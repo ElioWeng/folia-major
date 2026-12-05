@@ -13,7 +13,7 @@ describe('Spotify Web account capabilities', () => {
             search: true, playback: false, externalPlayback: true, lyrics: false, auth: true,
             wordByWordLyrics: false, userLibrary: true, playlists: true,
             albums: false, artists: false, recommendations: false, mutations: false,
-            songDetail: true, searchLinkPaste: true,
+            songDetail: true, searchLinkPaste: true, crossSourceAudioFirst: true,
         });
         // The playback member only looks a song up by id: it hands out no audio address.
         expect(spotifyWebProvider.playback).toBeDefined();
@@ -40,5 +40,8 @@ describe('Spotify Web account capabilities', () => {
     });
     it('is not a lyric source: its songs take lyrics from automatic matching', () => {
         expect(getPlatformLyricSource('spotifyWeb')).toBeUndefined();
+    });
+    it('asks other providers for a full-track copy first, in their declared priority order', () => {
+        expect(omni.getCrossSourceAudioProviders()).toEqual(['netease', 'qq', 'kugou', 'qishui']);
     });
 });

@@ -2199,6 +2199,7 @@ export default {
     "signInExpired": "{{provider}}登录凭证已过期",
     "signInRequired": "登录{{provider}}后才能播放这首歌",
     "noAudio": "{{provider}}未返回音频",
+    "noFullTrack": "没有可播放的完整版本",
     "audioUnplayable": "音频无法播放",
     "refused": "请求被{{provider}}拒绝",
     "noteCheckNetwork": "请检查网络",

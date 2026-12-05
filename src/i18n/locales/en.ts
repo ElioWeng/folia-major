@@ -2199,6 +2199,7 @@ export default {
     "signInExpired": "{{provider}} login has expired",
     "signInRequired": "Sign in to {{provider}} to play this song",
     "noAudio": "{{provider}} returned no audio",
+    "noFullTrack": "No full-length version is available to play",
     "audioUnplayable": "The audio cannot be played",
     "refused": "Request refused by {{provider}}",
     "noteCheckNetwork": "Check your network",

@@ -594,6 +594,15 @@ export const omni = {
         return requireOnlineMusicProvider(providerId).capabilities;
     },
 
+    // The providers whose catalogues may supply a full-track copy of another provider's song,
+    // lowest declared priority first. Only providers that opt in with a priority are asked.
+    getCrossSourceAudioProviders(): OmniProviderId[] {
+        return listOnlineMusicProviders()
+            .filter(provider => typeof provider.capabilities.crossSourceAudioPriority === 'number')
+            .sort((a, b) => (a.capabilities.crossSourceAudioPriority ?? 0) - (b.capabilities.crossSourceAudioPriority ?? 0))
+            .map(provider => provider.id);
+    },
+
     supportsDailySongs(providerId: OmniProviderId): boolean {
         return typeof requireOnlineMusicProvider(providerId).recommendations?.getDailySongs === 'function';
     },
@@ -1167,6 +1176,14 @@ export const omni = {
     // player and follows its clock; no URL ever comes back.
     canPlayExternally(song: SongResult): boolean {
         return canPlaySongExternally(song);
+    },
+
+    // Whether the external player is expected to play the whole of `song` for the signed-in
+    // account. A provider without the call reads as playable: only a player that knows its
+    // account tier blocks full tracks answers false.
+    canPlayFullTrackExternally(song: SongResult): boolean {
+        const provider = getOnlineMusicProviderForSong(song);
+        return provider?.externalPlayback?.canPlayFullTrack?.(song) !== false;
     },
 
     async playSongExternally(song: SongResult, startSec = 0): Promise<void> {

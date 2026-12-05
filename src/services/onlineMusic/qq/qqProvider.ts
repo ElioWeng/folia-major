@@ -1108,6 +1108,7 @@ export const qqProvider: OnlineMusicProvider = {
         listeningRank: true,
         // 账号的音乐偏好是 qq-music-api 3.3.6 的路由；旧后端 404，偏好面板显示没读到。
         recommendationPreferences: true,
+        crossSourceAudioPriority: 2,
     },
     normalizeSong: normalizeQqSong,
     normalizeUser: normalizeQqUser,

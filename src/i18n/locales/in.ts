@@ -2199,6 +2199,7 @@ export default {
     "signInExpired": "Kredensial masuk {{provider}} telah kedaluwarsa",
     "signInRequired": "Masuk ke {{provider}} untuk memutar lagu ini",
     "noAudio": "{{provider}} tidak mengembalikan audio",
+    "noFullTrack": "Tidak ada versi lengkap yang dapat diputar",
     "audioUnplayable": "Audio tidak dapat diputar",
     "refused": "Permintaan ditolak oleh {{provider}}",
     "noteCheckNetwork": "Periksa jaringan",

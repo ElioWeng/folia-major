@@ -105,6 +105,17 @@ export interface ProviderCapabilities {
      * wherever `playback` is there.
      */
     songDetail?: boolean;
+    /**
+     * Songs of this provider try a full-track copy on other providers before the provider's own
+     * external player is steered: the provider hands out no audio of its own, and its player
+     * only sounds full tracks for some accounts. Only set where `playback` is false.
+     */
+    crossSourceAudioFirst?: boolean;
+    /**
+     * This provider's catalogue may supply the full-track copy of another provider's song.
+     * Lower runs first; absent means never a source. Only providers that opt in are asked.
+     */
+    crossSourceAudioPriority?: number;
 }
 
 export interface ProviderAvailability {
@@ -328,7 +339,7 @@ export type OnlineFailureCaseId =
     | 'unreachable' | 'local-service-stopped' | 'retry-later'
     | 'sign-in-needed' | 'sign-in-expired' | 'account-refused' | 'subscription-required' | 'purchase-required' | 'entitlement-required'
     | 'preview-only' | 'region-restricted' | 'not-configured'
-    | 'taken-down' | 'no-audio' | 'audio-unplayable' | 'not-public'
+    | 'taken-down' | 'no-audio' | 'no-full-track' | 'audio-unplayable' | 'not-public'
     | 'refused' | 'unknown';
 
 // 没有成功的是哪一种请求：一首歌的播放地址，或者一个集合（歌单、专辑）的歌曲。
@@ -558,6 +569,13 @@ export interface ProviderExternalPlaybackStatus {
 export interface OnlineExternalPlaybackProvider {
     /** False only for songs this external route already knows it cannot start; no network reads. */
     canPlay?(song: SongResult): boolean;
+    /**
+     * False only where the player already knows it cannot play the whole song for the
+     * signed-in account: a tier that excludes full tracks, or a tier not read yet. No network
+     * reads; absent reads as playable. Deliberately stricter than `canPlay`, which stays
+     * optimistic about an unread tier: the queue must not gamble a play on it.
+     */
+    canPlayFullTrack?(song: SongResult): boolean;
     /** Prepare a bounded successor queue without interrupting the current song. */
     prepareNext?(song: SongResult, upcoming: SongResult[]): Promise<void>;
     /** Whether a handoff can reuse an already prepared successor (not a guarantee of buffered audio). */

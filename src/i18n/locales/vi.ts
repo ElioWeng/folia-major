@@ -2199,6 +2199,7 @@ export default {
     "signInExpired": "Thông tin đăng nhập {{provider}} đã hết hạn",
     "signInRequired": "Đăng nhập {{provider}} để phát bài hát này",
     "noAudio": "{{provider}} không trả về luồng âm thanh",
+    "noFullTrack": "Không có bản đầy đủ nào để phát",
     "audioUnplayable": "Không thể phát âm thanh",
     "refused": "Yêu cầu bị {{provider}} từ chối",
     "noteCheckNetwork": "Vui lòng kiểm tra kết nối mạng",

@@ -23,6 +23,7 @@ export const qishuiProvider: OnlineMusicProvider = {
     capabilities: { search: true, playback: true, lyrics: true, wordByWordLyrics: true, auth: true,
         userLibrary: true, playlists: true, albums: false, artists: true, recommendations: true,
         mutations: true, likes: true, playlistTrackMutations: true, explore: true, personalFmModes: true,
+        crossSourceAudioPriority: 4,
         // No bridge on this page (the web build): keyword search has no interface to send to, so
         // the search page offers the pasted-link entry instead, which plays through `/api/track`.
         linkPaste: true },

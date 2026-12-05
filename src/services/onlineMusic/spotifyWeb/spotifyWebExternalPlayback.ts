@@ -258,6 +258,15 @@ export const spotifyWebExternalPlayback: OnlineExternalPlaybackProvider = {
         if (session.product === 'free' || sdkAccountError) return false;
         return true;
     },
+    canPlayFullTrack() {
+        // Stricter than `canPlay`: a tier not read yet counts as blocked, not playable.
+        // The queue asks this before steering the player, so an unread tier never costs
+        // a play on the gamble that it turns out to be a paying one.
+        if (!isSpotifyWebConfigured()) return false;
+        const session = readSpotifyWebSession();
+        if (!session || session.product !== 'premium' || sdkAccountError) return false;
+        return true;
+    },
     async prepareNext(song, upcoming = []) {
         const { deviceId: id } = await ensureSpotifyWebPlayer();
         const currentId = (() => {
