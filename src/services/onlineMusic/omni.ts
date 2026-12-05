@@ -48,6 +48,7 @@ import type {
     ProviderNotice,
     LoginState,
     LoginTexts,
+    LinkPastePanel,
     ProviderMark,
     JsonValue,
     ProviderRawEndpoint,
@@ -670,6 +671,11 @@ export const omni = {
     // 登录窗口里这个平台自己的标题和说明（i18n key）；没有声明就回 null。
     getLoginTexts(providerId: OmniProviderId): LoginTexts | null {
         return getOnlineMusicProvider(providerId)?.auth?.getLoginTexts?.() ?? null;
+    },
+
+    // 粘贴链接的平台在登录窗口里那一幅自己的说明和按钮；没有声明就回 null，界面用共用的那一份。
+    getLinkPastePanel(providerId: OmniProviderId): LinkPastePanel | null {
+        return getOnlineMusicProvider(providerId)?.auth?.getLoginTexts?.().linkPaste ?? null;
     },
 
     // Starts what each provider watches while the app is open (`watch`): the registered ones,

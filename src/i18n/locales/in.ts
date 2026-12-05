@@ -2121,6 +2121,8 @@ export default {
     "rowSignedOut": "Belum login",
     "linkPasteNote": "Tempel tautan lagu atau album music.apple.com untuk memutar. Kalau browser masuk dengan Apple ID anggota, kamu mendengar lagu lengkap; kalau tidak, hanya cuplikan 30 detik.",
     "linkPasteOpen": "Tempel tautan",
+    "linkPasteNoteQishui": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel untuk menautkan akun — ini membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini.",
+    "linkPasteOpenQishui": "Tautkan Cookie",
     "signInRanOut": "Login kedaluwarsa",
     "readingAccount": "Membaca akun…",
     "checkingAccount": "Memeriksa apakah akun ini dapat memutar…",

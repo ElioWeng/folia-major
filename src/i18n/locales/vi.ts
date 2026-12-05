@@ -2121,6 +2121,8 @@ export default {
     "rowSignedOut": "Chưa đăng nhập",
     "linkPasteNote": "Dán liên kết bài hát hoặc album music.apple.com để phát. Nếu trình duyệt đã đăng nhập Apple ID có gói thành viên, bạn nghe full bài; nếu không, chỉ nghe thử 30 giây.",
     "linkPasteOpen": "Đi dán liên kết",
+    "linkPasteNoteQishui": "Sao chép Cookie từ tiêu đề yêu cầu của ứng dụng Qishui bằng công cụ bắt gói tin rồi dán để liên kết tài khoản — mở khóa nhạc thành viên và nhạc giới hạn. Cookie chỉ lưu trong trình duyệt này.",
+    "linkPasteOpenQishui": "Liên kết Cookie",
     "signInRanOut": "Đăng nhập đã hết hạn",
     "readingAccount": "Đang đọc thông tin tài khoản…",
     "checkingAccount": "Đang kiểm tra tài khoản này có phát được không…",

@@ -67,7 +67,9 @@ export const qishuiProvider: OnlineMusicProvider = {
             const failure = getQishuiLastFailure();
             return failure ? [diagnosticLine`stage=${failure.stage} code=${failure.code} upstreamCode=${failure.upstreamCode}`] : [];
         },
-        getLoginTexts: () => ({ title: 'home.loginTitleQishui', note: 'home.loginNoteQishui' }),
+        getLoginTexts: () => ({ title: 'home.loginTitleQishui', note: 'home.loginNoteQishui',
+            // 网页上没有桥接、走 Cookie 绑定：登录窗口里那一幅说 Cookie 绑定，按钮跳到设置里的绑定卡片。
+            linkPaste: { noteKey: 'login.linkPasteNoteQishui', actionKey: 'login.linkPasteOpenQishui', settingsAnchor: 'qishuiCookie' } }),
         signInRanOut: clearAccountState,
         async getLoginStatus() { const user = await requestQishui('login_status'); return user ? normalizeQishuiUser(user) : null; },
         async startLogin() { return (await requestQishui<{ key: string }>('login_qr_key')).key; },

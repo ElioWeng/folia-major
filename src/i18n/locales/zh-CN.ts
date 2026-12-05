@@ -2121,6 +2121,8 @@ export default {
     "rowSignedOut": "未登录",
     "linkPasteNote": "粘贴 music.apple.com 的歌曲或专辑链接就能听。浏览器里登着会员 Apple ID 就是整首，否则只有 30 秒试听。",
     "linkPasteOpen": "去粘贴链接",
+    "linkPasteNoteQishui": "用抓包工具从汽水客户端请求头里复制 Cookie 粘贴绑定账号，可解锁会员与受限曲目；Cookie 只保存在本机浏览器。",
+    "linkPasteOpenQishui": "去绑定 Cookie",
     "signInRanOut": "登录已过期",
     "readingAccount": "正在读取账号…",
     "checkingAccount": "正在检查这个账号能否播放…",

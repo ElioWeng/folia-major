@@ -677,6 +677,16 @@ export interface LoginTexts {
     note: string;
     // 某一种失败在这个平台上才说得通的那一句（标题下面的第二行），按情况的名字给。
     caseNotes?: Partial<Record<LoginCaseId, string>>;
+    // 粘贴链接的平台在登录窗口里那一幅自己的样子：没有声明就用共用的那一份。
+    linkPaste?: LinkPastePanel;
+}
+
+// 粘贴链接的平台在登录窗口里那一幅：说明和按钮的 i18n key。按钮不跳搜索页时，settingsAnchor
+// 说它打开设置里的哪一个锚点：锚点的 id 只当字符串带，声明的地方不依赖设置界面。
+export interface LinkPastePanel {
+    noteKey: string;
+    actionKey: string;
+    settingsAnchor?: string;
 }
 
 // 登录要靠的、可以在登录窗口里重启的本地服务（桌面端内嵌的后端）此刻的样子。
