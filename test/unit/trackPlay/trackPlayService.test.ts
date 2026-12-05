@@ -74,6 +74,8 @@ describe('mapWireToPayload', () => {
         expect(payload.lyrics[1]?.words.map(word => word.startTime)).toEqual([25.81, 26.41]);
         expect(payload.providerId).toBe('qishui');
         expect(payload.preview).toBe(false);
+        // The Luna word timings survive the mapping: the player can render them word by word.
+        expect(payload.lyricsWordByWord).toBe(true);
     });
 
     it('parses standard LRC with a translation', () => {
@@ -87,6 +89,7 @@ describe('mapWireToPayload', () => {
             },
         }));
         expect(payload.lyrics[0]?.translation).toBe('你好');
+        expect(payload.lyricsWordByWord).toBe(false);
     });
 });
 
@@ -104,8 +107,18 @@ describe('trackPlayPayloadToSongResult', () => {
         expect(song?.artists.map(artist => artist.name)).toEqual(['A', 'B']);
     });
 
-    it('refuses to fake a Qishui payload into another provider', () => {
-        expect(trackPlayPayloadToSongResult(mapWireToPayload(wirePayload()))).toBeNull();
+    it('converts a Qishui payload into a playable SongResult through omni', () => {
+        const song = trackPlayPayloadToSongResult(mapWireToPayload(wirePayload()));
+        expect(song?.id).toBe('6817324313184569345');
+        expect(song?.sourceRef).toEqual({ kind: 'online', providerId: 'qishui', mediaId: '6817324313184569345' });
+        expect(song?.artists.map(artist => artist.name)).toEqual(['买辣椒也用券']);
+    });
+
+    it('refuses to fake any other provider into a playable song', () => {
+        expect(trackPlayPayloadToSongResult(mapWireToPayload(wirePayload({
+            providerId: 'appleMusic',
+            trackId: '123',
+        })))).toBeNull();
     });
 });
 

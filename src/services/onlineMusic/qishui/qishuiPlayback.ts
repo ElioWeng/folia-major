@@ -3,6 +3,7 @@ import type { OnlinePlaybackProvider, ProviderAudioSource, ProviderSongAvailabil
 import { normalizeQishuiSong } from './qishuiNormalize';
 import { qishuiSongId } from './qishuiMutations';
 import { QishuiRequestError, requestQishui } from './qishuiTransport';
+import { isQishuiWebRuntime, resolveQishuiWebAudioSource } from './qishuiWebPlayback';
 
 // Qishui's playback side: one song's detail by id, its plaintext audio address, and its playability checks.
 // Explicit playability checks are short-lived account facts; playback failures never change them.
@@ -48,7 +49,13 @@ export const qishuiPlayback: OnlinePlaybackProvider = {
         }
         return (await readQishuiSongs([raw]))[0];
     },
-    getAudioSource: (song, quality) => requestQishui<ProviderAudioSource>('audio', { id: qishuiSongId(song), quality }),
+    getAudioSource: (song, quality) => isQishuiWebRuntime()
+        // No bridge on this page: the same-origin `/api/track` aggregation answers, with the
+        // bound Cookie on the request; the preview flag rides along, so the trial-clip notice
+        // and end-of-clip advance work the way they do for any other provider. The desktop
+        // bridge path below is untouched.
+        ? resolveQishuiWebAudioSource(song, quality)
+        : requestQishui<ProviderAudioSource>('audio', { id: qishuiSongId(song), quality }),
     getAvailability(song) {
         const check = checks.get(qishuiSongId(song));
         return check && Date.now() - check.at < 60_000 ? check.availability : { state: 'unknown' };

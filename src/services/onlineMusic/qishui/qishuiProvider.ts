@@ -10,6 +10,7 @@ import { qishuiExplore, clearQishuiExplore } from './qishuiExplore';
 import { qishuiRecommendations, clearQishuiRecommendations } from './qishuiRecommendations';
 import { qishuiMutations, qishuiSongId as songId } from './qishuiMutations';
 import { qishuiPlayback, clearQishuiPlayback, readQishuiSongs } from './qishuiPlayback';
+import { isQishuiWebRuntime, resolveQishuiWebLyrics } from './qishuiWebPlayback';
 import { describeQishuiFailure } from './qishuiFailure';
 
 // Car platform adapter; account and catalogue operations share the existing Omni entry points.
@@ -21,7 +22,10 @@ export const qishuiProvider: OnlineMusicProvider = {
     getAvailability: getQishuiAvailability,
     capabilities: { search: true, playback: true, lyrics: true, wordByWordLyrics: true, auth: true,
         userLibrary: true, playlists: true, albums: false, artists: true, recommendations: true,
-        mutations: true, likes: true, playlistTrackMutations: true, explore: true, personalFmModes: true },
+        mutations: true, likes: true, playlistTrackMutations: true, explore: true, personalFmModes: true,
+        // No bridge on this page (the web build): keyword search has no interface to send to, so
+        // the search page offers the pasted-link entry instead, which plays through `/api/track`.
+        linkPaste: true },
     normalizeSong: normalizeQishuiSong, normalizeUser: normalizeQishuiUser, normalizeCollection: normalizeQishuiCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeQishuiFailure,
@@ -47,7 +51,11 @@ export const qishuiProvider: OnlineMusicProvider = {
         },
     },
     playback: qishuiPlayback,
-    lyrics: { getLyrics: async song => parseQishuiLyrics(await requestQishui('lyrics', { id: songId(song) })) },
+    // Lyrics on the web come from the same `/api/track` payload as the audio (Luna word-by-word
+    // timings kept); the desktop bridge path is untouched.
+    lyrics: { getLyrics: async song => (isQishuiWebRuntime()
+        ? resolveQishuiWebLyrics(song)
+        : parseQishuiLyrics(await requestQishui('lyrics', { id: songId(song) }))) },
     auth: {
         describeLoginFailure(_step, error) {
             if (error instanceof OnlineProviderError && error.code === 'network') return { case: 'unreachable' };

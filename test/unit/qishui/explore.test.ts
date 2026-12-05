@@ -22,8 +22,10 @@ beforeEach(() => {
     clearQishuiExplore(); clearQishuiRecommendations(); clearQishuiPlayback();
     request.mockReset();
     vi.mocked(readQishuiSceneIcon).mockReset();
+    // The stand-in is the desktop bridge: these reads go through it, not the web endpoint.
+    vi.stubGlobal('window', { electron: { qishuiRequest: request } });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Qishui explore stream', () => {
     it('shows each song once in a read, across its "more" batches and within one', async () => {

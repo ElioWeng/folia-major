@@ -321,7 +321,7 @@ export interface LoginFailureDetail {
 // 见 services/onlineMusic/failure/onlineFailureCase.ts 的表。
 export type OnlineFailureCaseId =
     | 'unreachable' | 'local-service-stopped' | 'retry-later'
-    | 'sign-in-needed' | 'account-refused' | 'subscription-required' | 'purchase-required' | 'entitlement-required'
+    | 'sign-in-needed' | 'sign-in-expired' | 'account-refused' | 'subscription-required' | 'purchase-required' | 'entitlement-required'
     | 'preview-only' | 'region-restricted' | 'not-configured'
     | 'taken-down' | 'no-audio' | 'audio-unplayable' | 'not-public'
     | 'refused' | 'unknown';
@@ -349,6 +349,10 @@ export interface OnlineFailureDetail {
 
 export type ProviderErrorCode =
     | 'auth-required'
+    // A bound credential (a pasted Cookie, a stored token) the provider has refused: the sign-in
+    // ran out, it was never anonymous. Distinct from 'auth-required', which also says "sign in",
+    // so the failure rules can tell "re-bind it" from "sign in first" apart.
+    | 'auth-expired'
     | 'unsupported'
     // 集合设为不公开，当前这条读取路径没资格读它。与 `unsupported`（这个后端或 provider 没有这项能力）
     // 分开，界面才能只在这种情况下给出「不是公开歌单」的解释。

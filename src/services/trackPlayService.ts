@@ -15,11 +15,13 @@
 // 例外说明（相对 AGENTS.md 的 omni 路由规则）：本服务是 SyncedLyrics 歌词
 // 回退的专用通道，直接问同源 /api/track 薄聚合层，不经过 omni——omni 没有
 // “问服务端聚合层拿结构化歌词”这一能力项，而各平台自己的歌词拉取器正是
-// 回退要补的那条路。搜索与播放仍走 omni，本服务不碰播放、不碰搜索。
+// 回退要补的那条路。汽水音乐在网页上也没有桥：它的 provider 适配器同样经
+// 这里解析音频与歌词（见 qishuiWebPlayback.ts），因为那是同一层服务端聚合，
+// 不是平台原始接口；桌面端仍走 Electron 桥。搜索仍走 omni，本服务不碰搜索。
 // 分享解析（resolveTrackShare）与转 SongResult 目前没有生产调用方：
 // 粘贴分享链接的入口 UI 是后续分支的工作，这里先把解析与缓存能力留好。
 
-import type { SongResult } from '../types';
+import type { UnifiedSong } from '../types';
 import type { TrackPlayPayload, TrackPlayWirePayload } from '../types/trackPlay';
 import { getQishuiCookie, isQishuiCookieLike } from '../stores/useQishuiCookieStore';
 import { parseLrc, parseLunaLyrics } from '../utils/lyrics/trackLyricParser';
@@ -68,9 +70,17 @@ export const QISHUI_AUTH_REQUIRED_CODE = 'qishui_auth_required';
 /** 只对汽水 provider 的 /api/track 请求带 X-Qishui-Cookie：没绑定就不带，匿名和以前一样。 */
 const qishuiHeaders = (serverProviderId: string): Record<string, string> | undefined => {
     if (serverProviderId !== 'qishui') return undefined;
+    return qishuiCookieHeader();
+};
+
+/**
+ * 已绑定的汽水 Cookie，包成同源请求用的 X-Qishui-Cookie 头：没绑定、或值里有
+ * 非法空白时不带头（旧版本存下的值可能含换行等非法空白：真实 fetch 在构造
+ * Headers 时会直接抛 TypeError，整首请求都失败。这样的值视同未绑定）。
+ * 汽水服务端聚合的调用方（/api/track 与 /api/qishuiRecommend）共用这一条。
+ */
+export const qishuiCookieHeader = (): Record<string, string> | undefined => {
     const cookie = getQishuiCookie();
-    // 旧版本存下的值可能含换行等非法空白：真实 fetch 在构造 Headers 时会直接抛
-    // TypeError，整首请求都失败。这样的值视同未绑定，不带头、不抛错。
     if (!cookie || !isQishuiCookieLike(cookie)) return undefined;
     return { 'X-Qishui-Cookie': cookie };
 };
@@ -161,6 +171,7 @@ export const mapWireToPayload = (wire: TrackPlayWirePayload): TrackPlayPayload =
         preview: wire.preview,
         clipStartMs: wire.clipStartMs,
         lyrics: lyrics.lines,
+        lyricsWordByWord: lyrics.isWordByWord === true,
         isPureMusic: wire.lyrics.isPureMusic,
         fetchedAt: wire.fetchedAt,
     };
@@ -330,13 +341,14 @@ export const resolveTrackShare = async (
 
 /**
  * A resolved payload back into a `SongResult` for the normal play path.
- * Only NetEase today: it is the only payload provider the player can play
+ * NetEase, and Qishui on the web: both resolve through `/api/track`, and the
+ * Qishui provider's web playback adapter plays exactly this `sourceRef`
  * through omni. Apple Music payloads are trial clips (their own preview
- * mode plays them); Qishui has no registered provider yet, so its payloads
- * stay payloads until one is added — never faked into another provider.
+ * mode plays them), so they stay payloads — never faked into another provider.
+ * The result is a `UnifiedSong`: the payload always carries its `sourceRef`.
  */
-export const trackPlayPayloadToSongResult = (payload: TrackPlayPayload): SongResult | null => {
-    if (payload.providerId !== 'netease') {
+export const trackPlayPayloadToSongResult = (payload: TrackPlayPayload): UnifiedSong | null => {
+    if (payload.providerId !== 'netease' && payload.providerId !== 'qishui') {
         return null;
     }
     return {
@@ -349,6 +361,6 @@ export const trackPlayPayloadToSongResult = (payload: TrackPlayPayload): SongRes
             ...(payload.coverUrl ? { coverUrl: payload.coverUrl } : {}),
         },
         durationMs: payload.durationMs,
-        sourceRef: { kind: 'online', providerId: 'netease', mediaId: payload.trackId },
+        sourceRef: { kind: 'online', providerId: payload.providerId, mediaId: payload.trackId },
     };
 };

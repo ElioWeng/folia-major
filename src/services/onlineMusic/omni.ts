@@ -32,6 +32,7 @@ import type {
     OnlineSearchProvider,
     PersonalFmRequestOptions,
     ProviderCatalogEntityKind,
+    ProviderCollection,
     ProviderExternalPlaybackStatus,
     ProviderLoginForm,
     ProviderSearchContext,
@@ -963,6 +964,11 @@ export const omni = {
 
     async getPersonalFmCatalog(providerId: OmniProviderId) {
         return requireOnlineMusicProvider(providerId).recommendations?.getPersonalFmCatalog?.() ?? DEFAULT_PERSONAL_FM_CATALOG;
+    },
+
+    /** One provider's recommended collections (its scene radios on the desktop, the server's recommended playlists on the web). */
+    async getProviderRecommendedCollections(providerId: OmniProviderId, limit: number): Promise<ProviderCollection[]> {
+        return requireOnlineMusicProvider(providerId).recommendations?.getRecommendedCollections?.(limit) ?? [];
     },
 
     /** The mode choices of one of the provider's extra radios; null where the provider has no such radio. */

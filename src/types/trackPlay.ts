@@ -31,6 +31,8 @@ export interface TrackPlayPayload {
     /** Where the trial clip starts inside the full track, in milliseconds. */
     clipStartMs?: number;
     lyrics: Line[];
+    /** True when `lyrics` carries per-word timings (Luna/YRC), not just line times. */
+    lyricsWordByWord: boolean;
     isPureMusic: boolean;
     fetchedAt: number;
 }

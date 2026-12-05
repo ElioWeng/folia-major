@@ -2188,6 +2188,7 @@ export default {
     "localServiceStopped": "The local {{provider}} service is not running",
     "retryLater": "{{provider}}: try again later",
     "signInNeeded": "{{provider}} sign-in expired",
+    "signInExpired": "{{provider}} login has expired",
     "signInRequired": "Sign in to {{provider}} to play this song",
     "noAudio": "{{provider}} returned no audio",
     "audioUnplayable": "The audio cannot be played",
@@ -2196,6 +2197,7 @@ export default {
     "noteRestartApp": "Restart Folia",
     "noteRetryLater": "Try again later",
     "noteSignIn": "Sign in again",
+    "noteSignInExpired": "Re-bind it in Settings",
     "noteUnknown": "Unknown error",
     "accountRefused": "This {{provider}} account cannot play here",
     "noteAccountRefused": "Audio unavailable due to official restrictions",
@@ -2516,7 +2518,7 @@ export default {
     "ponderDescription": "Learn Folia's basic controls and operating model",
     "version": "Version"
   },
-  "qishui": { "recentPlayed": "Recently played on Qishui", "recommended": "Recommended for you", "cookieLogin": "Qishui Music sign-in (Cookie binding)", "cookieLoginDesc": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it here to unlock member-only and restricted tracks. It is stored only in this browser and never sent anywhere except the Qishui upstream.", "cookiePlaceholder": "Paste your Qishui Cookie (like sessionid=…)", "cookieSave": "Save", "cookieClear": "Sign out and clear", "cookieBound": "Bound", "cookieAnonymous": "Anonymous mode", "cookieInvalid": "That Cookie format is wrong: no line breaks or control characters — one or more name=value pairs separated by ;, like sessionid=….", "cookieAuthExpired": "Your Qishui login may have expired — re-bind it in Settings", "cookieAuthRequired": "This track needs a bound Qishui account — bind your Cookie in Settings", "cookieField": "Cookie" },
+  "qishui": { "recentPlayed": "Recently played on Qishui", "recommended": "Recommended for you", "cookieLogin": "Qishui Music sign-in (Cookie binding)", "cookieLoginDesc": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it here to unlock member-only and restricted tracks. It is stored only in this browser and never sent anywhere except the Qishui upstream.", "cookiePlaceholder": "Paste your Qishui Cookie (like sessionid=…)", "cookieSave": "Save", "cookieClear": "Sign out and clear", "cookieBound": "Bound", "cookieAnonymous": "Anonymous mode", "cookieInvalid": "That Cookie format is wrong: no line breaks or control characters — one or more name=value pairs separated by ;, like sessionid=….", "cookieAuthExpired": "Your Qishui login may have expired — re-bind it in Settings", "cookieAuthRequired": "This track needs a bound Qishui account — bind your Cookie in Settings", "cookieField": "Cookie", "pastePlaceholder": "Paste a Qishui share link or track ID", "pastePlay": "Resolve and play", "pasteHint": "Paste a Qishui Music share link or track ID to play it right here on the web", "shareVideoNoTrack": "This link shares a video, not a playable track", "shareNotFound": "That song could not be found", "shareEncrypted": "This song is encrypted and cannot be played", "shareUnreachable": "Could not resolve the link — check your network and try again", "shareEmpty": "Paste a Qishui share link or track ID first", "recommendedPlaylists": "Recommended playlists", "recommendedLoading": "Loading recommended playlists…", "recommendedFailed": "Could not load recommended playlists", "recommendedEmpty": "No recommended playlists yet", "trackCount": "{{n}} tracks" },
   "listeningRank": {
     "qqWeek": "Listening rank · This week",
     "qqYear": "Listening rank · Year",

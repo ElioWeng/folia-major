@@ -51,3 +51,47 @@ export function normalizeQishuiUser(raw: unknown): ProviderUser {
     if (!user.id) throw new OnlineProviderError('invalid-response', 'Qishui account ID is missing', 'qishui');
     return { id: text(user.id), nickname: text(user.nickname), avatarUrl: qishuiImage(user.avatar), vipType: user.isVip ? 1 : 0 };
 }
+
+export type QishuiServerTrack = {
+    id: string;
+    name: string;
+    durationMs: number;
+    artists: Array<{ id: string; name: string }>;
+    album?: { id: string; name: string; coverUrl?: string };
+};
+
+export type QishuiServerPlaylist = {
+    id: string;
+    title: string;
+    description?: string;
+    coverUrl?: string;
+    trackCount?: number;
+    playlistType?: number;
+};
+
+/** A server playlist's track, from `/api/qishuiRecommend`, into a playable song. */
+export const normalizeQishuiServerTrack = (track: QishuiServerTrack): UnifiedSong => ({
+    id: track.id,
+    name: track.name,
+    artists: track.artists.map(artist => ({ id: artist.id, name: artist.name })),
+    album: track.album
+        ? { id: track.album.id, name: track.album.name, ...(track.album.coverUrl ? { coverUrl: track.album.coverUrl } : {}) }
+        : { id: '', name: '' },
+    durationMs: track.durationMs,
+    sourceRef: { kind: 'online', providerId: 'qishui', mediaId: track.id },
+});
+
+/** A server playlist, from `/api/qishuiRecommend`, into a collection the song list page can open. */
+export const normalizeQishuiServerPlaylist = (playlist: QishuiServerPlaylist): ProviderCollection => ({
+    id: playlist.id,
+    name: playlist.title,
+    type: 'playlist',
+    ...(playlist.description ? { description: playlist.description } : {}),
+    ...(playlist.coverUrl ? { coverUrl: playlist.coverUrl } : {}),
+    ...(playlist.trackCount !== undefined ? { trackCount: playlist.trackCount } : {}),
+    providerId: 'qishui',
+    providerData: {
+        via: 'track-server',
+        ...(playlist.playlistType !== undefined ? { playlistType: playlist.playlistType } : {}),
+    },
+});

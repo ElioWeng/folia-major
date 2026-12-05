@@ -6,6 +6,8 @@
 //   /song/detail     曲目元信息 + audio_url + 内联歌词（Luna 逐字格式）
 //   /lyric           歌词（data.lrc，Luna 逐字格式）
 //   /audio/info      音频信息摘要：has_audio_url / spade_a / has_spade_a
+//   /recommend/playlist  推荐歌单（发现页混合流里提取的歌单块）
+//   /playlist/detail     歌单详情（歌单元信息 + 歌曲资源，游标分页）
 //
 // 播放状态三分法（实测 2026-12-04，track_id 6817324313184569345「起风了」，匿名）：
 //   audio_url 有 + has_spade_a false → 全曲；
@@ -39,7 +41,38 @@ export type QishuiShareResolution =
 
 export type QishuiTrackResult =
     | { ok: true; payload: TrackWirePayload }
-    | { ok: false; status: number; code: string; message: string };
+    | QishuiFailure;
+
+/** A failed upstream answer, shared by the track, recommendation and detail reads. */
+export type QishuiFailure = { ok: false; status: number; code: string; message: string };
+
+/** A recommended playlist as the browser receives it: only display fields, no raw upstream body. */
+export interface QishuiRecommendPlaylist {
+    id: string;
+    title: string;
+    description?: string;
+    coverUrl?: string;
+    trackCount?: number;
+    /** playlist_type the detail call takes back, when the upstream gave one. */
+    playlistType?: number;
+}
+
+/** One track of a playlist detail: the fields the player queue needs, nothing else. */
+export interface QishuiRecommendTrack {
+    id: string;
+    name: string;
+    durationMs: number;
+    artists: Array<{ id: string; name: string }>;
+    album?: { id: string; name: string; coverUrl?: string };
+}
+
+export type QishuiRecommendResult =
+    | { ok: true; playlists: QishuiRecommendPlaylist[]; hasMore: boolean; nextCursor: string }
+    | QishuiFailure;
+
+export type QishuiPlaylistDetailResult =
+    | { ok: true; playlist: QishuiRecommendPlaylist | null; tracks: QishuiRecommendTrack[]; hasMore: boolean; nextCursor: string }
+    | QishuiFailure;
 
 export interface QishuiRequestOptions {
     /**
@@ -69,6 +102,97 @@ const toNonEmptyString = (value: unknown): string | undefined => {
     if (typeof value !== 'string') return undefined;
     const trimmed = value.trim();
     return trimmed.length > 0 ? trimmed : undefined;
+};
+
+/**
+ * A cover address from the shapes the upstream hands out: a plain URL string,
+ * or a Douyin image object (`{ urls: […], uri }`). Anything else is no cover.
+ */
+const pickCoverUrl = (value: unknown): string | undefined => {
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+    }
+    if (!isRecord(value)) return undefined;
+    if (Array.isArray(value.urls)) {
+        const first = value.urls.find((entry): entry is string => typeof entry === 'string' && /^https?:\/\//i.test(entry));
+        if (first) {
+            const uri = toNonEmptyString(value.uri);
+            return uri && first.endsWith('/') ? `${first}${uri}` : first;
+        }
+    }
+    return pickCoverUrl(value.url ?? value.uri);
+};
+
+/** One recommended playlist from the upstream's normalized shape (or null when it has no id). */
+const parseRecommendPlaylist = (raw: unknown): QishuiRecommendPlaylist | null => {
+    if (!isRecord(raw)) return null;
+    const id = toNonEmptyString(raw.id ?? raw.playlist_id);
+    if (!id) return null;
+    const typeValue = raw.type ?? raw.playlist_type;
+    const playlistType = typeof typeValue === 'number' && Number.isFinite(typeValue) ? typeValue : undefined;
+    const countValue = raw.count_tracks ?? raw.track_count ?? raw.song_count;
+    return {
+        id,
+        title: toNonEmptyString(raw.title ?? raw.name) ?? '',
+        ...(toNonEmptyString(raw.description ?? raw.intro) ? { description: toNonEmptyString(raw.description ?? raw.intro) } : {}),
+        ...(pickCoverUrl(raw.cover_url ?? raw.cover ?? raw.url_cover) ? { coverUrl: pickCoverUrl(raw.cover_url ?? raw.cover ?? raw.url_cover) } : {}),
+        ...(typeof countValue === 'number' && Number.isFinite(countValue) ? { trackCount: Math.max(0, Math.floor(countValue)) } : {}),
+        ...(playlistType !== undefined ? { playlistType } : {}),
+    };
+};
+
+/**
+ * A playlist track's length in milliseconds. The upstream passes `duration`
+ * through without saying seconds or milliseconds; real songs are longer than
+ * a second either way, so a value under 1000 is read as seconds and anything
+ * larger as milliseconds. Zero stays unknown.
+ */
+const toDurationMs = (value: unknown): number => {
+    const raw = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+    return raw < 1000 ? Math.round(raw * 1000) : Math.round(raw);
+};
+
+/** One playlist track from the upstream's normalized feed item (or null when it has no id or name). */
+const parseRecommendTrack = (raw: unknown): QishuiRecommendTrack | null => {
+    const item = isRecord(raw) ? raw : null;
+    const track = isRecord(item?.track) ? item.track : isRecord(raw) ? raw : null;
+    if (!track) return null;
+    const id = toNonEmptyString(track.id);
+    const name = toNonEmptyString(track.name ?? track.trackName);
+    if (!id || !name) return null;
+    const artists = (Array.isArray(track.artists) ? track.artists : [])
+        .map((entry) => (isRecord(entry)
+            ? { id: toNonEmptyString(entry.id) ?? '', name: toNonEmptyString(entry.name) ?? '' }
+            : null))
+        .filter((entry): entry is { id: string; name: string } => Boolean(entry && entry.name));
+    const album = isRecord(track.album) ? track.album : null;
+    const albumName = album ? toNonEmptyString(album.name) : undefined;
+    return {
+        id,
+        name,
+        durationMs: toDurationMs(track.duration ?? track.duration_ms),
+        artists,
+        ...(album && albumName ? {
+            album: {
+                id: toNonEmptyString(album.id) ?? '',
+                name: albumName,
+                ...(pickCoverUrl(album.cover_url ?? album.url_cover ?? album.cover) ? { coverUrl: pickCoverUrl(album.cover_url ?? album.url_cover ?? album.cover) } : {}),
+            },
+        } : {}),
+    };
+};
+
+/** Upstream 401/403 on a read: a bound Cookie ran out, anonymous means a login is missing. */
+const authFailure = (status: number, cookie: string | undefined): QishuiFailure => (cookie === undefined
+    ? { ok: false, status, code: 'qishui_auth_required', message: 'Qishui login is required' }
+    : { ok: false, status, code: 'qishui_auth_expired', message: 'Qishui login has expired' });
+
+/** The upstream page size, clamped to what the recommend/detail endpoints accept (at most 50). */
+const clampPageCount = (count: number | undefined, fallback: number): number => {
+    if (count === undefined || !Number.isFinite(count)) return fallback;
+    return Math.min(50, Math.max(1, Math.floor(count)));
 };
 
 /**
@@ -154,7 +278,7 @@ export const createQishuiClient = (options: CreateQishuiClientOptions = {}) => {
         return { status: response.status, data };
     };
 
-    const notConfigured = (): QishuiTrackResult => ({
+    const notConfigured = (): QishuiFailure => ({
         ok: false,
         status: 503,
         code: 'qishui_api_not_configured',
@@ -242,8 +366,8 @@ export const createQishuiClient = (options: CreateQishuiClientOptions = {}) => {
             return { ok: false, status: 502, code: 'upstream_failed', message: 'qishui-api did not answer the audio check' };
         }
         // 加密判定只看 /audio/info：spade_a 非空即加密，直接失败，绝不解密。
-        const spadeA = toNonEmptyString(info?.spade_a);
-        if (info?.has_spade_a === true || spadeA) {
+        const spadeA = toNonEmptyString(info.spade_a);
+        if (info.has_spade_a === true || spadeA) {
             return { ok: false, status: 422, code: 'track_encrypted', message: 'This track is encrypted and cannot be played' };
         }
         const detailAudioUrl = toNonEmptyString(data.audio_url)?.replace(/^http:/, 'https:') ?? null;
@@ -264,7 +388,7 @@ export const createQishuiClient = (options: CreateQishuiClientOptions = {}) => {
         return {
             ok: true,
             payload: {
-                trackId: String(data.track_id ?? trackId),
+                trackId: toNonEmptyString(data.track_id) ?? trackId,
                 providerId: 'qishui',
                 title,
                 artist,
@@ -284,7 +408,99 @@ export const createQishuiClient = (options: CreateQishuiClientOptions = {}) => {
         };
     };
 
-    return { resolveShare, fetchTrack };
+    /**
+     * Recommended playlists (`/recommend/playlist`): the discover-mix blocks
+     * reduced to playlist cards. Anonymous-friendly upstream; a 401/403 still
+     * follows the auth rule (bound Cookie ran out, anonymous needs a login).
+     */
+    const fetchRecommendedPlaylists = async (
+        count: number,
+        cursor: string | undefined,
+        options: QishuiRequestOptions = {},
+    ): Promise<QishuiRecommendResult> => {
+        if (!base) {
+            return notConfigured();
+        }
+        const cookie = options.cookie?.trim() || undefined;
+        const params = new URLSearchParams({ count: String(clampPageCount(count, 20)) });
+        if (cursor) {
+            params.set('cursor', cursor);
+        }
+        const { status, data } = await fetchJsonWithStatus(`${base}/recommend/playlist?${params.toString()}`, cookie);
+        if (status === 401 || status === 403) {
+            return authFailure(status, cookie);
+        }
+        if (status >= 400 || !isRecord(data)) {
+            return { ok: false, status: status >= 400 ? status : 502, code: 'upstream_failed', message: 'qishui-api did not answer the recommendation list' };
+        }
+        const body = isRecord(data.data) ? data.data : data;
+        const playlists = (Array.isArray(body.playlists) ? body.playlists : [])
+            .map(parseRecommendPlaylist)
+            .filter((entry): entry is QishuiRecommendPlaylist => entry !== null);
+        return {
+            ok: true,
+            playlists,
+            hasMore: body.has_more === true,
+            nextCursor: toNonEmptyString(body.next_cursor) ?? '',
+        };
+    };
+
+    /**
+     * One playlist's detail (`/playlist/detail`): its meta plus the first
+     * page of tracks, cursor-paged. A playlist the upstream does not know
+     * (no meta and no tracks) is a 404, never an empty success.
+     */
+    const fetchPlaylistDetail = async (
+        playlistId: string,
+        count: number,
+        cursor: string | undefined,
+        options: QishuiRequestOptions & { playlistType?: number } = {},
+    ): Promise<QishuiPlaylistDetailResult> => {
+        if (!base) {
+            return notConfigured();
+        }
+        if (!/^\d+$/.test(playlistId)) {
+            return { ok: false, status: 400, code: 'invalid_request', message: 'A Qishui playlist id is a positive number' };
+        }
+        const cookie = options.cookie?.trim() || undefined;
+        const params = new URLSearchParams({
+            playlist_id: playlistId,
+            count: String(clampPageCount(count, 20)),
+        });
+        if (options.playlistType !== undefined) {
+            params.set('playlist_type', String(options.playlistType));
+        }
+        if (cursor) {
+            params.set('cursor', cursor);
+        }
+        const { status, data } = await fetchJsonWithStatus(`${base}/playlist/detail?${params.toString()}`, cookie);
+        if (status === 401 || status === 403) {
+            return authFailure(status, cookie);
+        }
+        if (status === 404) {
+            return { ok: false, status: 404, code: 'playlist_not_found', message: 'No such playlist on Qishui' };
+        }
+        if (status >= 400 || !isRecord(data)) {
+            return { ok: false, status: status >= 400 ? status : 502, code: 'upstream_failed', message: 'qishui-api did not answer the playlist detail' };
+        }
+        const body = isRecord(data.data) ? data.data : data;
+        const playlist = parseRecommendPlaylist(body.playlist);
+        const tracks = (Array.isArray(body.media_resources) ? body.media_resources : [])
+            .map(parseRecommendTrack)
+            .filter((entry): entry is QishuiRecommendTrack => entry !== null);
+        if (!playlist && tracks.length === 0) {
+            return { ok: false, status: 404, code: 'playlist_not_found', message: 'No such playlist on Qishui' };
+        }
+        return {
+            ok: true,
+            playlist,
+            tracks,
+            hasMore: body.has_more === true,
+            nextCursor: toNonEmptyString(body.next_cursor) ?? '',
+        };
+    };
+
+    return { resolveShare, fetchTrack, fetchRecommendedPlaylists, fetchPlaylistDetail };
 };
 
 export type QishuiClient = ReturnType<typeof createQishuiClient>;

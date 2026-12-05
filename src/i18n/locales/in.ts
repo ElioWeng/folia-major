@@ -2188,6 +2188,7 @@ export default {
     "localServiceStopped": "Layanan lokal {{provider}} tidak berjalan",
     "retryLater": "{{provider}}: coba lagi nanti",
     "signInNeeded": "Sesi masuk {{provider}} kedaluwarsa",
+    "signInExpired": "Kredensial masuk {{provider}} telah kedaluwarsa",
     "signInRequired": "Masuk ke {{provider}} untuk memutar lagu ini",
     "noAudio": "{{provider}} tidak mengembalikan audio",
     "audioUnplayable": "Audio tidak dapat diputar",
@@ -2196,6 +2197,7 @@ export default {
     "noteRestartApp": "Mulai ulang Folia",
     "noteRetryLater": "Coba lagi nanti",
     "noteSignIn": "Masuk lagi",
+    "noteSignInExpired": "Ikat ulang di Pengaturan",
     "noteUnknown": "Kesalahan tidak diketahui",
     "accountRefused": "Akun {{provider}} ini tidak dapat memutar di sini",
     "noteAccountRefused": "Audio tidak tersedia karena pembatasan resmi",
@@ -2516,7 +2518,7 @@ export default {
     "ponderDescription": "Pelajari kontrol dasar dan cara kerja Folia",
     "version": "Versi"
   },
-  "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda", "cookieLogin": "Masuk Qishui Music (tautkan Cookie)", "cookieLoginDesc": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel di sini untuk membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini dan tidak dikirim ke mana pun kecuali upstream Qishui.", "cookiePlaceholder": "Tempel Cookie Qishui Anda (seperti sessionid=…)", "cookieSave": "Simpan", "cookieClear": "Keluar dan hapus", "cookieBound": "Tertaut", "cookieAnonymous": "Mode anonim", "cookieInvalid": "Format Cookie itu salah: tanpa jeda baris atau karakter kontrol — satu atau beberapa pasangan nama=nilai yang dipisahkan ;, seperti sessionid=….", "cookieAuthExpired": "Login Qishui Anda mungkin sudah kedaluwarsa — tautkan ulang di Pengaturan", "cookieAuthRequired": "Lagu ini memerlukan akun Qishui yang ditautkan — tautkan Cookie Anda di Pengaturan", "cookieField": "Cookie" },
+  "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda", "cookieLogin": "Masuk Qishui Music (tautkan Cookie)", "cookieLoginDesc": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel di sini untuk membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini dan tidak dikirim ke mana pun kecuali upstream Qishui.", "cookiePlaceholder": "Tempel Cookie Qishui Anda (seperti sessionid=…)", "cookieSave": "Simpan", "cookieClear": "Keluar dan hapus", "cookieBound": "Tertaut", "cookieAnonymous": "Mode anonim", "cookieInvalid": "Format Cookie itu salah: tanpa jeda baris atau karakter kontrol — satu atau beberapa pasangan nama=nilai yang dipisahkan ;, seperti sessionid=….", "cookieAuthExpired": "Login Qishui Anda mungkin sudah kedaluwarsa — tautkan ulang di Pengaturan", "cookieAuthRequired": "Lagu ini memerlukan akun Qishui yang ditautkan — tautkan Cookie Anda di Pengaturan", "cookieField": "Cookie", "pastePlaceholder": "Tempel tautan berbagi Qishui atau ID lagu", "pastePlay": "Uraikan dan putar", "pasteHint": "Tempel tautan berbagi Qishui Music atau ID lagu untuk memutarnya langsung di web", "shareVideoNoTrack": "Tautan ini berbagi video, bukan lagu yang bisa diputar", "shareNotFound": "Lagu itu tidak ditemukan", "shareEncrypted": "Lagu ini terenkripsi dan tidak dapat diputar", "shareUnreachable": "Tautan tidak dapat diuraikan — periksa jaringan lalu coba lagi", "shareEmpty": "Tempel tautan berbagi Qishui atau ID lagu dulu", "recommendedPlaylists": "Playlist rekomendasi", "recommendedLoading": "Memuat playlist rekomendasi…", "recommendedFailed": "Playlist rekomendasi gagal dimuat", "recommendedEmpty": "Belum ada playlist rekomendasi", "trackCount": "{{n}} lagu" },
   "listeningRank": {
     "qqWeek": "Peringkat dengar · Minggu ini",
     "qqYear": "Peringkat dengar · Tahunan",

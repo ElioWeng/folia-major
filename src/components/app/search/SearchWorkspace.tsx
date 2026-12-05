@@ -21,6 +21,7 @@ import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
 import { useAppleMusicEmbed } from '../appleMusic/useAppleMusicEmbed';
 import AppleMusicEmbedForm from '../appleMusic/AppleMusicEmbedForm';
 import AppleMusicEmbedPlayer from '../appleMusic/AppleMusicEmbedPlayer';
+import { QishuiPasteForm, QishuiRecommendedPlaylists } from '../qishui/QishuiLinkPaste';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
 import { useSearchSources } from './searchSources';
 import { collectToScratchpad } from '../../../stores/useScratchpadStore';
@@ -126,8 +127,10 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     const { sources, activeProviderId, linkPasteSources } = useSearchSources(hasLocalSongs);
     // 粘贴链接的来源：顶栏不再是关键词搜索框，结果区也不再是搜索结果，而是粘贴框与官方嵌入播放器。
     const isLinkPasteSource = linkPasteSources.includes(searchSourceTab);
+    // 汽水在网页上没有桥：粘贴入口是它自己的表单与推荐歌单。
+    const isQishuiPaste = searchSourceTab === 'qishui';
     const embed = useAppleMusicEmbed();
-    const linkPasteHint = t('appleMusicEmbed.searchHint');
+    const linkPasteHint = isQishuiPaste ? t('qishui.pasteHint') : t('appleMusicEmbed.searchHint');
     const kinds = useMemo(() => getSearchKinds(searchSourceTab), [searchSourceTab]);
     const hasCollection = useCollectionNavigationStore(state => Boolean(state.snapshot?.stack.length));
     // 播放条浮在搜索页之上（z-60 盖过搜索页的 z-50）：有歌在播时，底部留出胶囊的净空，
@@ -201,7 +204,11 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                         <div className="flex items-center gap-4">
                             {isLinkPasteSource ? (
                                 <div className="min-w-0 flex-1">
-                                    <AppleMusicEmbedForm controls={embed} />
+                                    {isQishuiPaste ? (
+                                        <QishuiPasteForm onPlayTrack={onPlayTrack} />
+                                    ) : (
+                                        <AppleMusicEmbedForm controls={embed} />
+                                    )}
                                 </div>
                             ) : (
                                 <form
@@ -255,7 +262,9 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                         {isLinkPasteSource ? (
                             <div className="flex h-full flex-col">
                                 <div className="min-h-0 flex-1 overflow-y-auto">
-                                    {embed.target ? (
+                                    {isQishuiPaste ? (
+                                        <QishuiRecommendedPlaylists onOpenCollection={onOpenCollection} />
+                                    ) : embed.target ? (
                                         <AppleMusicEmbedPlayer controls={embed} onPlayTrack={onPlayTrack} onSeekTrack={onSeekTrack} onPauseAppPlayback={onPauseAppPlayback} />
                                     ) : (
                                         <div className="flex h-full flex-col items-center justify-center gap-6 text-center">
