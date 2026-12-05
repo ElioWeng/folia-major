@@ -12,7 +12,7 @@ export type LinkPasteTarget = { kind: 'search' } | { kind: 'settings-anchor'; an
 
 export const resolveLinkPasteTarget = (panel: LinkPastePanel | null | undefined): LinkPasteTarget => {
     const anchor = panel?.settingsAnchor;
-    if (anchor && anchor in SETTINGS_ANCHOR_DEFINITIONS) return { kind: 'settings-anchor', anchorId: anchor as SettingsAnchorId };
+    if (anchor && Object.hasOwn(SETTINGS_ANCHOR_DEFINITIONS, anchor)) return { kind: 'settings-anchor', anchorId: anchor as SettingsAnchorId };
     return { kind: 'search' };
 };
 

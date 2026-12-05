@@ -24,6 +24,12 @@ describe('resolveLinkPasteTarget', () => {
     it('sends a panel with an unknown anchor to the search page, not nowhere', () => {
         expect(resolveLinkPasteTarget({ ...panel, settingsAnchor: 'no-such-anchor' })).toEqual({ kind: 'search' });
     });
+
+    it('does not mistake prototype property names for known anchors', () => {
+        expect(resolveLinkPasteTarget({ ...panel, settingsAnchor: 'toString' })).toEqual({ kind: 'search' });
+        expect(resolveLinkPasteTarget({ ...panel, settingsAnchor: 'constructor' })).toEqual({ kind: 'search' });
+        expect(resolveLinkPasteTarget({ ...panel, settingsAnchor: 'hasOwnProperty' })).toEqual({ kind: 'search' });
+    });
 });
 
 describe('openLinkPasteTarget', () => {
