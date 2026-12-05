@@ -6,7 +6,8 @@ import type { ProviderCollection } from '@/types/onlineMusic';
 // A server playlist's tracks are cursor-paged from `/api/qishuiRecommend` (fetchQishuiPlaylistDetail,
 // global fetch double here — no real upstream). The loop trusts the upstream's hasMore/nextCursor;
 // when the cursor does not advance, or a page adds no tracks, it must stop instead of re-reading
-// the same page — forever, when the first page is empty.
+// the same page — forever, when the first page is empty. The upstream never sends has_more, so a
+// non-empty cursor plus a shortfall against the playlist's own track count also means more pages.
 
 const serverCollection = (id: string): ProviderCollection => ({
     providerId: 'qishui',
@@ -30,6 +31,9 @@ const recommendBody = (tracks: unknown[], hasMore: boolean, nextCursor: string, 
     hasMore,
     nextCursor,
 });
+// NOTE: the default above is this page's size, not a playlist total — a
+// multi-page test must pass the real total explicitly, or the loop stops at
+// the declared total after page 1 and never reaches page 2.
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -101,8 +105,8 @@ describe('server playlist paging', () => {
         const fetch = vi.fn(async (raw: string) => {
             const cursor = new URL(raw, 'http://localhost').searchParams.get('cursor');
             return Response.json(cursor === 'c2'
-                ? recommendBody([serverTrack('2'), serverTrack('3')], false, '')
-                : recommendBody([serverTrack('1'), serverTrack('2')], true, 'c2'));
+                ? recommendBody([serverTrack('2'), serverTrack('3')], false, '', 3)
+                : recommendBody([serverTrack('1'), serverTrack('2')], true, 'c2', 3));
         });
         vi.stubGlobal('fetch', fetch);
         const page = await qishuiCatalog.getPlaylistTracks!('overlapping-pages', 10, 0, serverCollection('overlapping-pages'));
@@ -116,8 +120,8 @@ describe('server playlist paging', () => {
         const fetch = vi.fn(async (raw: string) => {
             const cursor = new URL(raw, 'http://localhost').searchParams.get('cursor');
             return Response.json(cursor === 'c2'
-                ? recommendBody([serverTrack('1'), serverTrack('2')], true, 'c3')
-                : recommendBody([serverTrack('1'), serverTrack('2')], true, 'c2'));
+                ? recommendBody([serverTrack('1'), serverTrack('2')], true, 'c3', 4)
+                : recommendBody([serverTrack('1'), serverTrack('2')], true, 'c2', 4));
         });
         vi.stubGlobal('fetch', fetch);
         const page = await qishuiCatalog.getPlaylistTracks!('duplicate-page', 10, 0, serverCollection('duplicate-page'));
@@ -142,8 +146,8 @@ describe('server playlist paging', () => {
         const fetch = vi.fn(async (raw: string) => {
             const cursor = new URL(raw, 'http://localhost').searchParams.get('cursor');
             return Response.json(cursor === 'c2'
-                ? recommendBody([serverTrack('3')], false, '')
-                : recommendBody([serverTrack('1'), serverTrack('2')], true, 'c2'));
+                ? recommendBody([serverTrack('3')], false, '', 3)
+                : recommendBody([serverTrack('1'), serverTrack('2')], true, 'c2', 3));
         });
         vi.stubGlobal('fetch', fetch);
         const page = await qishuiCatalog.getPlaylistTracks!('advancing-cursor', 10, 0, serverCollection('advancing-cursor'));
@@ -154,5 +158,63 @@ describe('server playlist paging', () => {
         const again = await qishuiCatalog.getPlaylistTracks!('advancing-cursor', 2, 2, serverCollection('advancing-cursor'));
         expect(fetch).toHaveBeenCalledTimes(2);
         expect(again.items.map(song => song.id)).toEqual(['3']);
+    });
+
+    it('pages forward when hasMore is false but the cursor is non-empty and tracks are short of trackCount', async () => {
+        stubWebRuntime();
+        // The reported case: a 50-track list whose page 1 returns 43 distinct
+        // tracks with hasMore false. The last 7 only come from page 2, and
+        // reaching the declared total stops the read even though page 2 still
+        // hands back a non-empty cursor.
+        const page1 = Array.from({ length: 43 }, (_, i) => serverTrack(String(i + 1)));
+        const page2 = Array.from({ length: 7 }, (_, i) => serverTrack(String(44 + i)));
+        const fetch = vi.fn(async (raw: string) => {
+            const cursor = new URL(raw, 'http://localhost').searchParams.get('cursor');
+            return Response.json(cursor === 'c2'
+                ? recommendBody(page2, false, 'c3', 50)
+                : recommendBody(page1, false, 'c2', 50));
+        });
+        vi.stubGlobal('fetch', fetch);
+        const page = await qishuiCatalog.getPlaylistTracks!('short-of-count', 50, 0, serverCollection('short-of-count'));
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(page.items).toHaveLength(50);
+        expect(page.items.map(song => song.id)).toEqual(Array.from({ length: 50 }, (_, i) => String(i + 1)));
+        expect(page.hasMore).toBe(false);
+    });
+
+    it('does not spend an extra read on a non-empty cursor when the first page is empty', async () => {
+        stubWebRuntime();
+        const fetch = vi.fn(async () => Response.json(recommendBody([], false, '44', 50)));
+        vi.stubGlobal('fetch', fetch);
+        const page = await qishuiCatalog.getPlaylistTracks!('empty-first-page', 10, 0, serverCollection('empty-first-page'));
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(page.items).toEqual([]);
+        expect(page.hasMore).toBe(false);
+    });
+
+    it('stops when the cursor does not advance even though tracks are short of trackCount', async () => {
+        stubWebRuntime();
+        const fetch = vi.fn(async (raw: string) => {
+            const cursor = new URL(raw, 'http://localhost').searchParams.get('cursor');
+            return Response.json(cursor === 'c2'
+                ? recommendBody([serverTrack('3')], false, 'c2', 10)
+                : recommendBody([serverTrack('1'), serverTrack('2')], false, 'c2', 10));
+        });
+        vi.stubGlobal('fetch', fetch);
+        const page = await qishuiCatalog.getPlaylistTracks!('stalled-with-shortfall', 10, 0, serverCollection('stalled-with-shortfall'));
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(page.items.map(song => song.id)).toEqual(['1', '2', '3']);
+        expect(page.hasMore).toBe(false);
+    });
+
+    it('stops at the declared total even when the upstream claims more', async () => {
+        stubWebRuntime();
+        const fetch = vi.fn(async () => Response.json(recommendBody(
+            [serverTrack('1'), serverTrack('2')], true, 'c2', 2)));
+        vi.stubGlobal('fetch', fetch);
+        const page = await qishuiCatalog.getPlaylistTracks!('count-reached', 10, 0, serverCollection('count-reached'));
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(page.items.map(song => song.id)).toEqual(['1', '2']);
+        expect(page.hasMore).toBe(false);
     });
 });

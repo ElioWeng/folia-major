@@ -78,14 +78,25 @@ const readServerPlaylistTracks = async (
         // The entry is still stored, with hasMore off, so a later read does
         // not try the same dead page again.
         const stalled = freshTracks.length === 0 || newTracks.length === 0 || page.nextCursor === cursorBefore;
+        const trackCount = page.playlist?.trackCount ?? entry.trackCount;
+        const fetched = entry.tracks.length + newTracks.length;
+        // The upstream never sends has_more, so a non-empty cursor plus a
+        // shortfall against the playlist's own track count is the only signal
+        // that another page exists: page 1 of a 50-track list can return 43
+        // distinct tracks with hasMore false, and the last 7 only come from
+        // page 2. The stall checks above still win — an empty first page, a
+        // page that adds nothing, or a cursor that did not move all stop
+        // here — so a 0-track list never spends an extra read on its
+        // non-empty cursor, and reaching the declared total stops the read
+        // even if the upstream claimed more.
+        const moreByCount = page.nextCursor !== '' && trackCount !== undefined && fetched < trackCount;
+        const complete = trackCount !== undefined && fetched >= trackCount;
         entry = {
             tracks: [...entry.tracks, ...newTracks],
             nextCursor: page.nextCursor,
-            hasMore: stalled ? false : page.hasMore,
+            hasMore: stalled || complete ? false : page.hasMore || moreByCount,
             fetchedAt: Date.now(),
-            ...(page.playlist?.trackCount !== undefined
-                ? { trackCount: page.playlist.trackCount }
-                : entry.trackCount !== undefined ? { trackCount: entry.trackCount } : {}),
+            ...(trackCount !== undefined ? { trackCount } : {}),
         };
         storeServerPlaylist(id, entry);
         if (stalled) break;
