@@ -2023,7 +2023,13 @@ export default {
     "kindPlaylist": "Playlists",
     "resultCount": "{{n}} found",
     "trackCount": "{{n}} tracks",
-    "playCount": "{{n}} plays"
+    "playCount": "{{n}} plays",
+    "pastePlaceholder": "Paste a {{provider}} song or playlist link",
+    "pasteGo": "Open",
+    "pasteEmpty": "Paste a song or playlist link first",
+    "pasteNotFound": "That song or playlist could not be found",
+    "pasteUnsupported": "This link is not a song or playlist link this source opens",
+    "pasteFailed": "Could not resolve the link — check your network and try again"
   },
   "personalFmMode": {
     "openPicker": "Switch the Personal FM mode",

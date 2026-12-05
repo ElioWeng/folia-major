@@ -2023,7 +2023,13 @@ export default {
     "kindPlaylist": "Danh sách phát",
     "resultCount": "Tìm thấy {{n}}",
     "trackCount": "{{n}} bài",
-    "playCount": "{{n}} lượt phát"
+    "playCount": "{{n}} lượt phát",
+    "pastePlaceholder": "Dán liên kết bài hát hoặc danh sách phát của {{provider}}",
+    "pasteGo": "Mở",
+    "pasteEmpty": "Hãy dán liên kết bài hát hoặc danh sách phát trước",
+    "pasteNotFound": "Không tìm thấy bài hát hoặc danh sách phát đó",
+    "pasteUnsupported": "Liên kết này không phải là liên kết bài hát hoặc danh sách phát mà nguồn này có thể mở",
+    "pasteFailed": "Không thể phân giải liên kết — hãy kiểm tra mạng và thử lại"
   },
   "personalFmMode": {
     "openPicker": "Chuyển chế độ FM cá nhân",

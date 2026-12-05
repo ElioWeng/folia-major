@@ -71,13 +71,13 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(checkSpotifyWebLogin('another-state')).toEqual({ state: 'expired' });
     });
 
-    it('builds the authorize URL with the four scopes and the fixed redirect URI', async () => {
+    it('builds the authorize URL with the six scopes and the fixed redirect URI', async () => {
         const { key, challenge } = await createSpotifyWebLogin();
         const url = new URL(getSpotifyWebAuthorizeUrl(key, challenge));
         expect(`${url.origin}${url.pathname}`).toBe('https://accounts.spotify.com/authorize');
         expect(url.searchParams.get('response_type')).toBe('code');
         expect(url.searchParams.get('client_id')).toBe('fake-client-id');
-        expect(url.searchParams.get('scope')).toBe('streaming user-read-email user-read-private user-modify-playback-state');
+        expect(url.searchParams.get('scope')).toBe('streaming user-read-email user-read-private user-modify-playback-state playlist-read-private user-library-read');
         expect(url.searchParams.get('code_challenge_method')).toBe('S256');
         expect(url.searchParams.get('code_challenge')).toBe(challenge);
         expect(url.searchParams.get('redirect_uri')).toBe('https://folia-major-rho-topaz.vercel.app/');
@@ -163,6 +163,17 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(body.get('client_id')).toBe('fake-client-id');
         expect(body.get('code_verifier')).toMatch(/^[A-Za-z0-9]{64}$/);
         expect(checkSpotifyWebLogin(key)).toEqual({ state: 'confirmed' });
+    });
+
+    it('still exchanges a code when the token answer carries the old four scopes', async () => {
+        // 加 scope 不改换 token 的解析：旧账号在重新授权之前拿到的回答仍只有四个 scope，也要换成功。
+        const { key } = await createSpotifyWebLogin();
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, tokenResponse({
+            scope: 'streaming user-read-email user-read-private user-modify-playback-state',
+        })) as unknown as Response);
+        window.history.replaceState(null, '', `/?code=fake-code&state=${key}`);
+        expect(await drainSpotifyWebRedirect()).toBe('exchanged');
+        expect(readSpotifyWebSession()).toMatchObject({ accessToken: 'fake-access-token', refreshToken: 'fake-refresh-token' });
     });
 
     it('exchanges the callback code when the PKCE record came from another tab', async () => {

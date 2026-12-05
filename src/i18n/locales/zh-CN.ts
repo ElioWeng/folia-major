@@ -2023,7 +2023,13 @@ export default {
     "kindPlaylist": "歌单",
     "resultCount": "共 {{n}} 条",
     "trackCount": "{{n}} 首",
-    "playCount": "{{n}} 次播放"
+    "playCount": "{{n}} 次播放",
+    "pastePlaceholder": "粘贴{{provider}}的歌曲或歌单链接",
+    "pasteGo": "打开",
+    "pasteEmpty": "先粘贴一个歌曲或歌单链接",
+    "pasteNotFound": "找不到这首歌或这个歌单",
+    "pasteUnsupported": "这个链接不是该来源能打开的歌曲或歌单链接",
+    "pasteFailed": "解析失败，请检查网络后重试"
   },
   "personalFmMode": {
     "openPicker": "切换私人 FM 模式",

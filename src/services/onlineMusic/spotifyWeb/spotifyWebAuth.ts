@@ -28,11 +28,13 @@ export const SPOTIFY_WEB_ACCOUNTS_BASE = 'https://accounts.spotify.com';
 export const SPOTIFY_WEB_REDIRECT_URI = 'https://folia-major-rho-topaz.vercel.app/';
 
 /**
- * 权限最小集：播放（Web Playback SDK 需要 `streaming`，启动播放的 Web API
- * 调用需要 `user-modify-playback-state`）、读邮箱与账号类型。歌单/曲库不在
- * 框架的能力里，所以不申请 `playlist-*` / `user-library-*`。
+ * 权限：播放（Web Playback SDK 需要 `streaming`，启动播放的 Web API
+ * 调用需要 `user-modify-playback-state`）、读邮箱与账号类型，再加只读的
+ * 歌单与喜欢列表（`playlist-read-private`、`user-library-read`）。喜欢的
+ * 歌写入另有 scope，本次只读，不申请。加 scope 后旧 token 不自动升级，
+ * 账号须重新授权才有新权限。
  */
-export const SPOTIFY_WEB_SCOPES = 'streaming user-read-email user-read-private user-modify-playback-state';
+export const SPOTIFY_WEB_SCOPES = 'streaming user-read-email user-read-private user-modify-playback-state playlist-read-private user-library-read';
 
 export const SPOTIFY_WEB_NEEDS_CLIENT_ID = 'Spotify Web needs a Client ID';
 

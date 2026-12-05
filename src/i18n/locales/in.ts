@@ -2023,7 +2023,13 @@ export default {
     "kindPlaylist": "Playlist",
     "resultCount": "{{n}} ditemukan",
     "trackCount": "{{n}} lagu",
-    "playCount": "{{n}} kali diputar"
+    "playCount": "{{n}} kali diputar",
+    "pastePlaceholder": "Tempel tautan lagu atau playlist {{provider}}",
+    "pasteGo": "Buka",
+    "pasteEmpty": "Tempel tautan lagu atau playlist terlebih dahulu",
+    "pasteNotFound": "Lagu atau playlist itu tidak ditemukan",
+    "pasteUnsupported": "Tautan ini bukan tautan lagu atau playlist yang dapat dibuka sumber ini",
+    "pasteFailed": "Tidak dapat mengurai tautan — periksa jaringan Anda dan coba lagi"
   },
   "personalFmMode": {
     "openPicker": "Ganti mode FM Pribadi",

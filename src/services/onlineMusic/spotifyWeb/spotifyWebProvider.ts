@@ -1,4 +1,5 @@
-import type { LoginState, OnlineMusicProvider, ProviderPage } from '../../../types/onlineMusic';
+import type { UnifiedSong } from '../../../types';
+import type { LoginState, OnlineMusicProvider, ProviderPage, SearchLinkPasteResolution } from '../../../types/onlineMusic';
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import { createProviderSongMetadata } from '../../../utils/songMetadata';
 import {
@@ -15,6 +16,8 @@ import {
 } from './spotifyWebAuth';
 import { getSpotifyWebTransportAvailability, requestSpotifyWeb } from './spotifyWebTransport';
 import { describeSpotifyWebFailure } from './spotifyWebFailure';
+import { spotifyWebCatalog, spotifyWebLibrary } from './spotifyWebLibrary';
+import { parseSpotifyWebLink } from './spotifyWebLinkPaste';
 import {
     normalizeSpotifyWebCollection,
     normalizeSpotifyWebSong,
@@ -29,17 +32,28 @@ import { disconnectSpotifyWebPlayer, spotifyWebExternalPlayback } from './spotif
 // (see spotifyWebAuth.ts). This does not reuse the desktop `spotify` provider: that one
 // runs librespot (a Node native module) and Spotify's own undocumented partner APIs,
 // neither of which can run in a browser.
-// Two things this provider deliberately does not have: a `playback` member (the audio is
-// DRM-protected and sounds inside the Web Playback SDK's own player, which `externalPlayback`
-// steers, and only for a Premium subscriber) and a `lyrics` member (the Web API has no lyrics
-// endpoint; lyrics for its songs come from Folia's automatic matching against other sources,
-// as for any provider without lyrics).
+// One thing this provider deliberately does not have is a `lyrics` member (the Web API has
+// no lyrics endpoint; lyrics for its songs come from Folia's automatic matching against other
+// sources, as for any provider without lyrics). Its `playback` member is detail-only: it
+// looks a song up by id (`getSongDetail`) for matching and pasted links, but hands out no
+// audio address — the audio is DRM-protected and sounds inside the Web Playback SDK's own
+// player, which `externalPlayback` steers, and only for a Premium subscriber.
+// 按 id 查一首歌：查不到（404）回 null，不把“没有这首歌”报成请求失败；
+// 其余失败照常抛。`search.resolvePastedLink` 与 `playback.getSongDetail` 共用它。
+const fetchSpotifyWebSongDetail = async (id: string): Promise<UnifiedSong | null> => {
+    try {
+        return normalizeSpotifyWebSong(await requestSpotifyWeb('song_detail', { id }));
+    } catch (error) {
+        if (error instanceof OnlineProviderError && error.httpStatus === 404) return null;
+        throw error;
+    }
+};
 export const spotifyWebProvider: OnlineMusicProvider = {
     id: 'spotifyWeb', displayName: 'Spotify', shortName: 'Spotify', shortNameKey: 'onlineProviderName.spotifyWeb', mark: { letter: 'S', color: '#22c55e' },
     getAvailability: getSpotifyWebTransportAvailability,
     capabilities: { search: true, playback: false, externalPlayback: true, lyrics: false, wordByWordLyrics: false, auth: true,
-        userLibrary: false, playlists: false, albums: false, artists: false, recommendations: false,
-        mutations: false },
+        userLibrary: true, playlists: true, albums: false, artists: false, recommendations: false,
+        mutations: false, songDetail: true, searchLinkPaste: true },
     normalizeSong: normalizeSpotifyWebSong, normalizeUser: normalizeSpotifyWebUser, normalizeCollection: normalizeSpotifyWebCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeSpotifyWebFailure,
@@ -60,7 +74,34 @@ export const spotifyWebProvider: OnlineMusicProvider = {
             });
             return { ...page, items };
         },
+        // 粘贴链接解析：单曲取元数据后进队列准备（不直接播，实际播放由跨源匹配接管），
+        // 歌单进歌单页；专辑与歌手链接本次只解析、不打开。
+        async resolvePastedLink(text): Promise<SearchLinkPasteResolution> {
+            const parsed = parseSpotifyWebLink(text);
+            if (!parsed) return { kind: 'unsupported', reason: 'no-link-or-id' };
+            if (parsed.kind === 'track') {
+                const song = await fetchSpotifyWebSongDetail(parsed.id);
+                return song ? { kind: 'track', song } : { kind: 'unsupported', reason: 'not-found' };
+            }
+            if (parsed.kind === 'playlist') {
+                const collection = await spotifyWebCatalog.getPlaylistDetail?.(parsed.id);
+                return collection ? { kind: 'playlist', collection } : { kind: 'unsupported', reason: 'not-found' };
+            }
+            return { kind: 'unsupported', reason: 'unsupported-kind' };
+        },
     },
+    // 只有按 id 查歌：`getAudioSource` 没有地址可给，回 null（和没有这个成员时
+    // `omni.getAudioSource` 的回答一样）；全曲仍走 `externalPlayback` 的 SDK 播放器。
+    playback: {
+        async getSongDetail(id) {
+            return fetchSpotifyWebSongDetail(String(id));
+        },
+        getAudioSource() {
+            return Promise.resolve(null);
+        },
+    },
+    library: spotifyWebLibrary,
+    catalog: spotifyWebCatalog,
     externalPlayback: spotifyWebExternalPlayback,
     auth: {
         describeLoginFailure(_step, error) {

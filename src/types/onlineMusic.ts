@@ -55,6 +55,11 @@ export interface ProviderCapabilities {
      * and plays it in the provider's official embed player instead.
      */
     linkPaste?: boolean;
+    /**
+     * The provider's search page also takes a pasted share link next to keyword
+     * search; the link resolves through `search.resolvePastedLink`.
+     */
+    searchLinkPaste?: boolean;
     playback: boolean;
     lyrics: boolean;
     auth: boolean;
@@ -411,7 +416,21 @@ export interface OnlineSearchProvider {
      * opens. Left out where the platform has no playlist search.
      */
     searchPlaylists?(query: string, limit: number, offset: number): Promise<ProviderPage<ProviderCollection>>;
+    /**
+     * Resolve a pasted share link into a track to queue or a playlist to open.
+     * Left out where the provider takes no pasted links on its search page.
+     */
+    resolvePastedLink?(text: string): Promise<SearchLinkPasteResolution>;
 }
+
+/**
+ * What a pasted share link resolves to at one provider: a track to queue, a
+ * playlist to open, or nothing usable (with the reason, for the paste box).
+ */
+export type SearchLinkPasteResolution =
+    | { kind: 'track'; song: UnifiedSong }
+    | { kind: 'playlist'; collection: ProviderCollection }
+    | { kind: 'unsupported'; reason: 'no-link-or-id' | 'not-found' | 'unsupported-kind' };
 
 /**
  * Options for looking a song up by id: `country` is the storefront

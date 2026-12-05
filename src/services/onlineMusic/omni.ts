@@ -27,6 +27,7 @@ import type {
     OmniSongDetail,
     OmniSongReplacement,
     OmniUser,
+    SearchLinkPasteResolution,
     OnlineAuthProvider,
     OnlineFailureOperation,
     OnlineMusicProvider,
@@ -644,6 +645,26 @@ export const omni = {
         const provider = getOnlineMusicProvider(providerId);
         if (!provider || !providerSupports(provider, 'linkPaste')) return false;
         return provider.getAvailability?.().configured !== true;
+    },
+
+    /**
+     * Whether this provider's search page also takes a pasted share link next to
+     * keyword search (`capabilities.searchLinkPaste`); an id that is not a
+     * provider answers false.
+     */
+    supportsSearchLinkPaste(providerId: OmniProviderId): boolean {
+        const provider = getOnlineMusicProvider(providerId);
+        return providerSupports(provider, 'searchLinkPaste');
+    },
+
+    /**
+     * Resolve a pasted share link at one provider into a track to queue or a
+     * playlist to open. A provider without a resolver answers `unsupported`;
+     * unparseable text is `unsupported` too, never a fabricated song.
+     */
+    async resolvePastedLink(providerId: OmniProviderId, text: string): Promise<SearchLinkPasteResolution> {
+        return requireOnlineMusicProvider(providerId).search?.resolvePastedLink?.(text)
+            ?? { kind: 'unsupported', reason: 'no-link-or-id' };
     },
 
     // Albums or playlists found at one provider (`getProviderSearchKinds` says which it finds); an

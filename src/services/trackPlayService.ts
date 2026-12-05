@@ -353,7 +353,7 @@ export const resolveTrackShare = async (
 /**
  * A resolved payload back into a `UnifiedSong` for the normal play path.
  * NetEase, and Qishui on the web: both resolve through `/api/track`, and the
- * Qishui provider's web playback adapter plays exactly this `sourceRef`
+ * web playback adapter plays exactly this `sourceRef`
  * through omni. Apple Music payloads are trial clips (their own preview
  * mode plays them), so they stay payloads — never faked into another provider.
  * The result is a `UnifiedSong`: the payload always carries its `sourceRef`.
