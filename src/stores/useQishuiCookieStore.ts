@@ -23,7 +23,7 @@ export const maskQishuiCookie = (cookie: string): string => {
     return tail ? `••••${tail}` : '';
 };
 
-/** 读出已绑定的 Cookie（没有返回 null）。只在调 /api/track 的汽水请求时读。 */
+/** 读出已绑定的 Cookie（没有返回 null）。读的地方只有两处：调 /api/track 的汽水请求，和登录窗口问绑定状态（只取掩码上屏，完整值不进界面）。 */
 export const getQishuiCookie = (): string | null => {
     const stored = getStoredString(QISHUI_COOKIE_KEY, '');
     return stored ? stored : null;
