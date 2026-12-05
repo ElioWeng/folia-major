@@ -59,14 +59,27 @@ const readServerPlaylistTracks = async (
         const page = await fetchQishuiPlaylistDetail(id, SERVER_PLAYLIST_PAGE_SIZE,
             entry.nextCursor ? entry.nextCursor : undefined, { playlistType });
         const freshTracks = page.tracks.map(normalizeQishuiServerTrack);
+        // The upstream cursor is a mixed-feed offset, not a track count, so
+        // a page can re-read tracks already pulled (a cursor one step off the
+        // page boundary re-reads nearly the whole first page). Merge by track
+        // id, first read wins, order kept; a page that adds nothing new is a
+        // stall just like an empty page or a cursor that did not move.
+        const seen = new Set(entry.tracks.map(track => track.id));
+        const newTracks = freshTracks.filter(track => {
+            if (seen.has(track.id)) return false;
+            // A page can repeat a track within itself too: remember the ids
+            // this page already accepted, not just the earlier pages'.
+            seen.add(track.id);
+            return true;
+        });
         // The upstream said there is more, but this page adds nothing, or its
         // cursor did not move on from the one this read used: there is no next
         // page to reach, so stop here instead of re-reading the same page.
         // The entry is still stored, with hasMore off, so a later read does
         // not try the same dead page again.
-        const stalled = freshTracks.length === 0 || page.nextCursor === cursorBefore;
+        const stalled = freshTracks.length === 0 || newTracks.length === 0 || page.nextCursor === cursorBefore;
         entry = {
-            tracks: [...entry.tracks, ...freshTracks],
+            tracks: [...entry.tracks, ...newTracks],
             nextCursor: page.nextCursor,
             hasMore: stalled ? false : page.hasMore,
             fetchedAt: Date.now(),
@@ -108,23 +121,17 @@ export const qishuiCatalog: OnlineCatalogProvider = {
     async getPlaylistDetail(id, collection) {
         if (id === RECENT_ID) return recentCollection();
         if (isQishuiWebRuntime() && isServerPlaylist(collection)) {
-            const { playlist, tracks, hasMore, nextCursor } = await fetchQishuiPlaylistDetail(String(id), 1, undefined, {
+            const { playlist } = await fetchQishuiPlaylistDetail(String(id), 1, undefined, {
                 playlistType: typeof collection?.providerData?.playlistType === 'number'
                     ? collection.providerData.playlistType
                     : undefined,
             });
             if (!playlist) return null;
-            // This read already pulled the first track: keep it, with the cursor
-            // it came with, so the tracks read that follows continues from there
-            // instead of re-reading the first page from the top. fetchedAt and
-            // trackCount mean the same as at the tracks read's own write.
-            storeServerPlaylist(String(id), {
-                tracks: tracks.map(normalizeQishuiServerTrack),
-                nextCursor,
-                hasMore,
-                fetchedAt: Date.now(),
-                ...(playlist.trackCount !== undefined ? { trackCount: playlist.trackCount } : {}),
-            });
+            // The tracks from this count=1 read are deliberately NOT seeded
+            // into the cache: count is a mixed-feed window, not a track count,
+            // so the read usually returns 0 tracks with nextCursor '1', and
+            // continuing from that cursor re-reads the first page almost
+            // whole. The tracks read below always starts from the top.
             return {
                 ...normalizeQishuiServerPlaylist(playlist),
                 ...(collection ?? {}),

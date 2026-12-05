@@ -49,6 +49,43 @@ const qishuiDetail = {
         album: { id: '6817324312773543938', name: '起风了' },
         audio_url: 'https://v3-luna.douyinvod.example/audio.mp4?a=1&mime_type=audio_mp4',
         lyric: '[25810,2810]<0,370,0>这<600,310,0>一',
+        // Live shape 2026-12-05 (local qishui-api, anonymous): the full length
+        // and the preview marker live only in raw — the served audio is the
+        // 60-second preview (media_id == preview.vid), not the full track.
+        raw: {
+            seo_track: {
+                track: {
+                    duration: 325868,
+                    vid: 'v10ad6aa0000c0ffplfkgcg6t3sb0vhg',
+                    preview: { duration: 60047, vid: 'v10ad6g50000d3nl1tfog65ogcko95qg' },
+                },
+            },
+            track_player: { media_id: 'v10ad6g50000d3nl1tfog65ogcko95qg' },
+        },
+    },
+};
+
+// Same upstream shape, but the served audio is the full track: media_id is
+// the full vid even though a preview object is present (南来北往 · 花粥,
+// track 7037392736646858766, live 2026-12-05).
+const qishuiDetailFullTrack = {
+    code: 0,
+    data: {
+        ...qishuiDetail.data,
+        track_id: '7037392736646858766',
+        name: '南来北往',
+        artists: [{ id: '7037392736646858767', name: '花粥' }],
+        album: { id: '7037392736646858768', name: '南来北往' },
+        raw: {
+            seo_track: {
+                track: {
+                    duration: 181342,
+                    vid: 'v03ad6g10000cdvm0ojc77u63604poog',
+                    preview: { duration: 30047, vid: 'v02ad6g10000cbfl4orc77u29gi5fvug' },
+                },
+            },
+            track_player: { media_id: 'v03ad6g10000cdvm0ojc77u63604poog' },
+        },
     },
 };
 
@@ -199,7 +236,7 @@ describe('track handler: Qishui share links', () => {
 });
 
 describe('track handler: Qishui track', () => {
-    it('aggregates detail + lyric + audio info into a full-track payload', async () => {
+    it('aggregates detail + lyric + audio info, marking the served 60-second preview as a preview', async () => {
         const { fetchImpl } = createQishuiFetch();
         const { res, body } = await run(
             { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
@@ -211,9 +248,180 @@ describe('track handler: Qishui track', () => {
         expect(body.title).toBe('起风了');
         expect(body.artist).toBe('买辣椒也用券');
         expect(body.audioUrl).toContain('douyinvod.example');
-        expect(body.preview).toBe(false);
+        // The served audio is the 60-second preview (media_id == preview.vid),
+        // while the full track is 325868ms: the payload must say so honestly,
+        // and the player shows the trial notice instead of a full track.
+        expect(body.durationMs).toBe(325868);
+        expect(body.preview).toBe(true);
         expect(body.lyrics.lyricFormat).toBe('luna');
         expect(body.lyrics.lrc).toContain('[25810,2810]<0,370,0>');
+    });
+
+    it('marks a full track as not a preview even when the upstream carries a preview object', async () => {
+        const { fetchImpl } = createQishuiFetch({ detail: qishuiDetailFullTrack });
+        const { res, body } = await run(
+            { method: 'GET', url: '/api/track?provider=qishui&id=7037392736646858766' },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.title).toBe('南来北往');
+        expect(body.durationMs).toBe(181342);
+        expect(body.preview).toBe(false);
+    });
+
+    it('reports durationMs 0 and no preview when the upstream detail carries no raw block', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            detail: { ...qishuiDetail, data: { ...qishuiDetail.data, raw: undefined } },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.durationMs).toBe(0);
+        expect(body.preview).toBe(false);
+    });
+
+    it('reads a string duration the same as a number', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            detail: {
+                ...qishuiDetail,
+                data: {
+                    ...qishuiDetail.data,
+                    raw: {
+                        seo_track: { track: { duration: '325868', vid: 'v-full', preview: { duration: 60047, vid: 'v-prev' } } },
+                        track_player: { media_id: 'v-prev' },
+                    },
+                },
+            },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.durationMs).toBe(325868);
+        expect(body.preview).toBe(true);
+    });
+
+    it('judges a preview by the served file length when no media_id is served', async () => {
+        // Real upstream shape: video_model is a JSON string carrying
+        // video_duration in seconds (verified live 2026-12-05).
+        const detailWithVideoDuration = (videoDuration: number, asString = true) => ({
+            ...qishuiDetail,
+            data: {
+                ...qishuiDetail.data,
+                raw: {
+                    seo_track: { track: { duration: 325868, vid: 'v-full', preview: { duration: 60047, vid: 'v-prev' } } },
+                    track_player: { video_model: asString ? JSON.stringify({ video_duration: videoDuration }) : { video_duration: videoDuration } },
+                },
+            },
+        });
+        const preview = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            createQishuiFetch({ detail: detailWithVideoDuration(60.001) }).fetchImpl,
+        );
+        expect(preview.res.statusCode).toBe(200);
+        expect(preview.body.preview).toBe(true);
+        const full = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            createQishuiFetch({ detail: detailWithVideoDuration(325.9) }).fetchImpl,
+        );
+        expect(full.res.statusCode).toBe(200);
+        expect(full.body.preview).toBe(false);
+        const objectForm = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            createQishuiFetch({ detail: detailWithVideoDuration(60.001, false) }).fetchImpl,
+        );
+        expect(objectForm.body.preview).toBe(true);
+        const brokenJson = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            createQishuiFetch({
+                detail: {
+                    ...qishuiDetail,
+                    data: {
+                        ...qishuiDetail.data,
+                        raw: {
+                            seo_track: { track: { duration: 325868, vid: 'v-full', preview: { duration: 60047, vid: 'v-prev' } } },
+                            track_player: { video_model: '{not json' },
+                        },
+                    },
+                },
+            }).fetchImpl,
+        );
+        expect(brokenJson.res.statusCode).toBe(200);
+        // Unparseable video_model falls through to the duration comparison.
+        expect(brokenJson.body.preview).toBe(true);
+    });
+
+    it('judges a preview by the served vid even when the preview object is missing', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            detail: {
+                ...qishuiDetail,
+                data: {
+                    ...qishuiDetail.data,
+                    raw: {
+                        seo_track: { track: { duration: 200000, vid: 'v-full' } },
+                        track_player: { media_id: 'v-something-else' },
+                    },
+                },
+            },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.preview).toBe(true);
+    });
+
+    it('calls a 60-second trial of a 65-second song a preview, not a full track', async () => {
+        const { fetchImpl } = createQishuiFetch({
+            detail: {
+                ...qishuiDetail,
+                data: {
+                    ...qishuiDetail.data,
+                    raw: {
+                        seo_track: { track: { duration: 65000, vid: 'v-full', preview: { duration: 60000, vid: 'v-prev' } } },
+                        track_player: {},
+                    },
+                },
+            },
+        });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.durationMs).toBe(65000);
+        expect(body.preview).toBe(true);
+    });
+
+    it('passes the preview start offset through as clipStartMs, only for previews', async () => {
+        const detailWithStart = {
+            ...qishuiDetail,
+            data: {
+                ...qishuiDetail.data,
+                raw: {
+                    seo_track: { track: { duration: 226813, vid: 'v-full', preview: { duration: 30001, vid: 'v-prev', start: 35520 } } },
+                    track_player: { media_id: 'v-prev' },
+                },
+            },
+        };
+        const { fetchImpl } = createQishuiFetch({ detail: detailWithStart });
+        const { res, body } = await run(
+            { method: 'GET', url: `/api/track?provider=qishui&id=${TRACK_ID}` },
+            fetchImpl,
+        );
+        expect(res.statusCode).toBe(200);
+        expect(body.preview).toBe(true);
+        expect(body.clipStartMs).toBe(35520);
+        const full = await run(
+            { method: 'GET', url: '/api/track?provider=qishui&id=7037392736646858766' },
+            createQishuiFetch({ detail: qishuiDetailFullTrack }).fetchImpl,
+        );
+        expect(full.body.preview).toBe(false);
+        expect(full.body).not.toHaveProperty('clipStartMs');
     });
 
     it('fails an encrypted track with 422 track_encrypted, never decrypting', async () => {

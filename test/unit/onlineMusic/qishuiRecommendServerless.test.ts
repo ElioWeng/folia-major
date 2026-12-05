@@ -146,6 +146,55 @@ describe('fetchRecommendedPlaylists', () => {
         const result = await client.fetchRecommendedPlaylists(10, undefined);
         expect(result).toEqual({ ok: false, status: 503, code: 'qishui_api_not_configured', message: expect.any(String) });
     });
+
+    it('appends the image template suffix a Luna CDN cover needs', async () => {
+        const body = {
+            code: 0,
+            data: {
+                playlists: [
+                    {
+                        id: '1',
+                        title: 'Douyin image object',
+                        url_cover: {
+                            uri: 'ies-music/cover.jpg',
+                            urls: ['https://p3-luna.douyinpic.com/img/'],
+                            template_prefix: 'tplv-b829550vbb',
+                        },
+                    },
+                    {
+                        id: '2',
+                        title: 'Top-level string, template only in nested raw',
+                        cover_url: 'https://p3-luna.douyinpic.com/img/ies-music/other.jpg',
+                        raw: { url_cover: { template_prefix: 'tplv-b829550vbb' } },
+                    },
+                    {
+                        id: '3',
+                        title: 'Already suffixed',
+                        cover_url: 'https://p3-luna.douyinpic.com/img/ies-music/done.jpg~tplv-b829550vbb-image.image',
+                        raw: { url_cover: { template_prefix: 'tplv-b829550vbb' } },
+                    },
+                    {
+                        id: '4',
+                        title: 'No template anywhere',
+                        cover_url: 'https://cover.example/plain.jpg',
+                    },
+                ],
+                has_more: false,
+                next_cursor: '',
+            },
+        };
+        const fetchImpl: TrackFetch = async () => jsonResponse(body);
+        const client = createQishuiClient({ base: QISHUI_BASE, fetchImpl });
+        const result = await client.fetchRecommendedPlaylists(10, undefined);
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.playlists.map(entry => entry.coverUrl)).toEqual([
+            'https://p3-luna.douyinpic.com/img/ies-music/cover.jpg~tplv-b829550vbb-image.image',
+            'https://p3-luna.douyinpic.com/img/ies-music/other.jpg~tplv-b829550vbb-image.image',
+            'https://p3-luna.douyinpic.com/img/ies-music/done.jpg~tplv-b829550vbb-image.image',
+            'https://cover.example/plain.jpg',
+        ]);
+    });
 });
 
 describe('fetchPlaylistDetail', () => {
@@ -183,6 +232,70 @@ describe('fetchPlaylistDetail', () => {
         const result = await client.fetchPlaylistDetail('not-a-number', 20, undefined);
         expect(calls).toHaveLength(0);
         expect(result).toEqual({ ok: false, status: 400, code: 'invalid_request', message: expect.any(String) });
+    });
+
+    it('reads hasMore from raw when the fork drops the top-level flag', async () => {
+        // The live fork's normalizePlaylistDetail returns has_more only inside
+        // raw (verified 2026-12-05): a detail body without a top-level flag
+        // must still page forward.
+        const body = {
+            ...detailBody,
+            data: { ...detailBody.data, has_more: undefined, raw: { has_more: true }, next_cursor: 'c2' },
+        };
+        const fetchImpl: TrackFetch = async () => jsonResponse(body);
+        const client = createQishuiClient({ base: QISHUI_BASE, fetchImpl });
+        const result = await client.fetchPlaylistDetail(PLAYLIST_ID, 20, undefined);
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.hasMore).toBe(true);
+        expect(result.nextCursor).toBe('c2');
+    });
+
+    it('suffices album covers with the playlist template when albums carry no template of their own', async () => {
+        // Live album shape 2026-12-05: {id, name, cover_url, release_date} —
+        // no url_cover, no raw — so the album template can only come from the
+        // playlist's own raw.url_cover.
+        const body = {
+            code: 0,
+            data: {
+                playlist: {
+                    id: PLAYLIST_ID,
+                    title: '晚安歌单',
+                    cover_url: 'https://p3-luna.douyinpic.com/img/ies-music/list.jpg',
+                    raw: { url_cover: { template_prefix: 'tplv-b829550vbb' } },
+                },
+                media_resources: [
+                    {
+                        id: 'r1',
+                        type: 'track',
+                        track: {
+                            id: TRACK_ID,
+                            name: '起风了',
+                            duration: 322,
+                            artists: [],
+                            album: {
+                                id: '6817324312773543938',
+                                name: '起风了',
+                                cover_url: 'https://p3-luna.douyinpic.com/img/tos-cn-v-2774c002/okgAbEdDrBAerDH4CDBUAUOBFAdIQIfZot6ALi',
+                            },
+                        },
+                    },
+                ],
+                has_more: false,
+                next_cursor: '',
+            },
+        };
+        const fetchImpl: TrackFetch = async () => jsonResponse(body);
+        const client = createQishuiClient({ base: QISHUI_BASE, fetchImpl });
+        const result = await client.fetchPlaylistDetail(PLAYLIST_ID, 20, undefined);
+        expect(result.ok).toBe(true);
+        if (!result.ok) return;
+        expect(result.playlist?.coverUrl).toBe(
+            'https://p3-luna.douyinpic.com/img/ies-music/list.jpg~tplv-b829550vbb-image.image',
+        );
+        expect(result.tracks[0]?.album?.coverUrl).toBe(
+            'https://p3-luna.douyinpic.com/img/tos-cn-v-2774c002/okgAbEdDrBAerDH4CDBUAUOBFAdIQIfZot6ALi~tplv-b829550vbb-image.image',
+        );
     });
 
     it('reports an unknown playlist as 404, upstream and empty alike', async () => {

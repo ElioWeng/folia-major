@@ -9,12 +9,18 @@
 //   /recommend/playlist  推荐歌单（发现页混合流里提取的歌单块）
 //   /playlist/detail     歌单详情（歌单元信息 + 歌曲资源，游标分页）
 //
-// 播放状态三分法（实测 2026-12-04，track_id 6817324313184569345「起风了」，匿名）：
-//   audio_url 有 + has_spade_a false → 全曲；
+// 播放状态三分法（实测 2026-12-04/05，track_id 6817324313184569345「起风了」，匿名）：
 //   has_spade_a 非空 → 加密，直接判失败（绝不调 /decrypt/*、/download/*、/media/player）；
-//   无 audio_url → 受限，audioUrl: null，绝不把试听当全曲。
-// 上游不暴露曲目时长（detail 与 audio/info 都没有 duration 字段），
-// durationMs 按 0（未知）下发，播放器以音频元数据为准。
+//   无 audio_url → 受限，audioUrl: null，绝不把试听当全曲；
+//   audio_url 有 + has_spade_a false → 可能是全曲，也可能是试听片段：
+//   上游把 served 音频的身份放在 detail 的 raw 里——seo_track.track.duration
+//   是全曲毫秒数，track_player.media_id 是 served 音频的 vid；media_id 等于
+//   seo_track.track.preview.vid 时 served 的就是试听片段（起风了：全曲
+//   325868ms，试听 60047ms），等于 seo_track.track.vid 时才是全曲。只凭
+//   preview 对象在不在无法区分：全曲也有 preview 字段（南来北往
+//   7037392736646858766，preview 30047ms 但 media_id 是全曲 vid）。
+//   顶层 data 没有 duration/preview 字段，durationMs 只能从 raw 读，读不到
+//   才按 0（未知）下发，播放器以音频元数据为准。
 //
 // 地址不写死：QISHUI_API_BASE 从环境变量读；qishui-api 部署在 Vercel 新项目
 // （ElioWeng/qishui-api 的 fork，serverless 包装见该仓库）。未配置时汽水的分支
@@ -38,24 +44,42 @@ const toNonEmptyString = (value) => {
     return trimmed.length > 0 ? trimmed : undefined;
 };
 /**
+ * Append the Douyin image template suffix a Luna CDN cover needs: a bare
+ * `https://p3-luna.douyinpic.com/img/<uri>` answers 400, the same URL with
+ * `~<template_prefix>-image.image` answers 200. Already suffixed URLs and
+ * covers without a template pass through untouched.
+ */
+const appendCoverTemplateSuffix = (url, templatePrefix) => {
+    if (!templatePrefix || url.includes('~tplv-'))
+        return url;
+    return `${url}~${templatePrefix}-image.image`;
+};
+/**
  * A cover address from the shapes the upstream hands out: a plain URL string,
  * or a Douyin image object (`{ urls: […], uri }`). Anything else is no cover.
+ * The template prefix rides on the object itself, or on the caller's fallback
+ * (a top-level cover_url string loses the template, which only survives in
+ * the nested `raw.url_cover`); the prefix is read, never hard-coded.
  */
-const pickCoverUrl = (value) => {
+const pickCoverUrl = (value, fallbackTemplatePrefix) => {
     if (typeof value === 'string') {
         const trimmed = value.trim();
-        return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
+        return /^https?:\/\//i.test(trimmed) ? appendCoverTemplateSuffix(trimmed, fallbackTemplatePrefix) : undefined;
     }
     if (!isRecord(value))
         return undefined;
+    const templatePrefix = toNonEmptyString(value.template_prefix) ?? fallbackTemplatePrefix;
     if (Array.isArray(value.urls)) {
         const first = value.urls.find((entry) => typeof entry === 'string' && /^https?:\/\//i.test(entry));
         if (first) {
             const uri = toNonEmptyString(value.uri);
-            return uri && first.endsWith('/') ? `${first}${uri}` : first;
+            if (!uri)
+                return appendCoverTemplateSuffix(first, templatePrefix);
+            const joined = first.endsWith('/') ? `${first}${uri}` : `${first}/${uri}`;
+            return appendCoverTemplateSuffix(joined, templatePrefix);
         }
     }
-    return pickCoverUrl(value.url ?? value.uri);
+    return pickCoverUrl(value.url ?? value.uri, templatePrefix);
 };
 /** One recommended playlist from the upstream's normalized shape (or null when it has no id). */
 const parseRecommendPlaylist = (raw) => {
@@ -67,11 +91,16 @@ const parseRecommendPlaylist = (raw) => {
     const typeValue = raw.type ?? raw.playlist_type;
     const playlistType = typeof typeValue === 'number' && Number.isFinite(typeValue) ? typeValue : undefined;
     const countValue = raw.count_tracks ?? raw.track_count ?? raw.song_count;
+    // A top-level cover_url string carries no template; the template only
+    // survives in the nested raw.url_cover, so pass it as the fallback.
+    const nestedCover = isRecord(raw.raw) ? raw.raw.url_cover : undefined;
+    const coverTemplatePrefix = isRecord(nestedCover) ? toNonEmptyString(nestedCover.template_prefix) : undefined;
+    const coverUrl = pickCoverUrl(raw.cover_url ?? raw.cover ?? raw.url_cover, coverTemplatePrefix);
     return {
         id,
         title: toNonEmptyString(raw.title ?? raw.name) ?? '',
         ...(toNonEmptyString(raw.description ?? raw.intro) ? { description: toNonEmptyString(raw.description ?? raw.intro) } : {}),
-        ...(pickCoverUrl(raw.cover_url ?? raw.cover ?? raw.url_cover) ? { coverUrl: pickCoverUrl(raw.cover_url ?? raw.cover ?? raw.url_cover) } : {}),
+        ...(coverUrl ? { coverUrl } : {}),
         ...(typeof countValue === 'number' && Number.isFinite(countValue) ? { trackCount: Math.max(0, Math.floor(countValue)) } : {}),
         ...(playlistType !== undefined ? { playlistType } : {}),
     };
@@ -89,7 +118,7 @@ const toDurationMs = (value) => {
     return raw < 1000 ? Math.round(raw * 1000) : Math.round(raw);
 };
 /** One playlist track from the upstream's normalized feed item (or null when it has no id or name). */
-const parseRecommendTrack = (raw) => {
+const parseRecommendTrack = (raw, fallbackCoverTemplatePrefix) => {
     const item = isRecord(raw) ? raw : null;
     const track = isRecord(item?.track) ? item.track : isRecord(raw) ? raw : null;
     if (!track)
@@ -105,6 +134,17 @@ const parseRecommendTrack = (raw) => {
         .filter((entry) => Boolean(entry && entry.name));
     const album = isRecord(track.album) ? track.album : null;
     const albumName = album ? toNonEmptyString(album.name) : undefined;
+    // Same template loss as playlists: a string cover_url drops the template
+    // that only survives in the album's url_cover object — and real album
+    // objects carry neither url_cover nor raw at all ({id, name, cover_url,
+    // release_date}), so fall back to the playlist's own template, which the
+    // detail call passes in (same Luna CDN, same template).
+    const albumCoverTemplatePrefix = album && isRecord(album.url_cover)
+        ? toNonEmptyString(album.url_cover.template_prefix)
+        : fallbackCoverTemplatePrefix;
+    const albumCoverUrl = album
+        ? pickCoverUrl(album.cover_url ?? album.url_cover ?? album.cover, albumCoverTemplatePrefix)
+        : undefined;
     return {
         id,
         name,
@@ -114,7 +154,7 @@ const parseRecommendTrack = (raw) => {
             album: {
                 id: toNonEmptyString(album.id) ?? '',
                 name: albumName,
-                ...(pickCoverUrl(album.cover_url ?? album.url_cover ?? album.cover) ? { coverUrl: pickCoverUrl(album.cover_url ?? album.url_cover ?? album.cover) } : {}),
+                ...(albumCoverUrl ? { coverUrl: albumCoverUrl } : {}),
             },
         } : {}),
     };
@@ -298,6 +338,86 @@ export const createQishuiClient = (options = {}) => {
         const audioUrl = info.has_audio_url === true
             ? (toNonEmptyString(info.audio_url)?.replace(/^http:/, 'https:') ?? detailAudioUrl)
             : null;
+        // 全曲时长与试听标记只在 detail 的 raw 里：seo_track.track.duration
+        // 是全曲毫秒数（上游偶尔下成字符串，同样认）；served 音频是试听还是
+        // 全曲，按证据强度从高到低判，拿不准时宁可标试听，不把试听说成全曲：
+        // 1. served vid 与试听 vid / 全曲 vid 直接比对；
+        // 2. served 文件的真实时长（track_player.video_model.video_duration，
+        //    单位是秒）与全曲时长比，短 2 秒以上就是试听；
+        // 3. 试听时长与全曲时长比：有任何差距就算试听（60 秒试听对 65 秒
+        //    短歌也能分清）；三者全缺时才按 false（无任何试听证据）。
+        const rawDetail = isRecord(data.raw) ? data.raw : null;
+        const seoTrack = rawDetail && isRecord(rawDetail.seo_track) && isRecord(rawDetail.seo_track.track)
+            ? rawDetail.seo_track.track
+            : null;
+        const trackPlayer = rawDetail && isRecord(rawDetail.track_player) ? rawDetail.track_player : null;
+        const durationNumber = typeof seoTrack?.duration === 'number' ? seoTrack.duration : Number(seoTrack?.duration);
+        const durationMs = Number.isFinite(durationNumber) && durationNumber > 0
+            ? Math.round(durationNumber)
+            : 0;
+        const previewRecord = seoTrack && isRecord(seoTrack.preview) ? seoTrack.preview : null;
+        const previewVid = previewRecord ? toNonEmptyString(previewRecord.vid) : undefined;
+        const seoVid = seoTrack ? toNonEmptyString(seoTrack.vid) : undefined;
+        const previewDuration = previewRecord && typeof previewRecord.duration === 'number'
+            && Number.isFinite(previewRecord.duration) && previewRecord.duration > 0
+            ? previewRecord.duration
+            : undefined;
+        const mediaId = trackPlayer ? toNonEmptyString(trackPlayer.media_id) : undefined;
+        // video_model is a JSON string in the real upstream raw (verified on
+        // three live tracks 2026-12-05: it parses to an object carrying
+        // video_duration in seconds, e.g. 60.001 for the 60-second trial and
+        // 181.317 for the full track). Parse it before reading; the object
+        // form is accepted too, in case a later upstream shape changes.
+        const videoModelRaw = trackPlayer ? trackPlayer.video_model : undefined;
+        let videoModel = null;
+        if (typeof videoModelRaw === 'string') {
+            try {
+                const parsed = JSON.parse(videoModelRaw);
+                videoModel = isRecord(parsed) ? parsed : null;
+            }
+            catch {
+                videoModel = null;
+            }
+        }
+        else if (isRecord(videoModelRaw)) {
+            videoModel = videoModelRaw;
+        }
+        const videoDurationRaw = videoModel && typeof videoModel.video_duration === 'number'
+            && Number.isFinite(videoModel.video_duration) && videoModel.video_duration > 0
+            ? videoModel.video_duration
+            : undefined;
+        // 秒还是毫秒看量级：真歌不到一万秒，毫秒数一定过万。
+        const videoDurationMs = videoDurationRaw !== undefined
+            ? Math.round(videoDurationRaw > 10000 ? videoDurationRaw : videoDurationRaw * 1000)
+            : undefined;
+        const isPreview = (() => {
+            // 有音频才谈试听：无音频的受限曲目 preview 仍为 false（见下）。
+            if (audioUrl === null)
+                return false;
+            if (mediaId !== undefined && previewVid !== undefined) {
+                if (mediaId === previewVid)
+                    return true;
+                if (seoVid !== undefined && mediaId === seoVid)
+                    return false;
+            }
+            else if (mediaId !== undefined && seoVid !== undefined) {
+                return mediaId !== seoVid;
+            }
+            if (videoDurationMs !== undefined && durationMs > 0) {
+                return videoDurationMs < durationMs - 2000;
+            }
+            if (previewDuration !== undefined && durationMs > 0) {
+                return previewDuration < durationMs;
+            }
+            return false;
+        })();
+        // 试听片段在整首里的起点（毫秒，与 preview.duration 同单位）：有它
+        // 歌词时钟才能对准试听的实际位置（无 start 即从 0 开始，省略）。
+        // 只在试听时下发——全曲从 0 播，不需要偏移。
+        const clipStartMs = isPreview && previewRecord && typeof previewRecord.start === 'number'
+            && Number.isFinite(previewRecord.start) && previewRecord.start > 0
+            ? Math.round(previewRecord.start)
+            : undefined;
         const artists = Array.isArray(data.artists) ? data.artists : [];
         const artist = artists
             .map(entry => (isRecord(entry) ? toNonEmptyString(entry.name) : undefined))
@@ -315,11 +435,13 @@ export const createQishuiClient = (options = {}) => {
                 title,
                 artist,
                 album: toNonEmptyString(album?.name),
-                durationMs: 0,
+                durationMs,
                 audioUrl,
                 audioQuality: 'standard',
-                // 无 audio_url 即受限：没有可播地址，preview 不谎报成有试听片段。
-                preview: false,
+                // 试听片段照实标 preview: true，让播放器显示“试听片段”提示；
+                // 无 audio_url 的受限曲目仍是 false——没有可播地址，就没有试听。
+                preview: isPreview,
+                ...(clipStartMs !== undefined ? { clipStartMs } : {}),
                 lyrics: {
                     lrc,
                     lyricFormat: 'luna',
@@ -396,8 +518,14 @@ export const createQishuiClient = (options = {}) => {
         }
         const body = isRecord(data.data) ? data.data : data;
         const playlist = parseRecommendPlaylist(body.playlist);
+        // The playlist's own template doubles as the album-cover fallback:
+        // track albums carry no template of their own (see parseRecommendTrack).
+        const playlistRaw = isRecord(body.playlist) && isRecord(body.playlist.raw) ? body.playlist.raw : null;
+        const playlistCoverTemplatePrefix = playlistRaw && isRecord(playlistRaw.url_cover)
+            ? toNonEmptyString(playlistRaw.url_cover.template_prefix)
+            : undefined;
         const tracks = (Array.isArray(body.media_resources) ? body.media_resources : [])
-            .map(parseRecommendTrack)
+            .map(item => parseRecommendTrack(item, playlistCoverTemplatePrefix))
             .filter((entry) => entry !== null);
         if (!playlist && tracks.length === 0) {
             return { ok: false, status: 404, code: 'playlist_not_found', message: 'No such playlist on Qishui' };
@@ -406,7 +534,11 @@ export const createQishuiClient = (options = {}) => {
             ok: true,
             playlist,
             tracks,
-            hasMore: body.has_more === true,
+            // The fork's normalizePlaylistDetail drops `has_more` into `raw`
+            // and never puts it on top (verified against the live fork
+            // 2026-12-05): read the nested copy too, or paging stops after
+            // the first page even when the upstream has more.
+            hasMore: body.has_more === true || (isRecord(body.raw) && body.raw.has_more === true),
             nextCursor: toNonEmptyString(body.next_cursor) ?? '',
         };
     };

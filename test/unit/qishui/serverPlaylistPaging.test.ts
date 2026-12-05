@@ -73,19 +73,19 @@ describe('server playlist paging', () => {
         expect(page.hasMore).toBe(false);
     });
 
-    it('continues from the detail read instead of re-reading the first page', async () => {
+    it('does not seed the cache from the detail read, so the tracks read starts from the top', async () => {
         stubWebRuntime();
-        // Cursors name the next track: after the count=1 detail read the cursor
-        // is 'c2' (track 2 on), so the tracks read must start there, not at the top.
+        // The detail read pulls count=1, but count is a mixed-feed window, not
+        // a track count: its cursor names a feed offset, so continuing from it
+        // would re-read the first page almost whole. The tracks read must
+        // start at the top instead of trusting that cursor.
         const fetch = vi.fn(async (raw: string) => {
             const params = new URL(raw, 'http://localhost').searchParams;
             if (Number(params.get('count')) === 1) {
-                return Response.json(recommendBody([serverTrack('1')], true, 'c2', 3));
+                return Response.json(recommendBody([], true, '1', 3));
             }
-            if (params.get('cursor') === 'c2') {
-                return Response.json(recommendBody([serverTrack('2'), serverTrack('3')], false, ''));
-            }
-            return Response.json(recommendBody([serverTrack('1'), serverTrack('2')], true, 'c3'));
+            expect(params.get('cursor')).toBeNull();
+            return Response.json(recommendBody([serverTrack('1'), serverTrack('2'), serverTrack('3')], false, ''));
         });
         vi.stubGlobal('fetch', fetch);
         const detail = await qishuiCatalog.getPlaylistDetail!('detail-then-tracks', serverCollection('detail-then-tracks'));
@@ -94,6 +94,47 @@ describe('server playlist paging', () => {
         const page = await qishuiCatalog.getPlaylistTracks!('detail-then-tracks', 10, 0, serverCollection('detail-then-tracks'));
         expect(fetch).toHaveBeenCalledTimes(2);
         expect(page.items.map(song => song.id)).toEqual(['1', '2', '3']);
+    });
+
+    it('deduplicates tracks when a later page re-reads tracks from an earlier page', async () => {
+        stubWebRuntime();
+        const fetch = vi.fn(async (raw: string) => {
+            const cursor = new URL(raw, 'http://localhost').searchParams.get('cursor');
+            return Response.json(cursor === 'c2'
+                ? recommendBody([serverTrack('2'), serverTrack('3')], false, '')
+                : recommendBody([serverTrack('1'), serverTrack('2')], true, 'c2'));
+        });
+        vi.stubGlobal('fetch', fetch);
+        const page = await qishuiCatalog.getPlaylistTracks!('overlapping-pages', 10, 0, serverCollection('overlapping-pages'));
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(page.items.map(song => song.id)).toEqual(['1', '2', '3']);
+        expect(page.hasMore).toBe(false);
+    });
+
+    it('stops when a page adds only tracks that are already read', async () => {
+        stubWebRuntime();
+        const fetch = vi.fn(async (raw: string) => {
+            const cursor = new URL(raw, 'http://localhost').searchParams.get('cursor');
+            return Response.json(cursor === 'c2'
+                ? recommendBody([serverTrack('1'), serverTrack('2')], true, 'c3')
+                : recommendBody([serverTrack('1'), serverTrack('2')], true, 'c2'));
+        });
+        vi.stubGlobal('fetch', fetch);
+        const page = await qishuiCatalog.getPlaylistTracks!('duplicate-page', 10, 0, serverCollection('duplicate-page'));
+        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(page.items.map(song => song.id)).toEqual(['1', '2']);
+        expect(page.hasMore).toBe(false);
+    });
+
+    it('deduplicates tracks repeated within a single page', async () => {
+        stubWebRuntime();
+        const fetch = vi.fn(async () => Response.json(recommendBody(
+            [serverTrack('1'), serverTrack('2'), serverTrack('2'), serverTrack('3')], false, '')));
+        vi.stubGlobal('fetch', fetch);
+        const page = await qishuiCatalog.getPlaylistTracks!('same-page-dup', 10, 0, serverCollection('same-page-dup'));
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(page.items.map(song => song.id)).toEqual(['1', '2', '3']);
+        expect(page.hasMore).toBe(false);
     });
 
     it('still pages forward while the cursor advances', async () => {
