@@ -74,6 +74,12 @@ export const useQishuiCookieStore = create<QishuiCookieState>(set => ({
         // 下游读到的总是不含分隔符两侧空格的同一份值。
         const canonical = normalizeQishuiCookie(trimmed);
         setStoredString(QISHUI_COOKIE_KEY, canonical);
+        // Binding also drops this provider's cached tracks: a no-audio row cached
+        // while anonymous (upstream returned code 0 without an audio URL) would
+        // otherwise keep being served cache-first after the credential arrives.
+        // Other providers' rows are untouched. The delete runs in the
+        // background; saving itself stays synchronous.
+        void deleteCachedTracksByProvider('qishui').catch(() => undefined);
         set({ bound: true, boundMask: maskQishuiCookie(canonical) });
         return true;
     },

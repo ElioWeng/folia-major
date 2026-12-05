@@ -112,6 +112,8 @@ describe('useQishuiCookieStore', () => {
         const { useQishuiCookieStore, getQishuiCookie, QISHUI_COOKIE_KEY } = await import('@/stores/useQishuiCookieStore');
         useQishuiCookieStore.getState().saveQishuiCookie(COOKIE);
         expect(values.has(QISHUI_COOKIE_KEY)).toBe(true);
+        // Saving already dropped the provider's rows once; sign-out drops them again.
+        const callsBeforeClear = deleteByProviderMock.mock.calls.length;
         useQishuiCookieStore.getState().clearQishuiCookie();
         expect(values.has(QISHUI_COOKIE_KEY)).toBe(false);
         expect(getQishuiCookie()).toBeNull();
@@ -119,7 +121,25 @@ describe('useQishuiCookieStore', () => {
         expect(useQishuiCookieStore.getState().boundMask).toBeNull();
         // A cached member-only track must not keep being served after sign-out.
         expect(deleteByProviderMock).toHaveBeenCalledWith('qishui');
+        expect(deleteByProviderMock.mock.calls.length - callsBeforeClear).toBe(1);
+    });
+
+    it('drops the provider\'s cached tracks when a cookie is saved', async () => {
+        const { useQishuiCookieStore } = await import('@/stores/useQishuiCookieStore');
+        // 匿名时播过的受限曲目可能已留下一条无音频缓存行（上游回 code 0 但无
+        // audio_url）；绑定后不删它，15 分钟内再播同一首仍会缓存优先返回无音频行、
+        // 直接跳过，看起来像“绑了 Cookie 还是放不了”。只删汽水行，别家不动。
+        expect(useQishuiCookieStore.getState().saveQishuiCookie(COOKIE)).toBe(true);
+        expect(deleteByProviderMock).toHaveBeenCalledWith('qishui');
         expect(deleteByProviderMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not drop cached tracks when saving fails', async () => {
+        const { useQishuiCookieStore, getQishuiCookie, QISHUI_COOKIE_KEY } = await import('@/stores/useQishuiCookieStore');
+        expect(useQishuiCookieStore.getState().saveQishuiCookie('not a cookie')).toBe(false);
+        expect(values.has(QISHUI_COOKIE_KEY)).toBe(false);
+        expect(getQishuiCookie()).toBeNull();
+        expect(deleteByProviderMock).not.toHaveBeenCalled();
     });
 
     it('reads an already stored cookie as bound when the module loads', async () => {
