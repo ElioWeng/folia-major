@@ -88,6 +88,17 @@ describe.each([
         expect(recorded.status).toBe(403);
         expect(fetchMock).not.toHaveBeenCalled();
     });
+
+    it('forwards a KuGou cover image from kgimg.com instead of refusing it', async () => {
+        const { requests } = recordMusicu();
+        const { res, recorded } = recordingResponse();
+
+        await handler({ method: 'GET', query: { url: 'https://p1.kgimg.com/cover.jpg' }, headers: {} }, res);
+
+        expect(requests).toHaveLength(1);
+        expect(requests[0].url).toBe('https://p1.kgimg.com/cover.jpg');
+        expect(recorded.status).toBe(200);
+    });
 });
 
 describe('the Cloudflare relay (worker/lyric-proxy.ts)', () => {
