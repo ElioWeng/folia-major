@@ -259,6 +259,7 @@ export const STORAGE_KEYS = [
     'web:playercap_time_basis',
     'web:ponder_hint_visibility',
     'web:ponder_touch_button',
+    'web:ponder_touch_button_position',
     'web:preferred_alternative_lyric_source',
     'web:preferred_alternative_lyric_source_v2',
     'web:prevent_display_sleep_during_playback',

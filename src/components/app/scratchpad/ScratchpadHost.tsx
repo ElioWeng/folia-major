@@ -172,6 +172,13 @@ const ScratchpadHost: React.FC<ScratchpadHostProps> = ({ isDaylight, playback, q
     // 设置里能把把手整个藏起来（抽屉照常用 Ctrl / ⌘ + J、命令面板开合），也能把它挪到左缘的别的高度。
     const showHandle = useScratchpadSettingsStore(state => state.showHandle);
     const handlePosition = useScratchpadSettingsStore(state => state.handlePosition);
+    const setHandlePosition = useScratchpadSettingsStore(state => state.setHandlePosition);
+    // 拖动中的高度：只在组件自己的 state 里跟手指走，松开才进设置落盘；设置页的滑块读的是同一个值。
+    const [dragPosition, setDragPosition] = useState<number | null>(null);
+    const commitDragPosition = useCallback((position: number) => {
+        setDragPosition(null);
+        setHandlePosition(position);
+    }, [setHandlePosition]);
     // 把手常驻时的样子（米白小条 / 细竖线 / 小圆点 / 几何体），指针进来一律展开成完整的米白标签。
     const handleStyle = useScratchpadSettingsStore(state => state.handleStyle);
     const listRef = useRef<HTMLDivElement>(null);
@@ -562,7 +569,7 @@ const ScratchpadHost: React.FC<ScratchpadHostProps> = ({ isDaylight, playback, q
             {!isOpen && !isHandleHidden && showHandle && (
                 <ScratchpadEdge
                     handleStyle={handleStyle}
-                    position={handlePosition}
+                    position={dragPosition ?? handlePosition}
                     count={entries.length}
                     pulsing={pulsing}
                     title={t('scratchpad.title')}
@@ -570,6 +577,9 @@ const ScratchpadHost: React.FC<ScratchpadHostProps> = ({ isDaylight, playback, q
                     hint={handleTitle}
                     onToggle={toggleOpen}
                     handleRef={handleRef}
+                    onDragPosition={setDragPosition}
+                    onDragEnd={commitDragPosition}
+                    onDragCancel={() => setDragPosition(null)}
                 />
             )}
 

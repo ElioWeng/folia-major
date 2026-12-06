@@ -78,6 +78,8 @@
     width: 46px;
     height: var(--scratchpad-edge-height);
     pointer-events: auto;
+    /* 纵向拖把手：纵向归指针事件、不滚页面，横向留给浏览器（左缘横滑）。 */
+    touch-action: pan-x;
 }
 
 /* 常驻时只露一点点（ScratchpadHandleRest：米白小条 / 细竖线 / 小圆点 / 几何体），贴着左缘、竖直居中，小而半透明。
