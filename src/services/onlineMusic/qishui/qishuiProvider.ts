@@ -64,9 +64,14 @@ export const qishuiProvider: OnlineMusicProvider = {
     playback: qishuiPlayback,
     // Lyrics on the web come from the same `/api/track` payload as the audio (Luna word-by-word
     // timings kept); the desktop bridge path is untouched.
-    lyrics: { getLyrics: async song => (isQishuiWebRuntime()
-        ? resolveQishuiWebLyrics(song)
-        : parseQishuiLyrics(await requestQishui('lyrics', { id: songId(song) }))) },
+    lyrics: {
+        getLyrics: async song => (isQishuiWebRuntime()
+            ? resolveQishuiWebLyrics(song)
+            : parseQishuiLyrics(await requestQishui('lyrics', { id: songId(song) }))),
+        // Its own lyrics are word-by-word (Luna timings / KRC): keep them instead of
+        // letting auto-match swap in another version's word-by-word timing.
+        prefersOwnWordByWord: true,
+    },
     auth: {
         describeLoginFailure(_step, error) {
             if (error instanceof OnlineProviderError && error.code === 'network') return { case: 'unreachable' };

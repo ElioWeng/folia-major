@@ -105,7 +105,11 @@ function selectBestCandidate(
     target: { title: string; artist: string; durationMs: number; album?: string }
 ): SongResult | null {
     const isReliableCandidate = (details: ReturnType<typeof calculateMatchScoreDetails>) =>
-        details.titleMatched && (details.artistMatched || details.albumMatched === true);
+        details.titleMatched && (details.artistMatched || details.albumMatched === true)
+        // Without a duration on either side the pick cannot tell a version (a DJ cut, say)
+        // from the original: title and artist alone are not a reliable cross-platform
+        // replacement, so a missing duration fails the match instead of passing.
+        && details.durationMatched !== null;
 
     const scored = songs
         .slice(0, AUTO_MATCH_SEARCH_LIMIT)

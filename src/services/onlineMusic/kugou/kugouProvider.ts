@@ -1451,6 +1451,7 @@ export const kugouProvider: OnlineMusicProvider = {
         getLyrics: getKugouLyrics,
         getChorusRanges: getKugouChorusRanges,
         getSearchAlias: getKugouLyricSearchAlias,
+        prefersOwnWordByWord: true,
     },
     auth: {
         getLoginTexts: () => ({ title: 'home.loginTitleKugou', note: 'home.loginNoteKugou' }),

@@ -146,7 +146,7 @@ describe('lrclibProvider', () => {
             if (url.includes('/api/search')) {
                 return jsonResponse(200, [
                     entry({ id: 1, trackName: 'Castle on the Hill', duration: 233, syncedLyrics: '[00:01.00]wrong song' }),
-                    entry({ id: 2, duration: 240, syncedLyrics: '[00:01.00]near version' }),
+                    entry({ id: 2, duration: 236, syncedLyrics: '[00:01.00]near version' }),
                 ]);
             }
             return jsonResponse(404, { message: 'not found' });
@@ -156,6 +156,37 @@ describe('lrclibProvider', () => {
 
         expect(result?.id).toBe(2);
         expect(result?.lyrics.lines[0]?.fullText).toBe('near version');
+    });
+
+    it('rejects every entry when the durations are far off, even with matching title and artist', async () => {
+        fetchMock.mockImplementation(async (url: string) => {
+            if (url.includes('/api/search')) {
+                return jsonResponse(200, [
+                    entry({ id: 1, duration: 300, syncedLyrics: '[00:01.00]wrong version' }),
+                    entry({ id: 2, duration: 200, syncedLyrics: '[00:01.00]another version' }),
+                ]);
+            }
+            return jsonResponse(404, { message: 'not found' });
+        });
+
+        const result = await fetchLrclibLyrics(target);
+
+        expect(result).toBeNull();
+    });
+
+    it('rejects an entry with no duration instead of letting it inherit the target duration', async () => {
+        fetchMock.mockImplementation(async (url: string) => {
+            if (url.includes('/api/search')) {
+                return jsonResponse(200, [
+                    entry({ id: 1, duration: 0, syncedLyrics: '[00:01.00]no duration' }),
+                ]);
+            }
+            return jsonResponse(404, { message: 'not found' });
+        });
+
+        const result = await fetchLrclibLyrics(target);
+
+        expect(result).toBeNull();
     });
 
     it('returns null when no fuzzy entry matches the title and artist', async () => {

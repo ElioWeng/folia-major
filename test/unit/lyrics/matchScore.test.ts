@@ -113,6 +113,36 @@ describe('calculateMatchScore', () => {
         expect(instrumentalDetails.score).toBeLessThan(aliasDetails.score);
     });
 
+    it('keeps a DJ version distinct from the original instead of collapsing it', () => {
+        const djTarget = {
+            title: '光年之外 (DJ版)',
+            artist: '邓紫棋',
+            durationMs: 229224,
+        };
+        const originalCandidate = {
+            id: 501,
+            name: '光年之外',
+            artists: [{ id: 1, name: '邓紫棋' }],
+            album: { id: 1, name: '新的心跳' },
+            durationMs: 235505,
+        };
+        const djCandidate = {
+            id: 502,
+            name: '光年之外 (DJ版)',
+            artists: [{ id: 1, name: '邓紫棋' }],
+            album: { id: 1, name: '新的心跳' },
+            durationMs: 229224,
+        };
+
+        const originalDetails = calculateMatchScoreDetails(djTarget, originalCandidate);
+        expect(originalDetails.titleMatched).toBe(false);
+        expect(originalDetails.score).toBeLessThan(75);
+
+        const djDetails = calculateMatchScoreDetails(djTarget, djCandidate);
+        expect(djDetails.titleMatched).toBe(true);
+        expect(djDetails.score).toBeGreaterThanOrEqual(75);
+    });
+
     it('gives duration enough weight to penalize otherwise similar wrong-length results', () => {
         const exactDurationScore = calculateMatchScore(
             {

@@ -210,7 +210,10 @@ const fetchLrclibLyricsUncached = async (target: LrclibLyricTarget): Promise<Lrc
     // this song wearing another song's words.
     const nearest = (await searchLrclibEntries(cleanTarget, signal)).find(candidate => {
         const details = calculateMatchScoreDetails(cleanTarget, toLrclibSongResult(candidate, target.durationMs));
-        return details.titleMatched && details.artistMatched;
+        // A title-and-artist match alone cannot tell a version from the original, and a
+        // zero-duration entry inherits the target's duration from toLrclibSongResult, which
+        // would make durationMatched true for free — so require a real, matching duration.
+        return details.titleMatched && details.artistMatched && details.durationMatched === true && candidate.duration > 0;
     });
     if (!nearest) {
         return null;

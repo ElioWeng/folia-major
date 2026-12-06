@@ -47,7 +47,7 @@ export function normalizeLyricMatchText(value: string): string {
 }
 
 function normalizeTitleForMatch(value: string): string {
-    const versionMarkerPattern = /(instrumental|inst|off\s*vocal|karaoke|remix|mix|version|ver\.?|cover|live|edit|arrange|伴奏|カラオケ|インスト|リミックス|remaster|remastered)/iu;
+    const versionMarkerPattern = /(instrumental|inst|off\s*vocal|karaoke|remix|mix|dj|version|ver\.?|cover|live|edit|arrange|伴奏|电音|カラオケ|インスト|リミックス|remaster|remastered)/iu;
     return normalizeLyricMatchText(
         value
             .replace(/[\(\[（【]\s*(feat|featuring|ft)\.?\s+[^\)\]）】]+[\)\]）】]/giu, '')

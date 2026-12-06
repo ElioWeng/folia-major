@@ -1130,7 +1130,7 @@ export const qqProvider: OnlineMusicProvider = {
         searchPlaylists: (query, limit, offset) => searchQqCollections('playlist', query, limit, offset),
     },
     playback: { getSongDetail: getQqSongDetailById, getSongDetails: getQqSongDetails, songDetailsPerRequest: QQ_SONG_DETAILS_PER_REQUEST, getAudioSource, getAvailability: qqSongAvailability, getReplacement: getQqSongReplacement },
-    lyrics: { getLyrics, getSearchAlias: getQqLyricSearchAlias },
+    lyrics: { getLyrics, getSearchAlias: getQqLyricSearchAlias, prefersOwnWordByWord: true },
     auth: {
         getLoginTexts: () => ({
             // 和 caseNotes 一样，到窗口真的要显示时才看这一次登录解析出的方式：只给 QQ 音乐 App 扫码时说三种 App 都能扫，

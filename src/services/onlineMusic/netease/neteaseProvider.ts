@@ -535,7 +535,7 @@ export const neteaseProvider: OnlineMusicProvider = {
             }
         },
     },
-    lyrics: { getLyrics, getChorusRanges: getNeteaseChorusRanges, getAlternateArtistName: getNeteaseAlternateArtistName },
+    lyrics: { getLyrics, getChorusRanges: getNeteaseChorusRanges, getAlternateArtistName: getNeteaseAlternateArtistName, prefersOwnWordByWord: true },
     auth: {
         getLoginTexts: () => ({ title: 'home.loginTitle', note: 'home.loginNote' }),
         localService: neteaseLocalService,

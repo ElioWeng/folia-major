@@ -201,6 +201,52 @@ describe('autoMatchBestLyric', () => {
         });
     });
 
+    describe('a provider that keeps its own word timing (Soda)', () => {
+        const qishuiSong = {
+            id: '7249801146776504380',
+            name: 'Song Title',
+            artists: [{ id: '', name: 'Artist Name' }],
+            album: { id: '', name: 'Album' },
+            durationMs: 200000,
+            sourceRef: { kind: 'online' as const, providerId: 'qishui', mediaId: '7249801146776504380' },
+        };
+        const qishuiCandidate = {
+            providerId: 'qishui' as const,
+            song: qishuiSong,
+            lyricsResult: { lyrics: createLyrics(true), isPureMusic: false },
+        };
+        const qqSong = {
+            id: 201,
+            name: 'Song Title',
+            artists: [{ id: 1, name: 'Artist Name' }],
+            album: { id: 2, name: 'Album' },
+            durationMs: 200000,
+            qqMid: 'qq-mid',
+        };
+
+        it('keeps its own word-level timing when the preferred source finds nothing, asking no other source', async () => {
+            searchQQLyricsMock.mockResolvedValue([]);
+
+            const result = await autoMatchBestLyric('Song Title', 'Artist Name', 200000, { providerCandidate: qishuiCandidate });
+
+            expect(result).toMatchObject({ source: 'qishui', id: '7249801146776504380', lyrics: { isWordByWord: true } });
+            expect(searchQQLyricsMock).toHaveBeenCalledTimes(1);
+            expect(cloudSearchMock).not.toHaveBeenCalled();
+        });
+
+        it('takes the preferred source\'s word-level lyrics over its own timing (issue #1127)', async () => {
+            searchQQLyricsMock.mockResolvedValue([qqSong]);
+            fetchQQLyricsMock.mockResolvedValue(createLyrics(true));
+
+            const result = await autoMatchBestLyric('Song Title', 'Artist Name', 200000, {
+                preferredSource: 'qq',
+                providerCandidate: qishuiCandidate,
+            });
+
+            expect(result).toMatchObject({ source: 'qq', id: 201, lyrics: { isWordByWord: true } });
+        });
+    });
+
     it('tries the default QQ preference before a prefetched NetEase word-by-word candidate', async () => {
         const neteaseSong = {
             id: 101,
@@ -891,6 +937,28 @@ describe('autoMatchBestLyric', () => {
 
         const result = await autoMatchBestLyric('Song Title', 'Artist Name', 200000);
         expect(result).toBeNull();
+    });
+
+    it('returns null when the playing track duration is unknown even with a perfect word-by-word match', async () => {
+        cloudSearchMock.mockResolvedValue({
+            result: {
+                songs: [
+                    { id: 101, name: 'Song Title', dt: 200000, ar: [{ name: 'Artist Name' }] }
+                ]
+            }
+        });
+        getLyricMock.mockResolvedValue({ lyric: '[00:00.00]test' });
+        processNeteaseLyricsMock.mockResolvedValue({
+            lyrics: createLyrics(true),
+            mainLrc: 'test',
+            yrcLrc: 'test',
+            transLrc: '',
+            isPureMusic: false
+        });
+
+        const result = await autoMatchBestLyric('Song Title', 'Artist Name', 0, { preferredSource: 'netease' });
+        expect(result).toBeNull();
+        expect(cloudSearchMock).toHaveBeenCalled();
     });
 
     describe('with Spotify as a source', () => {
