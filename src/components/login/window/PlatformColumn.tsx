@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import type { OnlineProviderId, ProviderAccountSummary } from '../../../types/onlineMusic';
+import { omni } from '../../../services/onlineMusic/omni';
 import { providerDisplayName } from '../../../i18n/providerName';
 import { Tooltip } from '../../modal/settings/kit';
 import { AccountPicture, PlatformMark, platformMarkOf } from '../PlatformMark';
@@ -49,14 +50,22 @@ const sameBox = (a: Box | null, b: Box | null): boolean => (
     a === b || (a !== null && b !== null && [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h].every(d => Math.abs(d) < 0.01))
 );
 
-/** 竖着的一行名字下面那一句：登录着的是谁，或者这个平台此刻的状态。 */
-const RowNote: React.FC<{ row: ProviderAccountSummary; status: RowStatus }> = ({ row, status }) => {
+/** 竖着的一行名字下面那一句：登录着的是谁，或者这个平台此刻的状态。粘贴链接的行已绑定时说已绑定，不再说无需登录；掩码太长不放这一行，只在右边的那一幅里露。 */
+const RowNote: React.FC<{ row: ProviderAccountSummary; status: RowStatus; bound?: boolean }> = ({ row, status, bound = false }) => {
     const { t } = useTranslation();
     if (status === 'signed-in') {
         return (
             <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-4 text-[color:var(--st-t3)]">
                 <i aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--st-ok)]" />
                 <span className="truncate">{row.user?.nickname || t('login.rowSignedIn')}</span>
+            </span>
+        );
+    }
+    if (status === 'link-paste' && bound) {
+        return (
+            <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] leading-4 text-[color:var(--st-t3)]">
+                <i aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--st-ok)]" />
+                <span className="truncate">{t('login.rowLinkPasteBound')}</span>
             </span>
         );
     }
@@ -162,8 +171,8 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
     };
 
     const fade = (more.before || more.after) ? `linear-gradient(${lie === 'column' ? 'to bottom' : 'to right'}, ${more.before ? 'transparent, #000 30px' : '#000'}, ${more.after ? '#000 calc(100% - 30px), transparent' : '#000'})` : undefined;
-    const stateText = (status: ReturnType<typeof rowStatus>, messageKey?: string): string | null => (
-        status === 'signed-in' ? t('login.rowSignedIn') : status === 'ran-out' ? t('login.rowRanOut') : status === 'off' ? t(messageKey ?? 'home.providerNotConfigured') : null
+    const stateText = (status: ReturnType<typeof rowStatus>, messageKey?: string, bound = false): string | null => (
+        status === 'signed-in' ? t('login.rowSignedIn') : status === 'ran-out' ? t('login.rowRanOut') : status === 'off' ? t(messageKey ?? 'home.providerNotConfigured') : status === 'link-paste' && bound ? t('login.rowLinkPasteBound') : null
     );
 
     return (
@@ -200,7 +209,9 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
                 />
                 {shown.map(row => {
                     const status = rowStatus(row);
-                    const state = stateText(status, row.availability.messageKey);
+                    // 粘贴链接的行现问声明：已绑定就画已绑定；声明是每次画的时候现取的，绑完、退出清除后打开窗口都是新鲜的。
+                    const bound = status === 'link-paste' && omni.getLinkPastePanel(row.providerId)?.bound !== undefined;
+                    const state = stateText(status, row.availability.messageKey, bound);
                     const name = providerDisplayName(t, row);
                     const chosen = row.providerId === chosenId;
                     const bright = chosen || row.providerId === lit?.providerId;
@@ -230,7 +241,7 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
                             {tall ? (
                                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                                     <span className="truncate text-[13px] font-medium leading-[18px]">{name}</span>
-                                    <RowNote row={row} status={status} />
+                                    <RowNote row={row} status={status} bound={bound} />
                                 </span>
                             ) : (
                                 <span className="min-w-0 flex-1 truncate text-[13px]">{name}</span>

@@ -66,6 +66,11 @@ export const CREDENTIAL_WRITERS = {
         // 扫码轮询确认（803）的分支
         checkLogin: ['cookie'],
     },
+    'src/stores/useQishuiCookieStore.ts': {
+        // 用户在设置里手动粘贴的汽水 Cookie：只在用户按保存时写，不从任何响应里写；
+        // 退出清除时整键删掉。Cookie 只存本机 localStorage，不进 zustand 状态。
+        saveQishuiCookie: ['cookie'],
+    },
     'electron/kugou/kugouApiBridge.cjs': {
         // 确认的扫码登录（login_qr_check、status 4），整对写入
         adoptConfirmedSignIn: ['token', 'userid'],

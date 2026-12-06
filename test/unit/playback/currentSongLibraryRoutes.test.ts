@@ -297,6 +297,139 @@ describe('playing a local file and the current song', () => {
         expect(refs.currentSongRef.current).toBe('local:l2');
     });
 
+    it('a track change resets the shown progress to the new song when it lands, on both library routes', async () => {
+        const { library } = mount();
+        // The song before it, heard at 21 seconds of 30.
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30 });
+
+        await library.onPlayLocalSong(localTwo);
+        await settle();
+
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(usePlaybackStore.getState().currentSong!.durationMs / 1000);
+        expect(usePlaybackStore.getState().duration).not.toBe(30);
+
+        // The song before it again, heard at 21 seconds of 30.
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30 });
+
+        await library.onPlayNavidromeSong(navidromeTwo);
+        await settle();
+
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(1);
+    });
+
+    it('an automix advance leaves the shown length alone: the blend holds the picture on the outgoing track', async () => {
+        const { library } = mount();
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30 });
+
+        await library.onPlayLocalSong(localTwo, [], { isAutomixAdvance: true });
+        await settle();
+
+        // The length stays the outgoing track's: the transition planner reads it. (The clock
+        // itself is already zeroed by the landing's own currentTime.set(startAtSec) on this
+        // route, before the reset; that write predates this fix and is left as it is.)
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
+    it('a track change resets the shown progress to the new song as soon as it is asked for, while the file still loads', async () => {
+        const { library } = mount();
+        // The song before it, heard at 21 seconds of 30.
+        currentTime.set(21);
+        // Nothing is loading: the mark the entry reset sets is this play's own, not a leftover.
+        usePlaybackStore.setState({ duration: 30, isLoadingToPlay: false });
+
+        const play = library.onPlayLocalSong({ ...localTwo, duration: 240000 });
+        // The file has not been read yet: the bar already belongs to the new song, and the
+        // loading mark is set, so the frame loop holds the clock there instead of writing the
+        // old deck's time back over it.
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(240);
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(true);
+
+        await play;
+        await settle();
+
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(240);
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ name: 'L2' });
+    });
+
+    it('a track change resets the shown progress to the new song as soon as it is asked for, while its lyrics still load', async () => {
+        const { library } = mount();
+        // The song before it, heard at 21 seconds of 30.
+        currentTime.set(21);
+        // Nothing is loading: the mark the entry reset sets is this play's own, not a leftover.
+        usePlaybackStore.setState({ duration: 30, isLoadingToPlay: false });
+
+        const play = library.onPlayNavidromeSong(navidromeTwo);
+        // The lyrics have not been read yet: the bar already belongs to the new song, and the
+        // loading mark is set, so the frame loop holds the clock there instead of writing the
+        // old deck's time back over it.
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(1);
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(true);
+
+        await play;
+        await settle();
+
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(1);
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ name: 'N2' });
+    });
+
+    it('a local file that cannot be read gives the shown length back to the song still sounding', async () => {
+        const { library } = mount();
+        await library.onPlayLocalSong(localOne);
+        await settle();
+        // L1 is sounding: the play event cleared the loading mark its landing set.
+        usePlaybackStore.setState({ isLoadingToPlay: false });
+        // L1 heard at 21 seconds; its shown length is its own.
+        currentTime.set(21);
+        env.unreadable.add('l2');
+
+        await library.onPlayLocalSong({ ...localTwo, duration: 240000 });
+        await settle();
+
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ name: 'L1' });
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        // The entry reset wrote the failed song's 240 seconds over the bar; the failure gives
+        // the length back to the song still sounding.
+        expect(usePlaybackStore.getState().duration).toBe(
+            usePlaybackStore.getState().currentSong!.durationMs / 1000,
+        );
+        expect(usePlaybackStore.getState().duration).not.toBe(240);
+    });
+
+    it('a Navidrome song whose lyrics cannot be read gives the shown length back to the song still sounding', async () => {
+        const { library } = mount();
+        await library.onPlayLocalSong(localOne);
+        await settle();
+        // L1 is sounding: the play event cleared the loading mark its landing set.
+        usePlaybackStore.setState({ isLoadingToPlay: false });
+        // L1 heard at 21 seconds; its shown length is its own.
+        currentTime.set(21);
+        env.navidromeLyricsGate = Promise.reject(new Error('navidrome lyrics boom'));
+
+        await library.onPlayNavidromeSong(navidromeTwo);
+        await settle();
+
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ name: 'L1' });
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        // The entry reset wrote the failed song's 1 second over the bar; the failure gives the
+        // length back to the song still sounding.
+        expect(usePlaybackStore.getState().duration).toBe(
+            usePlaybackStore.getState().currentSong!.durationMs / 1000,
+        );
+        expect(usePlaybackStore.getState().duration).not.toBe(1);
+    });
+
     /** Plays L1 and holds the work it leaves running at the second reading of the file's metadata. */
     const heldAtSecondReading = async () => {
         const mounted = mount();

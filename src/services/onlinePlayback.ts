@@ -36,6 +36,10 @@ export type OnlineAudioSourceResult =
 export interface LoadOnlineAudioSourceOptions {
     // The media cache's copy is passed over: it is the copy that just failed to play.
     bypassMediaCache?: boolean;
+    // The provider's cached address is passed over too: it is the address that just failed to
+    // play, so the provider is asked anew for a fresh signed URL instead of serving the refused
+    // one again. Only the media-error recovery sets it; normal playback keeps its cache.
+    forceRefresh?: boolean;
     // Where the platform could not be reached, asks again by itself (`autoRetryDelaysMs`) as long as
     // the play that asks is still the one wanted, and says so before each wait.
     retry?: {
@@ -143,7 +147,11 @@ export async function loadOnlineSongAudioSource(
         let source: ProviderAudioSource | null = null;
         let thrown: unknown;
         try {
-            source = await omni.getAudioSource(song, audioQuality);
+            source = await omni.getAudioSource(
+                song,
+                audioQuality,
+                options.forceRefresh ? { forceRefresh: true } : undefined,
+            );
         } catch (error) {
             thrown = error ?? new Error('The audio source request failed');
         }

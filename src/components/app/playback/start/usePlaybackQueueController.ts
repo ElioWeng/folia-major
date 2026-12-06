@@ -55,7 +55,8 @@ import { dispatchSearchTrackAction } from '../../search/searchTrackActions';
 import { playbackFade } from '../../../../services/playbackFade';
 import { getProviderSongMetadata } from '../../../../services/onlineMusic/songMetadata';
 import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMessageStore';
-import { setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setDuration, setIsFmMode, setLyricsLoadFailed, setPlayQueue, setPlayerState, startLoadingToPlay, usePlaybackStore } from '../../../../stores/usePlaybackStore';
+import { endLoadingToPlay, markLoadingToPlay, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setDuration, setIsFmMode, setLyricsLoadFailed, setPlayQueue, setPlayerState, startLoadingToPlay, usePlaybackStore } from '../../../../stores/usePlaybackStore';
+import { resetProgressDisplayForSong, restoreProgressDisplayForCurrentSong } from './resetProgressDisplay';
 import { askedSongKeyRef, askForSong, keepSongsOfProvidersStanding, playsDroppedSoFar, providerDropsSoFar, providerPlaysDroppedSoFar, showSong, startOfAskedSong, startPlay, withdrawAsk } from '../currentSong';
 import { personalFmEndingsSoFar } from '../personalFmEndings';
 import { loadOnlineSongAudio } from '../source/songAudioSource';
@@ -673,10 +674,13 @@ export function usePlaybackQueueController({
         };
         // Where a local or Navidrome song starts, whether it plays and whether it shows its own toasts:
         // the HiFi bridge asks for them when it moves the song it was playing to the other engine.
-        const startOptions: Pick<PlaybackNavigationOptions, 'startAtSec' | 'autoplay' | 'quietLoadedToast'> = {
+        // Whether the play is an automix advance goes with them: the library routes reset the shown
+        // progress as the online route does, and skip that reset for a blend the same way.
+        const startOptions: Pick<PlaybackNavigationOptions, 'startAtSec' | 'autoplay' | 'quietLoadedToast' | 'isAutomixAdvance'> = {
             startAtSec: options.startAtSec,
             autoplay: options.autoplay,
             quietLoadedToast: options.quietLoadedToast,
+            isAutomixAdvance: options.isAutomixAdvance,
         };
         const providerId = getOnlineProviderIdForSong(song) ?? undefined;
 
@@ -709,6 +713,11 @@ export function usePlaybackQueueController({
                 shouldAutoPlayRef.current = false;
                 pauseWhatIsSounding(audioRef.current);
                 setPlayerState(PlayerState.IDLE);
+                // The request-start reset wrote the failed song's length over the bar, and the
+                // player stops here: the length goes back to the song still shown, as it does on
+                // the other failure exits below. (setPlayerState already cleared the loading
+                // mark.) A no-op where this failure came before any reset.
+                restoreProgressDisplayForCurrentSong();
                 setStatusMsg(withSignInAction(shown, said, t));
             };
             if (stopsPlayback(shown, readAutoSkipUnplayable())) {
@@ -740,13 +749,24 @@ export function usePlaybackQueueController({
                         ...deferredPlayOptions,
                         unavailableSkipCount: skipCount + 1,
                     });
-                }, stopsPlayback(shown) ? () => { if (isLatestPlaybackRequest()) stopHere(); } : undefined);
+                }, stopsPlayback(shown)
+                    ? () => { if (isLatestPlaybackRequest()) stopHere(); }
+                    // The countdown was cancelled and the song before it keeps playing: this play gave
+                    // up, so the loading mark the request-start reset set goes away here, or the clock
+                    // stays held at the reset value while that song plays on. The length the reset
+                    // wrote goes back to the song still sounding with it.
+                    : () => { if (isLatestPlaybackRequest()) { endLoadingToPlay(); restoreProgressDisplayForCurrentSong(); } });
                 tellFailure(shown, true);
                 return;
             }
             if (stopsPlayback(shown)) {
                 stopHere();
             } else {
+                // This play gave up with no skip and no stop behind it: nothing is loading to play any
+                // more, so the loading mark the request-start reset set goes away here, or the clock
+                // stays held at the reset value while the song before it keeps playing. The length
+                // the reset wrote goes back to the song still sounding with it.
+                if (isLatestPlaybackRequest()) { endLoadingToPlay(); restoreProgressDisplayForCurrentSong(); }
                 setStatusMsg(offersRetry(shown) ? {
                     ...said,
                     actionLabel: t('ui.retry'),
@@ -790,6 +810,13 @@ export function usePlaybackQueueController({
                 // The other version, if the listener takes it, is a play of its own: this one ends here,
                 // and the dialog closed leaves the song before it playing.
                 isLatestPlaybackRequest.abandon();
+                // This play gave up, so the loading mark the request-start reset set goes away here,
+                // or the clock stays held at the reset value while that song plays on. The length
+                // the reset wrote goes back to the song still sounding with it. Placed here,
+                // not in the early return above: a newer request has taken this one's place there, and
+                // clearing would take that request's mark with it.
+                endLoadingToPlay();
+                restoreProgressDisplayForCurrentSong();
                 setStatusMsg(null);
                 setPendingUnavailableReplacement({
                     originalSong: song,
@@ -922,6 +949,19 @@ export function usePlaybackQueueController({
                 if (!isExternalRoute()) pauseWhatIsSounding(audioRef.current);
                 await beginExternalPlayback(song, options.startAtSec ?? 0);
             } else {
+                // The bar belongs to this song from the moment its address is asked for, not from when
+                // it lands: until then it would keep showing the song before it, its time still
+                // advancing on the deck. The loading mark goes with it, so the frame loop holds the
+                // clock at the reset value instead of writing the old deck's time back over it (see
+                // shouldHoldDeckClock). Only the mark is set here, not the transport state: what is
+                // still being heard keeps its state, and a request Stage takes over and drops must
+                // leave it alone - `startLoadingToPlay` would reset it to IDLE with nothing left to
+                // put it back. Skipped for an automix advance: a blend holds the picture on the
+                // outgoing track on purpose, and the transition planner reads the duration.
+                if (!options.isAutomixAdvance) {
+                    resetProgressDisplayForSong(song);
+                    markLoadingToPlay();
+                }
                 // Where the platform could not be reached the load asks again by itself while this play is
                 // wanted, and says so.
                 preloadedOnlineAudioResult = await loadOnlineSongAudio(song, audioQuality, prefetched, {

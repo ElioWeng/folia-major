@@ -34,6 +34,7 @@ export const REGISTERED_SITES = [
             'src/services/onlineMusic/netease/netease.ts': { resolveNeteaseSongAvailability: 'privilege.st 是网易云的下架码（NETEASE_TAKEN_DOWN_ST），且没有可播的音质、不是云盘' },
             'src/services/onlineMusic/bodian/bodianProvider.ts': { getAvailability: '波点自己标的 off-shelf' },
             'src/services/onlineMusic/qq/qqAvailability.ts': { qqSongAvailabilityOf: 'QQ 条目 action.switch 的 bit 27（0x8000000）是官方各端都放不了的下架位，normalizeQqSong 记成 providerData.takenDown' },
+            'src/services/onlineMusic/qishui/qishuiFailure.ts': { describeQishuiFailure: '同源 /api/qishuiRecommend 对不存在的歌单回 404（api-ts/qishuiRecommend.ts：“歌单不存在 404”），不是空地址或空答复的推断' },
             'src/components/app/playback/start/usePlaybackQueueController.ts': { playSong: '只在 isSongUnavailable(song) 为真时：那是 provider 依据平台记录给的静态可用性，这里只是呈现' },
         },
     },

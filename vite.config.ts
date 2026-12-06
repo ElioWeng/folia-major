@@ -272,6 +272,90 @@ async function handleAppleResolveDevRequest(
     }
 }
 
+function devTrackPlugin() {
+    return {
+        name: 'folia-dev-track',
+        apply: 'serve' as const,
+        configureServer(server: ViteDevServer) {
+            server.middlewares.use((req, res, next) => {
+                const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+                if (requestUrl.pathname !== '/api/track') {
+                    next();
+                    return;
+                }
+                void handleTrackDevRequest(req, res);
+            });
+        },
+    };
+}
+
+// vite dev 下的 /api/track：与歌词裁判、Apple resolve 的 dev 中间件同款做法，
+// 直接跑 Vercel 用的生成入口（api/track.js）。这个入口是 GET、无请求体。
+// 本地联调汽水音乐时，把 QISHUI_API_BASE 指向本地 qishui-api
+// （如 http://localhost:3300）再启动 dev server。
+async function handleTrackDevRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+): Promise<void> {
+    try {
+        // Dev runs the same generated entry Vercel runs (api/track.js): edit
+        // api-ts/track.ts (or api-ts/qishui.ts), then run `npm run build:vercel-api`
+        // to refresh it. The specifier is computed at runtime so the config
+        // bundler does not try to bundle the wrapper.
+        const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'track.js')).href;
+        const { default: trackHandler } = await import(entryUrl) as {
+            default: (req: unknown, res: unknown) => Promise<void>;
+        };
+        await trackHandler(req, res);
+    } catch (error) {
+        console.error('Vite track request failed:', error);
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Track request failed' }));
+    }
+}
+
+function devQishuiRecommendPlugin() {
+    return {
+        name: 'folia-dev-qishui-recommend',
+        apply: 'serve' as const,
+        configureServer(server: ViteDevServer) {
+            server.middlewares.use((req, res, next) => {
+                const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+                if (requestUrl.pathname !== '/api/qishuiRecommend') {
+                    next();
+                    return;
+                }
+                void handleQishuiRecommendDevRequest(req, res);
+            });
+        },
+    };
+}
+
+// vite dev 下的 /api/qishuiRecommend：与 /api/track 的 dev 中间件同款做法，
+// 直接跑 Vercel 用的生成入口（api/qishuiRecommend.js）。这个入口是 GET、无请求体。
+async function handleQishuiRecommendDevRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+): Promise<void> {
+    try {
+        // Dev runs the same generated entry Vercel runs (api/qishuiRecommend.js): edit
+        // api-ts/qishuiRecommend.ts (or api-ts/qishui.ts), then run `npm run build:vercel-api`
+        // to refresh it. The specifier is computed at runtime so the config
+        // bundler does not try to bundle the wrapper.
+        const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'qishuiRecommend.js')).href;
+        const { default: qishuiRecommendHandler } = await import(entryUrl) as {
+            default: (req: unknown, res: unknown) => Promise<void>;
+        };
+        await qishuiRecommendHandler(req, res);
+    } catch (error) {
+        console.error('Vite qishui recommend request failed:', error);
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Qishui recommend request failed' }));
+    }
+}
+
 function devQqApiPlugin() {
   return {
     name: 'folia-dev-qq-api',
@@ -498,6 +582,8 @@ export default async function viteConfig(_config: ConfigEnv): Promise<UserConfig
       devLyricProxyPlugin(),
             devLyricsJudgePlugin(),
             devAppleResolvePlugin(),
+            devTrackPlugin(),
+            devQishuiRecommendPlugin(),
       commandPinyinPlugin(),
       traditionalLocalePlugin(),
       icuFoliaDataPlugin(),
@@ -512,6 +598,13 @@ export default async function viteConfig(_config: ConfigEnv): Promise<UserConfig
         workbox: {
           maximumFileSizeToCacheInBytes: 5000000,
           importScripts: [localCoverWorkerImport],
+          // A new deploy must take over instead of leaving the old worker
+          // serving stale app shells: registerType autoUpdate already implies
+          // clientsClaim + skipWaiting, but they are spelled out so a later
+          // edit cannot silently drop them.
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           // Docker serves this file dynamically; it must never be pinned in the PWA precache.
           // The cover route is stored with the worker script itself, so precaching it is redundant.
           globIgnores: ['**/runtime-config.js', '**/assets/folium-icons/**', '**/folia-cover-sw.js'],
@@ -524,6 +617,16 @@ export default async function viteConfig(_config: ConfigEnv): Promise<UserConfig
               cacheName: 'folia-lucide-icons',
               expiration: { maxEntries: 400 },
             },
+          }, {
+            // API answers are per-request and often carry short-lived URLs:
+            // never serve them from the worker cache.
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+            handler: 'NetworkOnly',
+          }, {
+            // Audio streams likewise: a cached range response goes stale and
+            // can replay a dead signed URL.
+            urlPattern: ({ request }) => request.destination === 'audio',
+            handler: 'NetworkOnly',
           }],
           // API navigations must reach the deployment platform instead of the SPA shell. Opening a
           // local cover in its own tab is a navigation too, and the cover route already answers it.

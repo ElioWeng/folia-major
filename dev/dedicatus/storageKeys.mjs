@@ -157,6 +157,7 @@ export const STORAGE_KEYS = [
     'web:folia_playback_fade_enabled',
     'web:folia_playback_source',
     'web:folia_ponder_seen',
+    'web:folia_qishui_cookie',
     'web:folia_recent_plays',
     'web:folia_scratchpad_entries',
     'web:folia_settings_last_section',

@@ -7,6 +7,7 @@ import { PlayerState } from '../../../types';
 import TrackTitleNavigator from '../TrackTitleNavigator';
 import PlayerControlSlotButton from '../PlayerControlSlotButton';
 import CapsuleQuickActions from '../CapsuleQuickActions';
+import { PreviewNotice } from '../PreviewNotice';
 import { HifiProgressRow } from '../../hifi/HifiBadge';
 import { useIsHifiRoute } from '../../hifi/useHifiSignalPath';
 import type { PlayerControlSlotActionId, PlayerControlSlotContext } from '../playerControlSlotActions';
@@ -37,6 +38,8 @@ type CompactCapsuleContentProps = {
     playerState: PlayerState;
     currentTime: MotionValue<number>;
     duration: number;
+    /** The audio now sounding is only a trial clip: the capsule says so, in both shapes. */
+    isPreview: boolean;
     canTogglePlay: boolean;
     onSeek: (time: number) => void;
     onTogglePlay: () => void;
@@ -67,6 +70,7 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
     playerState,
     currentTime,
     duration,
+    isPreview,
     canTogglePlay,
     onSeek,
     onTogglePlay,
@@ -131,7 +135,9 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
     if (!expanded) {
         return (
             <CompactCollapsedView
-                info={info}
+                // The badge rides on the info the collapsed shape already draws: the capsule stays
+                // 56 high, which the open/close clip-path in bottomDock.css counts on.
+                info={info ? { ...info, isPreview } : null}
                 cover={cover}
                 // 进度态（卡片限时退场或不显示）在墙上也要能定位：左端留一颗定位按钮。
                 progressLeading={info ? null : locateOnly}
@@ -164,6 +170,14 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
             {currentSong?.name || noTrackText}
         </div>
     );
+    const titleWithPreview = isPreview ? (
+        <div>
+            {titleRow}
+            <div className="mt-0.5" style={{ color: primaryColor }}>
+                <PreviewNotice />
+            </div>
+        </div>
+    ) : titleRow;
     const progressRow = isHifiRoute
         ? <HifiProgressRow className="w-full" isDaylight={isDaylight} disabled={controlsDisabled}>{progressBar('full', false)}</HifiProgressRow>
         : progressBar('full', false);
@@ -181,7 +195,7 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
                     inline
                 />
             ) : null}
-            titleRow={titleRow}
+            titleRow={titleWithPreview}
             progressRow={progressRow}
             cover={cover}
             slotPrimary={(

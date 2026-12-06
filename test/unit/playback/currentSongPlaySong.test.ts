@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OnlineLyricsState, UnifiedSong } from '@/types';
+import { PlayerState, type OnlineLyricsState, type UnifiedSong } from '@/types';
 
 // test/unit/playback/currentSongPlaySong.test.ts
 // Pins what playSong writes for an online song, and in which order: the key of the song the player
@@ -26,6 +26,8 @@ const env = vi.hoisted(() => ({
     detail: (_label: string) => {},
     /** What the audio source answers for a song id; a plain http address when nothing is set. */
     audioResultFor: new Map<string, unknown>(),
+    /** Another version `omni.getSongReplacement` answers for a song id. */
+    replacementFor: new Map<string, unknown>(),
     prefetchedFor: new Map<string, unknown>(),
     coverFor: new Map<string, string>(),
     /** Song ids whose lyric load is held until the promise resolves. */
@@ -67,7 +69,7 @@ vi.mock('@/services/hostExtensionHooks', () => ({
     // A play that fails tells the extensions (Folium playback.failed); nothing listens here.
     notifyPlaybackFailed: () => undefined,
 }));
-vi.mock('@/services/onlineMusic/omni', () => ({ omni: { canPlaySong: (song: { id: string }) => !env.blockedIds.has(song.id), canPlayExternally: () => env.external, isExternalPlaybackPrepared: () => env.externalPrepared, getProviderLabel: (id: string) => id } }));
+vi.mock('@/services/onlineMusic/omni', () => ({ omni: { canPlaySong: (song: { id: string }) => !env.blockedIds.has(song.id), canPlayExternally: () => env.external, isExternalPlaybackPrepared: () => env.externalPrepared, getProviderLabel: (id: string) => id, getSongReplacement: async (song: { id: string }) => env.replacementFor.get(song.id) ?? null } }));
 vi.mock('@/services/onlineMusic/externalPlayback', async importOriginal => ({
     ...await importOriginal<typeof import('@/services/onlineMusic/externalPlayback')>(),
     beginExternalPlayback: (...args: unknown[]) => env.externalStarts(...args),
@@ -118,6 +120,7 @@ vi.mock('@/utils/onlineLyricsState', () => ({
 const { usePlaybackQueueController } = await import('@/components/app/playback/start/usePlaybackQueueController');
 const { usePlaybackRuntimeRefs } = await import('@/components/app/playback/usePlaybackRuntimeRefs');
 const { usePlaybackStore } = await import('@/stores/usePlaybackStore');
+const { currentTime } = await import('@/stores/motionSignals');
 const { useStatusMessageStore } = await import('@/stores/useStatusMessageStore');
 const { retireBlobUrl } = await import('@/services/playbackBlobUrls');
 const { makeSongCurrent } = await import('@/components/app/playback/currentSong');
@@ -125,7 +128,7 @@ const { dropProviderSongs } = await import('@/library/app/createLibraryAccountPo
 const { removeFromCache } = await import('@/services/db');
 const { resetPlaybackStore, watchCurrentSong } = await import('./currentSongWatch');
 const { onlineFailureOf } = await import('@/services/onlineMusic/failure/onlineFailureCase');
-const unavailable = (caseId: 'sign-in-needed' | 'no-audio') => ({
+const unavailable = (caseId: 'sign-in-needed' | 'no-audio' | 'taken-down') => ({
     kind: 'unavailable', failure: onlineFailureOf({ operation: 'audio', providerId: 'bodian' }, { detail: { case: caseId } }),
 });
 
@@ -133,6 +136,17 @@ const [songA, songB]: UnifiedSong[] = ['1', '2'].map(id => ({
     id, name: id === '1' ? 'A' : 'B', artists: [], album: { id: '', name: '' }, durationMs: 1000,
     sourceRef: { kind: 'online', providerId: 'bodian', mediaId: id },
 }));
+// The song sounding before a failing request: 30 seconds long, heard at 21.
+const songOld: UnifiedSong = {
+    id: '0', name: 'Old', artists: [], album: { id: '', name: '' }, durationMs: 30000,
+    sourceRef: { kind: 'online', providerId: 'bodian', mediaId: '0' },
+};
+/** Puts the song before a failing request on screen, heard at 21 seconds of 30. */
+const playBeforeIt = () => {
+    makeSongCurrent(songOld);
+    currentTime.set(21);
+    usePlaybackStore.setState({ duration: 30, playerState: PlayerState.PLAYING });
+};
 // A song of another platform than A and B.
 const songQ: UnifiedSong = { id: '3', name: 'Q', artists: [], album: { id: '', name: '' }, durationMs: 1000, sourceRef: { kind: 'online', providerId: 'qq', mediaId: '3' } };
 const keyA = 'online:bodian:1';
@@ -153,6 +167,7 @@ beforeEach(() => {
     env.lyricsGate.clear();
     env.emptyLoadsSupplied = 0;
     env.audioResultFor.clear();
+    env.replacementFor.clear();
     env.prefetchedFor.clear();
     env.coverFor.clear();
     useStatusMessageStore.setState({ message: null });
@@ -290,6 +305,29 @@ describe('playSong and the current song (online)', () => {
         // What the lyric loader was given to ask "is this still my song".
         expect(env.lyricCallbacks.get('1')?.isCurrent()).toBe(false);
         expect(env.lyricCallbacks.get('2')?.isCurrent()).toBe(true);
+    });
+
+    it('clears the shown progress and resets the duration to the incoming song while its audio URL is still loading', async () => {
+        const { watch, queue } = mount();
+        await queue.playSong(songA, [songA, songB]);
+        // The song before it, heard at 21 seconds of 30, while the next one loads.
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30 });
+
+        const nextSong = { ...songB, durationMs: 240000 };
+        const audioB = deferred<void>();
+        env.audioGate.set('2', audioB.promise);
+        const playB = queue.playSong(nextSong, [songA, nextSong]);
+        await vi.waitFor(() => expect(watch.log.at(-1)).toContain('wait audio source 2'));
+
+        // The URL is still in flight: the bar already belongs to the incoming song.
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(240);
+
+        audioB.resolve();
+        await playB;
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ id: '2' });
+        expect(usePlaybackStore.getState().audioSrc).toBe('https://audio.test/2');
     });
 
     it('writes nothing more for a play that was overtaken while it waited for the lyrics state', async () => {
@@ -622,5 +660,88 @@ describe('playSong and the audio address (online)', () => {
         await queue.playSong(songA, [songA, songB]);
         expect(status()).toMatchObject({ type: 'error', text: 'failure.noAudio', countdown: { text: 'failure.skipCountdown' }, persistent: true });
         expect(watch.take().filter(line => !line.startsWith('wait audio source 1'))).toEqual([]);
+    });
+
+    it('a taken-down song with another version: the dialog is offered and the loading mark is gone, so the song still sounding does not freeze at 00:00', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('taken-down'));
+        env.replacementFor.set('1', { song: songB, label: 'Another version' });
+        // The song before it, heard at 21 seconds of 30.
+        currentTime.set(21);
+        usePlaybackStore.setState({ duration: 30, playerState: PlayerState.PLAYING });
+
+        await queue.playSong(songA, [songA, songB]);
+
+        // The offer is a dialog, not a failure: no status message stands behind it. (The
+        // dialog state itself lives in a stubbed useState setter in this harness.)
+        expect(status()).toBeNull();
+        // This play gave up, so the loading mark the request-start reset set goes away here:
+        // left behind, the frame loop would hold the clock at the reset value while the song
+        // before it keeps playing.
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+    });
+
+    it('a failed request gives the shown length back to the song still sounding: no skip', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('no-audio'));
+        playBeforeIt();
+        const requested = { ...songA, durationMs: 240000 };
+
+        await queue.playSong(requested, [requested]);
+
+        expect(status()).toMatchObject({ type: 'error', text: 'failure.noAudio' });
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        // The request-start reset wrote the failed song's 240 seconds over the bar; the failure
+        // gives the length back to the song still sounding, or the bar would keep showing the
+        // old song's time against the new song's length until the next song lands.
+        expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
+    it('a failed request gives the shown length back to the song still sounding: countdown cancelled', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('no-audio'));
+        playBeforeIt();
+        const requested = { ...songA, durationMs: 240000 };
+
+        await queue.playSong(requested, [requested, songB]);
+
+        expect(status()).toMatchObject({ type: 'error', text: 'failure.noAudio', countdown: { text: 'failure.skipCountdown' }, persistent: true });
+        status()?.onCancel?.();
+        expect(status()).toBeNull();
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
+    it('a failed request gives the shown length back to the song still sounding: stopped here', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('sign-in-needed'));
+        playBeforeIt();
+        const requested = { ...songA, durationMs: 240000 };
+
+        await queue.playSong(requested, [requested, songB]);
+
+        expect(status()).toMatchObject({ type: 'error', text: 'failure.signInNeeded', providerId: 'bodian' });
+        expect(usePlaybackStore.getState().playerState).toBe(PlayerState.IDLE);
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
+    it('a failed request gives the shown length back to the song still sounding: replacement offered', async () => {
+        const { queue } = mount({ address: true });
+        env.audioResultFor.set('1', unavailable('taken-down'));
+        env.replacementFor.set('1', { song: songB, label: 'Another version' });
+        playBeforeIt();
+        const requested = { ...songA, durationMs: 240000 };
+
+        await queue.playSong(requested, [requested, songB]);
+
+        expect(status()).toBeNull();
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+        expect(currentTime.get()).toBe(0);
+        expect(usePlaybackStore.getState().duration).toBe(30);
     });
 });

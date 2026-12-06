@@ -19,6 +19,7 @@ import { omni } from '../../../../services/onlineMusic/omni';
 import { tickBeatFx } from '../../../../services/beatFx/beatFxLive';
 import { useBeatFxTrack } from '../../../../hooks/useBeatFxTrack';
 import { readIncomingLyricClock } from './incomingLyricClock';
+import { shouldHoldDeckClock } from '../start/resetProgressDisplay';
 import { isBackgroundLyricHeld, setHeldLyricTime, useBackgroundLyricHoldStore } from '../../backgroundThrottling/backgroundLyricHoldStore';
 import { getHifiPosition } from '../../../../services/hifi/hifiPlayback';
 import { getExternalPosition, isExternalPlaybackSounding } from '../../../../services/onlineMusic/externalPlayback';
@@ -244,7 +245,8 @@ export function usePlaybackVisualizerBridge({
 
         // Normally the active deck; the outgoing one for as long as a blend holds the picture on
         // the track it is finishing, so that clock and picture never describe different songs.
-        const audioElement = getDisplayElement?.() ?? audioRef.current;
+        const displayElement = getDisplayElement?.();
+        const audioElement = displayElement ?? audioRef.current;
         // Never on the HiFi route, so the spectrum keeps the idle breath there: there is no analyser on mpv's output.
         const isActuallyPlaying = !isHifiActive && !isExternalActive && Boolean(audioElement && !audioElement.paused && !audioElement.ended);
         // Mid-handover a deck can be loading while the other one is still sounding. The analyser
@@ -329,7 +331,14 @@ export function usePlaybackVisualizerBridge({
             }
         } else if (isActuallyPlaying && audioElement) {
             const time = audioElement.currentTime;
-            currentTime.set(time);
+            // While a new song is loading to play its clock has not started yet: the deck still
+            // sounds the song before it, and writing its time here would put that song's time back
+            // onto a bar the request-start reset already cleared for the incoming song. Held only
+            // while the picture is live - a blend keeps the outgoing deck's clock on purpose, and
+            // the lyric clock below keeps following what is heard either way.
+            if (!shouldHoldDeckClock(usePlaybackStore.getState().isLoadingToPlay, displayElement !== null)) {
+                currentTime.set(time);
+            }
 
             const effectiveLyricTime = time + lyricClipStartSec(audioElement) - displayOffsetMsRef.current / 1000;
             showLyricTime(effectiveLyricTime);

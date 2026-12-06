@@ -14,6 +14,8 @@ export const O = {
     navidromeUrl: option(SERVICES, 'navidromeServerUrl', 'navidrome.serverUrl'),
     navidromeUsername: option(SERVICES, 'navidromeUsername', 'navidrome.username'),
     navidromePassword: option(SERVICES, 'navidromePassword', 'navidrome.password'),
+    qishuiCookie: option(SERVICES, 'qishuiCookie', 'qishui.cookieLogin'),
+    qishuiCookieField: option(SERVICES, 'qishuiCookieField', 'qishui.cookieField'),
     sync: option(SERVICES, 'r2Sync', 'options.r2Sync'),
     syncUrl: option(SERVICES, 'r2SyncWorkerUrl', 'options.r2SyncWorkerUrl'),
     syncToken: option(SERVICES, 'r2SyncToken', 'options.r2SyncToken'),

@@ -321,7 +321,7 @@ export interface LoginFailureDetail {
 // 见 services/onlineMusic/failure/onlineFailureCase.ts 的表。
 export type OnlineFailureCaseId =
     | 'unreachable' | 'local-service-stopped' | 'retry-later'
-    | 'sign-in-needed' | 'account-refused' | 'subscription-required' | 'purchase-required' | 'entitlement-required'
+    | 'sign-in-needed' | 'sign-in-expired' | 'account-refused' | 'subscription-required' | 'purchase-required' | 'entitlement-required'
     | 'preview-only' | 'region-restricted' | 'not-configured'
     | 'taken-down' | 'no-audio' | 'audio-unplayable' | 'not-public'
     | 'refused' | 'unknown';
@@ -349,6 +349,10 @@ export interface OnlineFailureDetail {
 
 export type ProviderErrorCode =
     | 'auth-required'
+    // A bound credential (a pasted Cookie, a stored token) the provider has refused: the sign-in
+    // ran out, it was never anonymous. Distinct from 'auth-required', which also says "sign in",
+    // so the failure rules can tell "re-bind it" from "sign in first" apart.
+    | 'auth-expired'
     | 'unsupported'
     // 集合设为不公开，当前这条读取路径没资格读它。与 `unsupported`（这个后端或 provider 没有这项能力）
     // 分开，界面才能只在这种情况下给出「不是公开歌单」的解释。
@@ -418,6 +422,16 @@ export interface SongDetailOptions {
     country?: string;
 }
 
+/**
+ * What `getAudioSource` may be asked for beyond the song and the level.
+ * `forceRefresh`: the address just failed to play, so the provider is asked anew instead of
+ * serving a cached address (a signed URL the media element already refused). A provider
+ * without a cached address ignores it; no other caller sets it.
+ */
+export interface AudioSourceOptions {
+    forceRefresh?: boolean;
+}
+
 export interface OnlinePlaybackProvider {
     /**
      * The song by id, or null where the platform has no song by it. Takes the song's `UnifiedSong.id`
@@ -439,7 +453,8 @@ export interface OnlinePlaybackProvider {
      */
     songDetailsPerRequest?: number;
     // 拿不到地址而知道为什么的抛错（provider 的 `describeFailure` 说它的意思）；null 是没有地址、也没有可说的。
-    getAudioSource(song: SongResult, quality: AudioQualityPreference): Promise<ProviderAudioSource | null>;
+    // `options.forceRefresh`：这条地址刚播失败，重新向平台要一条，不要拿缓存的地址顶上去；没有缓存地址的平台忽略它。
+    getAudioSource(song: SongResult, quality: AudioQualityPreference, options?: AudioSourceOptions): Promise<ProviderAudioSource | null>;
     /**
      * The quality levels the provider really tells apart, for one whose audio does not differ at
      * all four. Without it, all four (standard, high, lossless, hires). The quality option shows these levels only, and
@@ -662,6 +677,18 @@ export interface LoginTexts {
     note: string;
     // 某一种失败在这个平台上才说得通的那一句（标题下面的第二行），按情况的名字给。
     caseNotes?: Partial<Record<LoginCaseId, string>>;
+    // 粘贴链接的平台在登录窗口里那一幅自己的样子：没有声明就用共用的那一份。
+    linkPaste?: LinkPastePanel;
+}
+
+// 粘贴链接的平台在登录窗口里那一幅：说明和按钮的 i18n key。按钮不跳搜索页时，settingsAnchor
+// 说它打开设置里的哪一个锚点：锚点的 id 只当字符串带，声明的地方不依赖设置界面。
+// bound 只在已绑定时出现：那一幅说已绑定（mask 只露末几位），按钮去管理绑定；未绑定时不带这个键。
+export interface LinkPastePanel {
+    noteKey: string;
+    actionKey: string;
+    settingsAnchor?: string;
+    bound?: { noteKey: string; actionKey: string; mask: string };
 }
 
 // 登录要靠的、可以在登录窗口里重启的本地服务（桌面端内嵌的后端）此刻的样子。

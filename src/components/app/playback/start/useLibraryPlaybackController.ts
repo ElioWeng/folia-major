@@ -54,8 +54,9 @@ import { buildLocalSongLyricMatchContext, shouldRefreshLocalSongLyricsFromMetada
 import { getLocalLibraryCatalogSnapshot } from '../../../../services/localLibraryEntityRepository';
 import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMessageStore';
 import { useLyricSettingsStore } from '../../../../stores/useLyricSettingsStore';
-import { setActiveLocalLyricsSource, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setPlayerState, setPlayQueue, startLoadingToPlay } from '../../../../stores/usePlaybackStore';
+import { endLoadingToPlay, markLoadingToPlay, setActiveLocalLyricsSource, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setPlayerState, setPlayQueue, startLoadingToPlay } from '../../../../stores/usePlaybackStore';
 import { askedSongKeyRef, askForSong, keepSongsOfProvidersStanding, playsDroppedSoFar, providerDropsSoFar, replaceShownSong, showSong, startPlay } from '../currentSong';
+import { resetProgressDisplayForSong, restoreProgressDisplayForCurrentSong } from './resetProgressDisplay';
 import { loadLocalSongAudio, loadLocalSongHifiSource, loadNavidromeSongAudio } from '../source/songAudioSource';
 import { beginHifiTrack, hifiRouteFor } from '../../../../services/hifi/hifiPlayback';
 import { supplyLyricsAfterEmptyLoad } from '../createLyricsSetter';
@@ -711,6 +712,21 @@ export function useLibraryPlaybackController({
 
     const onPlayLocalSong = useCallback(async (localSong: LocalSong, queue: LocalSong[] = [], options: PlaybackNavigationOptions = {}) => {
         const stillWanted = startPlay();
+        // As playSong does for an online song: the bar belongs to this song from the moment it
+        // is asked for, not from when it lands - until then it would keep showing the song
+        // before it, its time still advancing on the deck. The loading mark goes with the
+        // reset, so the frame loop holds the clock at the reset value instead of writing the
+        // old deck's time back over it (see `shouldHoldDeckClock`). The record here is the
+        // library's own: its unified form carries the known length, or nothing when it has
+        // none. Skipped for an automix advance: a blend holds the picture on the outgoing
+        // track on purpose, and the transition planner reads the duration.
+        if (!options.isAutomixAdvance) {
+            const entrySong = toReportedLocalSong(localSong);
+            if (entrySong) {
+                resetProgressDisplayForSong(entrySong);
+                markLoadingToPlay();
+            }
+        }
         const providerDropsAtStart = providerDropsSoFar();
         const queueRewritten = queueRewrittenFor(options);
         const start = playStartOf(options);
@@ -725,6 +741,11 @@ export function useLibraryPlaybackController({
             if (stillWanted()) {
                 setStatusMsg({ type: 'error', text: t('status.localFileAccessError') || '' });
                 notifyPlaybackFailed({ song: toReportedLocalSong(localSong), reason: null, phase: 'play', willAutoSkip: false });
+                // This play gave up after the entry reset: the loading mark goes away, and the
+                // length goes back to the song still sounding. Overtaken plays leave the newer
+                // play's mark alone (see `givesUp` below).
+                endLoadingToPlay();
+                restoreProgressDisplayForCurrentSong();
             }
             // The song before plays on: its play is no longer overtaken (`onceShown` in currentSong.ts).
             stillWanted.abandon();
@@ -810,6 +831,12 @@ export function useLibraryPlaybackController({
 
         if (options.shouldNavigateToPlayer ?? true) {
             navigateToPlaybackView();
+        }
+        // The bar already belongs to this song since the entry reset above; here only the start
+        // position is written back, so a play asked to start further in keeps it. Skipped for an
+        // automix advance: a blend holds the picture on the outgoing track on purpose.
+        if (!options.isAutomixAdvance) {
+            currentTime.set(start.startAtSec);
         }
         settlePlayerStateForStart(start.autoplay);
         if (shouldReportShiftedLyricFile(preparedLocalSong, initialMeta.lyricsSource)) {
@@ -917,6 +944,15 @@ export function useLibraryPlaybackController({
             notifyPlaybackFailed({ song: navidromeSong, reason: null, phase: 'play', willAutoSkip: false });
             stillWanted.abandon();
             return;
+        }
+
+        // As on the local route: the bar belongs to this song from the moment it is asked for,
+        // not from when it lands, and the loading mark goes with the reset so the frame loop
+        // holds the clock at the reset value. The carrier itself is the SongResult here, with
+        // its known length. Skipped for an automix advance, as on the local route.
+        if (!options.isAutomixAdvance) {
+            resetProgressDisplayForSong(navidromeSong);
+            markLoadingToPlay();
         }
 
         setIsLyricsLoading(true);
@@ -1146,6 +1182,11 @@ export function useLibraryPlaybackController({
             if (shouldNavigateToPlayer) {
                 navigateToPlaybackView();
             }
+            // As in onPlayLocalSong above: the bar already belongs to this song since the entry
+            // reset, so only the start position is written back here.
+            if (!options.isAutomixAdvance) {
+                currentTime.set(start.startAtSec);
+            }
             settlePlayerStateForStart(start.autoplay);
             if (!start.quiet) setStatusMsg({ type: 'success', text: t('status.navidromeSongLoaded')});
             void restoreCachedThemeForSong(unifiedSong).catch((error) => {
@@ -1155,7 +1196,13 @@ export function useLibraryPlaybackController({
             console.error('[App] Failed to play Navidrome song:', error);
             // No longer wanted: the failure is not said over the song that plays now, nor told.
             if (givesUp()) return;
-            if (!shown) stillWanted.abandon();
+            if (!shown) {
+                stillWanted.abandon();
+                // This play gave up after the entry reset, before showing its song: the loading
+                // mark goes away, and the length goes back to the song still sounding.
+                endLoadingToPlay();
+                restoreProgressDisplayForCurrentSong();
+            }
             setStatusMsg({ type: 'error', text: t('status.playbackFailed')});
             setIsLyricsLoading(false);
             // The Navidrome carrier itself is told (it is the SongResult playSong knows): a unified song

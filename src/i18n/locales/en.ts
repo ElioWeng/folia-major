@@ -43,6 +43,15 @@ export default {
     "playAppleFallback": "You can still listen to it on Apple Music above.",
     "playSignInMember": "Sign in to NetEase Cloud Music with a member account to hear the whole song."
   },
+  "syncedLyrics": {
+    "tab": "Synced lyrics",
+    "loading": "Loading lyrics…",
+    "failed": "Lyrics failed to load.",
+    "retry": "Retry",
+    "none": "No lyrics for this song.",
+    "pureMusic": "Instrumental — no lyrics.",
+    "noSong": "Nothing is playing."
+  },
   "appleMusicPreview": {
     "modeButton": "Preview + Folia lyrics",
     "backToEmbed": "Back to the official embed player",
@@ -1261,6 +1270,7 @@ export default {
       "hifi-signal-path": { "title": "HiFi signal path", "description": "Show how the current song reaches your DAC and whether it stays bit-perfect" },
       "settings-transition": { "title": "Smart transition", "description": "Jump to the FOLIA transition settings" },
       "settings-navidrome": { "title": "Navidrome server", "description": "Jump to the Navidrome server connection" },
+      "settings-qishui-cookie": { "title": "Qishui Cookie binding", "description": "Jump to the Qishui Music Cookie binding" },
       "settings-stage-mode": { "title": "Stage mode", "description": "Jump to the Stage external player settings" },
       "settings-media-cache": { "title": "Media cache", "description": "Jump to the downloaded audio cache" },
       "filter-view": { "title": "Filter this view", "description": "Narrow the cards on screen by name" },
@@ -2111,6 +2121,11 @@ export default {
     "rowSignedOut": "Not signed in",
     "linkPasteNote": "Paste a music.apple.com song or album link to play. If the browser is signed in with a member Apple ID, you hear the full song — otherwise it's a 30-second preview.",
     "linkPasteOpen": "Go paste a link",
+    "linkPasteNoteQishui": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it to bind your account — this unlocks member-only and restricted tracks. The Cookie is stored only in this browser.",
+    "linkPasteOpenQishui": "Bind Cookie",
+    "linkPasteBoundQishui": "Bound · {{mask}} — this binding can unlock member-only and restricted tracks.",
+    "linkPasteManageQishui": "Manage Cookie binding",
+    "rowLinkPasteBound": "Bound",
     "signInRanOut": "Sign-in expired",
     "readingAccount": "Reading your account…",
     "checkingAccount": "Checking whether this account can play…",
@@ -2178,6 +2193,7 @@ export default {
     "localServiceStopped": "The local {{provider}} service is not running",
     "retryLater": "{{provider}}: try again later",
     "signInNeeded": "{{provider}} sign-in expired",
+    "signInExpired": "{{provider}} login has expired",
     "signInRequired": "Sign in to {{provider}} to play this song",
     "noAudio": "{{provider}} returned no audio",
     "audioUnplayable": "The audio cannot be played",
@@ -2186,6 +2202,7 @@ export default {
     "noteRestartApp": "Restart Folia",
     "noteRetryLater": "Try again later",
     "noteSignIn": "Sign in again",
+    "noteSignInExpired": "Re-bind it in Settings",
     "noteUnknown": "Unknown error",
     "accountRefused": "This {{provider}} account cannot play here",
     "noteAccountRefused": "Audio unavailable due to official restrictions",
@@ -2506,7 +2523,7 @@ export default {
     "ponderDescription": "Learn Folia's basic controls and operating model",
     "version": "Version"
   },
-  "qishui": { "recentPlayed": "Recently played on Qishui", "recommended": "Recommended for you" },
+  "qishui": { "recentPlayed": "Recently played on Qishui", "recommended": "Recommended for you", "cookieLogin": "Qishui Music sign-in (Cookie binding)", "cookieLoginDesc": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it here to unlock member-only and restricted tracks. It is stored only in this browser and never sent anywhere except the Qishui upstream.", "cookiePlaceholder": "Paste your Qishui Cookie (like sessionid=…)", "cookieSave": "Save", "cookieClear": "Sign out and clear", "cookieBound": "Bound", "cookieAnonymous": "Anonymous mode", "cookieInvalid": "That Cookie format is wrong: no line breaks or control characters — one or more name=value pairs separated by ;, like sessionid=….", "cookieAuthExpired": "Your Qishui login may have expired — re-bind it in Settings", "cookieAuthRequired": "This track needs a bound Qishui account — bind your Cookie in Settings", "cookieField": "Cookie", "pastePlaceholder": "Paste a Qishui share link or track ID", "pastePlay": "Resolve and play", "pasteHint": "Paste a Qishui Music share link or track ID to play it right here on the web", "shareVideoNoTrack": "This link shares a video, not a playable track", "shareNotFound": "That song could not be found", "shareEncrypted": "This song is encrypted and cannot be played", "shareUnreachable": "Could not resolve the link — check your network and try again", "shareEmpty": "Paste a Qishui share link or track ID first", "recommendedPlaylists": "Recommended playlists", "recommendedLoading": "Loading recommended playlists…", "recommendedFailed": "Could not load recommended playlists", "recommendedEmpty": "No recommended playlists yet", "trackCount": "{{n}} tracks", "searchPlaceholder": "Search songs or artists", "searchButton": "Search", "searchFallbackOther": "Qishui has no match — these results are from {{provider}}" },
   "listeningRank": {
     "qqWeek": "Listening rank · This week",
     "qqYear": "Listening rank · Year",
@@ -5005,6 +5022,8 @@ export default {
     "slotSuggestionReplaceSecondary": "Replace the right button ({{action}})",
     "capsuleQuickActions": "Quick actions",
     "capsuleOpensPalette": "Click to open the command palette",
+        'previewAutoAdvance': 'Preview clip — the next track plays when it ends',
+        'previewBadge': 'Preview',
   },
   "localMusic": {
     "foldersAndPlaylists": "Folders",

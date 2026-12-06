@@ -8,10 +8,10 @@ import {
     useLibraryAccountSelector,
 } from '../../library/core/account/useLibraryAccount';
 import { omni } from '../../services/onlineMusic/omni';
-import { useSearchNavigationStore } from '../../stores/useSearchNavigationStore';
 import { useKitReducedMotion } from '../modal/settings/kit/motion';
 import { loginDoneLanding, loginDonePlays } from './done/loginDoneFrame';
 import { createLoginHostState } from './loginHostState';
+import { openLinkPasteTarget } from './linkPasteTarget';
 import { closeLoginWindow, loginHostMounted, setLoginLanding, useLoginWindowStore } from './loginWindowStore';
 import { orderRows } from './platformRows';
 import { syncAccountData } from './syncAccountData';
@@ -63,6 +63,8 @@ const LoginHost: React.FC<LoginHostProps> = ({ account }) => {
     }), []);
     const { chosen, done } = useSyncExternalStore(host.subscribe, host.getState);
     const providerId = chosen?.providerId ?? null;
+    // 选中这一行那一幅自己的说明和按钮：粘贴链接的平台才有，没有声明就是 null。
+    const linkPastePanel = providerId ? omni.getLinkPastePanel(providerId) : null;
 
     // 跟着窗口的开关走：每打开一次从头来；关了（不管是谁关的）就停下正在进行的登录。
     useEffect(() => {
@@ -140,12 +142,14 @@ const LoginHost: React.FC<LoginHostProps> = ({ account }) => {
             onRestartService={() => void account.restartLocalService()}
             onSwitch={host.switchToChosen}
             onSignOut={host.signOutChosen}
-            // 粘贴链接的平台那一幅的「去粘贴链接」：关掉窗口，打开搜索页那个平台；不切换当前平台、不开始登录。
+            // 粘贴链接的平台那一幅的按钮：按平台声明的那一幅走（没有声明就是关掉窗口、打开搜索页那个平台）；
+            // 不切换当前平台、不开始登录。
             onOpenLinkPaste={() => {
                 host.doneEnded();
                 closeLoginWindow();
-                if (providerId) useSearchNavigationStore.getState().openSearchSource(providerId);
+                if (providerId) openLinkPasteTarget(providerId, linkPastePanel);
             }}
+            linkPastePanel={linkPastePanel}
             // 同步选中的这个平台（不一定是正在用的那个），结果用一句提示说。
             onSync={() => { if (providerId) void syncAccountData(account, providerId, t); }}
             syncingProviderId={syncingProviderId}

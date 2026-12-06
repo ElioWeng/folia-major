@@ -41,6 +41,8 @@ import {
     type CompactCapsuleInfo,
 } from './floating-player/compact/CompactCapsuleViews';
 import CompactCapsuleContent from './floating-player/compact/CompactCapsuleContent';
+import { PreviewNotice } from './floating-player/PreviewNotice';
+import { omni } from '../services/onlineMusic/omni';
 import { useNowPlayingCardVisibility } from './app/overlays/now-playing-toast/useNowPlayingCardVisibility';
 import { useTransitionBorderCue } from './app/overlays/now-playing-toast/useTransitionBorderCue';
 import './floating-player/bottomDock.css';
@@ -188,6 +190,11 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
     card = null,
 }) => {
     const { t } = useTranslation();
+    // Whether the audio now sounding is only a trial clip: the same check App.tsx makes for
+    // `isCurrentPreview` (the address, not the song record, says it is a preview). The notice
+    // below follows it, so it appears for a preview and never for a full track, and follows the
+    // new track when the song changes.
+    const isPreview = audioSrc ? omni.isPreviewAudioSource(audioSrc) : false;
     // 紧凑档（progress-bar v3）：卡片收进胶囊左端，面板按钮或墙工具按钮挂到右端（它们各自登记成“挂件”）。
     const isCompact = useBottomDockStore(state => state.layout === 'compact');
     const companionCount = useBottomDockStore(state => Object.keys(state.companions).length);
@@ -856,6 +863,7 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                                     playerState={playerState}
                                     currentTime={currentTime}
                                     duration={duration}
+                                            isPreview={isPreview}
                                     canTogglePlay={canTogglePlay}
                                     onSeek={onSeek}
                                     onTogglePlay={onTogglePlay}
@@ -880,6 +888,7 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                                     currentTime={currentTime}
                                     lyricCurrentTime={lyricCurrentTime}
                                     duration={duration}
+                                            isPreview={isPreview}
                                     canTogglePlay={canTogglePlay}
                                     onSeek={onSeek}
                                     onTogglePlay={onTogglePlay}
@@ -900,6 +909,7 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                                 <CollapsedView
                                     currentTime={currentTime}
                                     duration={duration}
+                                            isPreview={isPreview}
                                     onSeek={onSeek}
                                     primaryColor={primaryColor}
                                     secondaryColor={secondaryColor}
@@ -981,6 +991,8 @@ interface ExpandedViewProps {
     currentTime: MotionValue<number>;
     lyricCurrentTime?: MotionValue<number>;
     duration: number;
+    /** The audio now sounding is only a trial clip: a line under the title says so. */
+    isPreview?: boolean;
     canTogglePlay: boolean;
     onSeek: (time: number) => void;
     onTogglePlay: () => void;
@@ -1004,6 +1016,7 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
     currentTime,
     lyricCurrentTime,
     duration,
+    isPreview = false,
     canTogglePlay,
     onSeek,
     onTogglePlay,
@@ -1059,6 +1072,11 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
                 ) : (
                     <div className="truncate text-center text-sm font-bold select-none" style={{ color: primaryColor }}>
                         {currentSong?.name || noTrackText}
+                    </div>
+                )}
+                {isPreview && (
+                    <div className="mt-0.5" style={{ color: primaryColor }}>
+                        <PreviewNotice />
                     </div>
                 )}
             </div>
@@ -1117,6 +1135,8 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
 interface CollapsedViewProps {
     currentTime: MotionValue<number>;
     duration: number;
+    /** The audio now sounding is only a trial clip: a line above the bar says so. */
+    isPreview?: boolean;
     onSeek: (time: number) => void;
     primaryColor: string;
     secondaryColor: string;
@@ -1127,6 +1147,7 @@ interface CollapsedViewProps {
 const CollapsedView: React.FC<CollapsedViewProps> = ({
     currentTime,
     duration,
+    isPreview = false,
     onSeek,
     primaryColor,
     secondaryColor,
@@ -1134,17 +1155,24 @@ const CollapsedView: React.FC<CollapsedViewProps> = ({
     controlsDisabled = false,
 }) => {
     return (
-        <div className="flex items-center w-full justify-center h-8 px-4">
-            <ProgressBar
-                currentTime={currentTime}
-                duration={duration}
-                onSeek={onSeek}
-                primaryColor={primaryColor}
-                secondaryColor={secondaryColor}
-                trackColor={trackColor}
-                disabled={controlsDisabled}
-                collapsed
-            />
+        <div className="flex w-full flex-col items-center justify-center gap-1 px-4 py-1">
+            {isPreview && (
+                <div style={{ color: primaryColor }}>
+                    <PreviewNotice />
+                </div>
+            )}
+            <div className="flex h-8 w-full items-center justify-center">
+                <ProgressBar
+                    currentTime={currentTime}
+                    duration={duration}
+                    onSeek={onSeek}
+                    primaryColor={primaryColor}
+                    secondaryColor={secondaryColor}
+                    trackColor={trackColor}
+                    disabled={controlsDisabled}
+                    collapsed
+                />
+            </div>
         </div>
     );
 };

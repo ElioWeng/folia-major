@@ -4,7 +4,9 @@ import { DEFAULT_PERSONAL_FM_CATALOG } from '../fmModes';
 import { getPersonalFmRequestOptions } from '../../../stores/usePersonalFmModeStore';
 import { requestQishui } from './qishuiTransport';
 import { createQishuiSceneCover } from './qishuiSceneCover';
-import { normalizeQishuiSong, qishuiImage } from './qishuiNormalize';
+import { normalizeQishuiSong, normalizeQishuiServerPlaylist, qishuiImage } from './qishuiNormalize';
+import { isQishuiWebRuntime } from './qishuiWebPlayback';
+import { fetchQishuiRecommendedPlaylists } from './qishuiServerCatalog';
 
 // The live car scene list supplies both radio cards and the existing FM mode picker.
 type Scene = { id: string; name: string; group: string; coverUrl?: unknown };
@@ -49,6 +51,12 @@ export const qishuiRecommendations: OnlineRecommendationProvider = {
         return data.items.map(normalizeQishuiSong);
     },
     async getRecommendedCollections(limit): Promise<ProviderCollection[]> {
+        // No bridge on this page: the scene radios need the car SDK, so the search page
+        // offers the server's recommended playlists instead. The desktop path is untouched.
+        if (isQishuiWebRuntime()) {
+            const { playlists } = await fetchQishuiRecommendedPlaylists(limit);
+            return playlists.map(normalizeQishuiServerPlaylist);
+        }
         await getQishuiFmCatalog();
         return Promise.all(scenes.slice(0, limit).map(async scene => ({
             providerId: 'qishui', id: `scene-${scene.id}`, type: 'radio', name: scene.name,

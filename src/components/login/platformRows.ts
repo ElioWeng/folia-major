@@ -16,6 +16,18 @@ export const rowStatus = (provider: ProviderAccountSummary): RowStatus => {
     return provider.error === 'auth-required' ? 'ran-out' : 'signed-out';
 };
 
+/**
+ * 有没有人在任意一行上登录着：已登录的账号，或粘贴链接面板说它的凭证已绑定
+ *（Cookie 绑定就是那个平台的登录）。登录失效的不算，没有账号的也不算。
+ * 绑定态由调用方问 omni（平台自己的声明），这里不认任何平台。
+ */
+export const anyRowSignedIn = (
+    rows: readonly ProviderAccountSummary[],
+    hasBoundLinkPastePanel: (providerId: OnlineProviderId) => boolean,
+): boolean => (
+    rows.some(row => rowStatus(row) === 'signed-in' || hasBoundLinkPastePanel(row.providerId))
+);
+
 const RANK: Record<RowStatus, number> = { 'signed-in': 1, 'ran-out': 2, 'signed-out': 3, accountless: 3, 'link-paste': 3, off: 3 };
 
 /**

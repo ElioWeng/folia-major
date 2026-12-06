@@ -4,7 +4,7 @@ import {
     accountView, failureNoteKey, failureQuote, filterRows, loginScene, rowLeadsTo, sceneHeadline, stepMarks,
 } from '@/components/login/window/loginView';
 import { accountPictureSrc } from '@/components/login/PlatformMark';
-import { orderRows, pillNameUnfolds, pillProvider, pillSeenNext, rowStatus, type PillSeen } from '@/components/login/platformRows';
+import { anyRowSignedIn, orderRows, pillNameUnfolds, pillProvider, pillSeenNext, rowStatus, type PillSeen } from '@/components/login/platformRows';
 import { resolvePlatformMark } from '@/components/login/resolvePlatformMark';
 import en from '@/i18n/locales/en';
 import id from '@/i18n/locales/in';
@@ -72,6 +72,20 @@ describe('the platform column', () => {
         const shownName = (entry: ProviderAccountSummary) => (entry.providerId === 'beta' ? 'Bodian' : entry.shortName);
         expect(filterRows(rows, 'bodian', shownName).map(entry => entry.providerId)).toEqual(['beta']);
         expect(filterRows(rows, 'bodian')).toEqual([]);
+    });
+
+    it('counts anyone signed in: a signed-in account, or a bound link-paste panel', () => {
+        expect(anyRowSignedIn([row('a', signedIn)], () => false)).toBe(true);
+        const paste = row('p', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } });
+        expect(anyRowSignedIn([paste], providerId => providerId === 'p')).toBe(true);
+        expect(anyRowSignedIn([paste], () => false)).toBe(false);
+    });
+
+    it('does not count a login that ran out, a platform with no account, or nobody at all', () => {
+        expect(anyRowSignedIn([row('a', ranOut)], () => false)).toBe(false);
+        expect(anyRowSignedIn([row('a', { requiresAccount: false })], () => false)).toBe(false);
+        expect(anyRowSignedIn([row('a')], () => false)).toBe(false);
+        expect(anyRowSignedIn([], () => false)).toBe(false);
     });
 });
 

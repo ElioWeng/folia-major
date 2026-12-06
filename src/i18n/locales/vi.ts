@@ -43,6 +43,15 @@ export default {
     "playAppleFallback": "Bạn vẫn có thể nghe trên Apple Music ở trên.",
     "playSignInMember": "Đăng nhập NetEase Cloud Music bằng tài khoản thành viên để nghe toàn bộ bài hát."
   },
+  "syncedLyrics": {
+    "tab": "Lời đồng bộ",
+    "loading": "Đang tải lời bài hát…",
+    "failed": "Không tải được lời bài hát.",
+    "retry": "Thử lại",
+    "none": "Bài hát này không có lời.",
+    "pureMusic": "Nhạc không lời.",
+    "noSong": "Không có bài hát nào đang phát."
+  },
   "appleMusicPreview": {
     "modeButton": "Nghe thử + lời Folia",
     "backToEmbed": "Quay lại trình phát nhúng chính thức",
@@ -1261,6 +1270,7 @@ export default {
       "hifi-signal-path": { "title": "Đường tín hiệu HiFi", "description": "Xem bài hát hiện tại đi đến DAC của bạn như thế nào và có giữ được bit-perfect hay không" },
       "settings-transition": { "title": "Chuyển bài thông minh", "description": "Đi tới cài đặt chuyển bài FOLIA" },
       "settings-navidrome": { "title": "Máy chủ Navidrome", "description": "Đi tới kết nối máy chủ Navidrome" },
+      "settings-qishui-cookie": { "title": "Liên kết Cookie Qishui", "description": "Đi tới phần liên kết Cookie của Qishui Music" },
       "settings-stage-mode": { "title": "Chế độ Stage", "description": "Đi tới cài đặt trình phát ngoài Stage" },
       "settings-media-cache": { "title": "Bộ nhớ đệm đa phương tiện", "description": "Đi tới bộ nhớ đệm âm thanh đã tải về" },
       "filter-view": { "title": "Lọc chế độ xem này", "description": "Thu hẹp các thẻ trên màn hình theo tên" },
@@ -2111,6 +2121,11 @@ export default {
     "rowSignedOut": "Chưa đăng nhập",
     "linkPasteNote": "Dán liên kết bài hát hoặc album music.apple.com để phát. Nếu trình duyệt đã đăng nhập Apple ID có gói thành viên, bạn nghe full bài; nếu không, chỉ nghe thử 30 giây.",
     "linkPasteOpen": "Đi dán liên kết",
+    "linkPasteNoteQishui": "Sao chép Cookie từ tiêu đề yêu cầu của ứng dụng Qishui bằng công cụ bắt gói tin rồi dán để liên kết tài khoản — mở khóa nhạc thành viên và nhạc giới hạn. Cookie chỉ lưu trong trình duyệt này.",
+    "linkPasteOpenQishui": "Liên kết Cookie",
+    "linkPasteBoundQishui": "Đã liên kết · {{mask}} — liên kết này có thể mở khóa nhạc thành viên và nhạc giới hạn.",
+    "linkPasteManageQishui": "Quản lý liên kết Cookie",
+    "rowLinkPasteBound": "Đã liên kết",
     "signInRanOut": "Đăng nhập đã hết hạn",
     "readingAccount": "Đang đọc thông tin tài khoản…",
     "checkingAccount": "Đang kiểm tra tài khoản này có phát được không…",
@@ -2178,6 +2193,7 @@ export default {
     "localServiceStopped": "Dịch vụ {{provider}} cục bộ chưa khởi chạy",
     "retryLater": "{{provider}} yêu cầu thử lại sau",
     "signInNeeded": "Phiên đăng nhập {{provider}} đã hết hạn",
+    "signInExpired": "Thông tin đăng nhập {{provider}} đã hết hạn",
     "signInRequired": "Đăng nhập {{provider}} để phát bài hát này",
     "noAudio": "{{provider}} không trả về luồng âm thanh",
     "audioUnplayable": "Không thể phát âm thanh",
@@ -2186,6 +2202,7 @@ export default {
     "noteRestartApp": "Vui lòng khởi động lại Folia",
     "noteRetryLater": "Vui lòng thử lại sau",
     "noteSignIn": "Vui lòng đăng nhập lại",
+    "noteSignInExpired": "Vui lòng liên kết lại trong Cài đặt",
     "noteUnknown": "Lỗi không xác định",
     "accountRefused": "Tài khoản {{provider}} này không thể phát tại đây",
     "noteAccountRefused": "Không lấy được âm thanh do giới hạn chính thức",
@@ -2506,7 +2523,7 @@ export default {
     "ponderDescription": "Tìm hiểu thao tác cơ bản và cơ chế vận hành của Folia",
     "version": "phiên bản"
   },
-  "qishui": { "recentPlayed": "Gần đây đã phát trên Qishui", "recommended": "Được đề xuất cho bạn" },
+  "qishui": { "recentPlayed": "Gần đây đã phát trên Qishui", "recommended": "Được đề xuất cho bạn", "cookieLogin": "Đăng nhập Qishui Music (liên kết Cookie)", "cookieLoginDesc": "Sao chép Cookie từ tiêu đề yêu cầu của ứng dụng Qishui bằng công cụ bắt gói tin rồi dán vào đây để mở các bài hát dành cho thành viên và bài hát bị giới hạn. Cookie chỉ được lưu trong trình duyệt này và không gửi đi nơi nào khác ngoài máy chủ Qishui.", "cookiePlaceholder": "Dán Cookie Qishui của bạn (dạng sessionid=…)", "cookieSave": "Lưu", "cookieClear": "Đăng xuất và xóa", "cookieBound": "Đã liên kết", "cookieAnonymous": "Chế độ ẩn danh", "cookieInvalid": "Định dạng Cookie sai: không chứa ký tự xuống dòng hay ký tự điều khiển — một hoặc nhiều cặp tên=giá trị, phân tách bằng ;, dạng sessionid=….", "cookieAuthExpired": "Thông tin đăng nhập Qishui có thể đã hết hạn — hãy liên kết lại trong Cài đặt", "cookieAuthRequired": "Bài hát này cần tài khoản Qishui đã liên kết — hãy liên kết Cookie trong Cài đặt", "cookieField": "Cookie", "pastePlaceholder": "Dán liên kết chia sẻ Qishui hoặc ID bài hát", "pastePlay": "Phân giải và phát", "pasteHint": "Dán liên kết chia sẻ Qishui Music hoặc ID bài hát để phát ngay trên web", "shareVideoNoTrack": "Liên kết này chia sẻ một video, không phải bài hát có thể phát", "shareNotFound": "Không tìm thấy bài hát này", "shareEncrypted": "Bài hát này đã mã hóa nên không thể phát", "shareUnreachable": "Không phân giải được liên kết — kiểm tra mạng rồi thử lại", "shareEmpty": "Hãy dán một liên kết chia sẻ Qishui hoặc ID bài hát trước", "recommendedPlaylists": "Danh sách phát đề xuất", "recommendedLoading": "Đang tải danh sách phát đề xuất…", "recommendedFailed": "Không tải được danh sách phát đề xuất", "recommendedEmpty": "Chưa có danh sách phát đề xuất", "trackCount": "{{n}} bài", "searchPlaceholder": "Tìm bài hát hoặc nghệ sĩ", "searchButton": "Tìm", "searchFallbackOther": "Qishui không tìm thấy — đây là kết quả từ {{provider}}" },
   "listeningRank": {
     "qqWeek": "Bảng xếp hạng nghe · Tuần này",
     "qqYear": "Bảng xếp hạng nghe · Năm",
@@ -5005,6 +5022,8 @@ export default {
     "slotSuggestionReplaceSecondary": "Thay nút bên phải ({{action}})",
     "capsuleQuickActions": "Thao tác nhanh",
     "capsuleOpensPalette": "Nhấp để mở bảng lệnh",
+        'previewAutoAdvance': 'Đoạn nghe thử, hết đoạn sẽ tự chuyển bài tiếp theo',
+        'previewBadge': 'Nghe thử',
   },
   "localMusic": {
     "foldersAndPlaylists": "Thư mục",

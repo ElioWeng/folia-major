@@ -43,6 +43,15 @@ export default {
     "playAppleFallback": "Kamu masih bisa mendengarkannya di Apple Music di atas.",
     "playSignInMember": "Masuk ke NetEase Cloud Music dengan akun anggota untuk mendengarkan lagu selengkapnya."
   },
+  "syncedLyrics": {
+    "tab": "Lirik tersinkron",
+    "loading": "Memuat lirik…",
+    "failed": "Gagal memuat lirik.",
+    "retry": "Coba lagi",
+    "none": "Lagu ini tidak memiliki lirik.",
+    "pureMusic": "Musik instrumental — tanpa lirik.",
+    "noSong": "Tidak ada lagu yang diputar."
+  },
   "appleMusicPreview": {
     "modeButton": "Pratinjau + lirik Folia",
     "backToEmbed": "Kembali ke pemutar sematan resmi",
@@ -1261,6 +1270,7 @@ export default {
       "hifi-signal-path": { "title": "Jalur sinyal HiFi", "description": "Lihat bagaimana lagu ini sampai ke DAC dan apakah tetap bit-perfect" },
       "settings-transition": { "title": "Transisi cerdas", "description": "Langsung ke pengaturan transisi FOLIA" },
       "settings-navidrome": { "title": "Server Navidrome", "description": "Langsung ke pengaturan koneksi server Navidrome" },
+      "settings-qishui-cookie": { "title": "Tautan Cookie Qishui", "description": "Langsung ke pengaturan tautan Cookie Qishui Music" },
       "settings-stage-mode": { "title": "Mode Stage", "description": "Langsung ke pengaturan pemutar eksternal Stage" },
       "settings-media-cache": { "title": "Cache media", "description": "Langsung ke cache audio yang telah diunduh" },
       "filter-view": { "title": "Saring tampilan ini", "description": "Persempit kartu di layar berdasarkan nama" },
@@ -2111,6 +2121,11 @@ export default {
     "rowSignedOut": "Belum login",
     "linkPasteNote": "Tempel tautan lagu atau album music.apple.com untuk memutar. Kalau browser masuk dengan Apple ID anggota, kamu mendengar lagu lengkap; kalau tidak, hanya cuplikan 30 detik.",
     "linkPasteOpen": "Tempel tautan",
+    "linkPasteNoteQishui": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel untuk menautkan akun — ini membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini.",
+    "linkPasteOpenQishui": "Tautkan Cookie",
+    "linkPasteBoundQishui": "Sudah ditautkan · {{mask}} — penautan ini dapat membuka lagu khusus anggota dan lagu terbatas.",
+    "linkPasteManageQishui": "Kelola penautan Cookie",
+    "rowLinkPasteBound": "Sudah ditautkan",
     "signInRanOut": "Login kedaluwarsa",
     "readingAccount": "Membaca akun…",
     "checkingAccount": "Memeriksa apakah akun ini dapat memutar…",
@@ -2178,6 +2193,7 @@ export default {
     "localServiceStopped": "Layanan lokal {{provider}} tidak berjalan",
     "retryLater": "{{provider}}: coba lagi nanti",
     "signInNeeded": "Sesi masuk {{provider}} kedaluwarsa",
+    "signInExpired": "Kredensial masuk {{provider}} telah kedaluwarsa",
     "signInRequired": "Masuk ke {{provider}} untuk memutar lagu ini",
     "noAudio": "{{provider}} tidak mengembalikan audio",
     "audioUnplayable": "Audio tidak dapat diputar",
@@ -2186,6 +2202,7 @@ export default {
     "noteRestartApp": "Mulai ulang Folia",
     "noteRetryLater": "Coba lagi nanti",
     "noteSignIn": "Masuk lagi",
+    "noteSignInExpired": "Ikat ulang di Pengaturan",
     "noteUnknown": "Kesalahan tidak diketahui",
     "accountRefused": "Akun {{provider}} ini tidak dapat memutar di sini",
     "noteAccountRefused": "Audio tidak tersedia karena pembatasan resmi",
@@ -2506,7 +2523,7 @@ export default {
     "ponderDescription": "Pelajari kontrol dasar dan cara kerja Folia",
     "version": "Versi"
   },
-  "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda" },
+  "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda", "cookieLogin": "Masuk Qishui Music (tautkan Cookie)", "cookieLoginDesc": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel di sini untuk membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini dan tidak dikirim ke mana pun kecuali upstream Qishui.", "cookiePlaceholder": "Tempel Cookie Qishui Anda (seperti sessionid=…)", "cookieSave": "Simpan", "cookieClear": "Keluar dan hapus", "cookieBound": "Tertaut", "cookieAnonymous": "Mode anonim", "cookieInvalid": "Format Cookie itu salah: tanpa jeda baris atau karakter kontrol — satu atau beberapa pasangan nama=nilai yang dipisahkan ;, seperti sessionid=….", "cookieAuthExpired": "Login Qishui Anda mungkin sudah kedaluwarsa — tautkan ulang di Pengaturan", "cookieAuthRequired": "Lagu ini memerlukan akun Qishui yang ditautkan — tautkan Cookie Anda di Pengaturan", "cookieField": "Cookie", "pastePlaceholder": "Tempel tautan berbagi Qishui atau ID lagu", "pastePlay": "Uraikan dan putar", "pasteHint": "Tempel tautan berbagi Qishui Music atau ID lagu untuk memutarnya langsung di web", "shareVideoNoTrack": "Tautan ini berbagi video, bukan lagu yang bisa diputar", "shareNotFound": "Lagu itu tidak ditemukan", "shareEncrypted": "Lagu ini terenkripsi dan tidak dapat diputar", "shareUnreachable": "Tautan tidak dapat diuraikan — periksa jaringan lalu coba lagi", "shareEmpty": "Tempel tautan berbagi Qishui atau ID lagu dulu", "recommendedPlaylists": "Playlist rekomendasi", "recommendedLoading": "Memuat playlist rekomendasi…", "recommendedFailed": "Playlist rekomendasi gagal dimuat", "recommendedEmpty": "Belum ada playlist rekomendasi", "trackCount": "{{n}} lagu", "searchPlaceholder": "Cari lagu atau artis", "searchButton": "Cari", "searchFallbackOther": "Qishui tidak menemukan — ini dari {{provider}}" },
   "listeningRank": {
     "qqWeek": "Peringkat dengar · Minggu ini",
     "qqYear": "Peringkat dengar · Tahunan",
@@ -5004,7 +5021,9 @@ export default {
     "slotSuggestionReplacePrimary": "Ganti tombol kiri ({{action}})",
     "slotSuggestionReplaceSecondary": "Ganti tombol kanan ({{action}})",
     "capsuleQuickActions": "Aksi cepat",
-    "capsuleOpensPalette": "Klik untuk membuka palet perintah"
+    "capsuleOpensPalette": "Klik untuk membuka palet perintah",
+        'previewAutoAdvance': 'Cuplikan pratinjau, lagu berikutnya diputar otomatis setelah selesai',
+        'previewBadge': 'Pratinjau'
   },
   "localMusic": {
     "foldersAndPlaylists": "Folder",

@@ -65,7 +65,7 @@ describe('handleOnlineMediaFailure', () => {
     ] as const)('does nothing more once the refresh is %s', async (_label, outcome) => {
         const deps = setup([outcome]);
         await handle(audioWithError(3), streamUrl, true, deps);
-        expect(deps.recover).toHaveBeenCalledWith({ failedSrc: streamUrl, resumeAt: 42, autoplay: true, bypassMediaCache: false });
+        expect(deps.recover).toHaveBeenCalledWith({ failedSrc: streamUrl, resumeAt: 42, autoplay: true, bypassMediaCache: false, forceRefresh: true });
         expect(deps.skip).not.toHaveBeenCalled();
     });
 
@@ -110,7 +110,7 @@ describe('handleOnlineMediaFailure', () => {
         await handle(audioWithError(3, 10), 'blob:folia/cached-audio', true, deps);
         expect(isCachedSongAudioDistrusted(song)).toBe(true);
         expect(deps.recover).toHaveBeenCalledWith({
-            failedSrc: 'blob:folia/cached-audio', resumeAt: 10, autoplay: true, bypassMediaCache: true,
+            failedSrc: 'blob:folia/cached-audio', resumeAt: 10, autoplay: true, bypassMediaCache: true, forceRefresh: true,
         });
         expect(deps.skip).not.toHaveBeenCalled();
     });
@@ -144,14 +144,14 @@ describe('handleOnlineMediaFailure', () => {
         retry!();
         await flush();
 
-        expect(deps.recover).toHaveBeenNthCalledWith(2, { force: true, autoplay: true, resumeAt: 7, bypassMediaCache: true });
+        expect(deps.recover).toHaveBeenNthCalledWith(2, { force: true, autoplay: true, resumeAt: 7, bypassMediaCache: true, forceRefresh: true });
         expect(deps.skip).toHaveBeenCalledTimes(2);
         expect(deps.skip).toHaveBeenLastCalledWith(secondFailure, { failedSongKey: songKey, failedStart: start, retry });
 
         // The second toast's retry is the same one: forced again, and still back at 0:07 rather than from the start.
         deps.skip.mock.calls[1][1]!.retry!();
         await flush();
-        expect(deps.recover).toHaveBeenNthCalledWith(3, { force: true, autoplay: true, resumeAt: 7, bypassMediaCache: true });
+        expect(deps.recover).toHaveBeenNthCalledWith(3, { force: true, autoplay: true, resumeAt: 7, bypassMediaCache: true, forceRefresh: true });
         expect(deps.skip).toHaveBeenCalledTimes(3);
     });
 

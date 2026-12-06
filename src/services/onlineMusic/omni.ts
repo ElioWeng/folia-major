@@ -3,6 +3,7 @@ import type { PersonalFmCatalog } from '../../types/personalFm';
 import type { SongResult, UnifiedSong } from '../../types';
 import type {
     AudioQualityPreference,
+    AudioSourceOptions,
     DailyStyleGroup,
     DailyStyleSelection,
     DailyStyleSongs,
@@ -32,6 +33,7 @@ import type {
     OnlineSearchProvider,
     PersonalFmRequestOptions,
     ProviderCatalogEntityKind,
+    ProviderCollection,
     ProviderExternalPlaybackStatus,
     ProviderLoginForm,
     ProviderSearchContext,
@@ -46,6 +48,7 @@ import type {
     ProviderNotice,
     LoginState,
     LoginTexts,
+    LinkPastePanel,
     ProviderMark,
     JsonValue,
     ProviderRawEndpoint,
@@ -619,6 +622,47 @@ export const omni = {
         return searchWith(provider.search, query, page, context);
     },
 
+    // One provider's search, with a fallback: when the provider answers nothing (or does not
+    // answer at all), the first other provider that can search is asked instead — the registry
+    // order decides who that is — and the answer says who answered, so a caller that labels
+    // results by their source reads `providerId` instead of assuming. The errors are handed
+    // back, not thrown, so the caller can tell "nothing found" from "a search failed".
+    async searchProviderSongsWithFallback(
+        providerId: OmniProviderId,
+        query: string,
+        page: PageInput,
+        context?: ProviderSearchContext,
+    ): Promise<{ page: OmniPage<UnifiedSong>; providerId: OmniProviderId; primaryError?: unknown; fallbackError?: unknown }> {
+        const ask = async (id: OmniProviderId): Promise<OmniPage<UnifiedSong>> => {
+            const provider = requireOnlineMusicProvider(id);
+            if (!providerSupports(provider, 'search') || !provider.search) return emptyPage(page.offset);
+            return searchWith(provider.search, query, page, context);
+        };
+        let primaryError: unknown;
+        let primary: OmniPage<UnifiedSong>;
+        try {
+            primary = await ask(providerId);
+        } catch (error) {
+            primaryError = error;
+            primary = emptyPage(page.offset);
+        }
+        if (primary.items.length > 0) return { page: primary, providerId, primaryError };
+        const fallback = listOnlineMusicProviders().find(candidate =>
+            candidate.id !== providerId && providerSupports(candidate, 'search') && candidate.search);
+        if (!fallback) return { page: primary, providerId, primaryError };
+        let fallbackError: unknown;
+        let fallbackPage: OmniPage<UnifiedSong>;
+        try {
+            fallbackPage = await ask(fallback.id);
+        } catch (error) {
+            fallbackError = error;
+            fallbackPage = emptyPage(page.offset);
+        }
+        return fallbackPage.items.length > 0
+            ? { page: fallbackPage, providerId: fallback.id, primaryError, fallbackError }
+            : { page: primary, providerId, primaryError, fallbackError };
+    },
+
     // What the provider's search finds: songs wherever it searches, albums and playlists where it has
     // a search for them and also opens them. Empty for a provider that is not there or has no search.
     getProviderSearchKinds(providerId: OmniProviderId): OmniSearchKind[] {
@@ -668,6 +712,11 @@ export const omni = {
     // 登录窗口里这个平台自己的标题和说明（i18n key）；没有声明就回 null。
     getLoginTexts(providerId: OmniProviderId): LoginTexts | null {
         return getOnlineMusicProvider(providerId)?.auth?.getLoginTexts?.() ?? null;
+    },
+
+    // 粘贴链接的平台在登录窗口里那一幅自己的说明和按钮；没有声明就回 null，界面用共用的那一份。
+    getLinkPastePanel(providerId: OmniProviderId): LinkPastePanel | null {
+        return getOnlineMusicProvider(providerId)?.auth?.getLoginTexts?.().linkPaste ?? null;
     },
 
     // Starts what each provider watches while the app is open (`watch`): the registered ones,
@@ -965,6 +1014,11 @@ export const omni = {
         return requireOnlineMusicProvider(providerId).recommendations?.getPersonalFmCatalog?.() ?? DEFAULT_PERSONAL_FM_CATALOG;
     },
 
+    /** One provider's recommended collections (its scene radios on the desktop, the server's recommended playlists on the web). */
+    async getProviderRecommendedCollections(providerId: OmniProviderId, limit: number): Promise<ProviderCollection[]> {
+        return requireOnlineMusicProvider(providerId).recommendations?.getRecommendedCollections?.(limit) ?? [];
+    },
+
     /** The mode choices of one of the provider's extra radios; null where the provider has no such radio. */
     async getPersonalFmStationCatalog(providerId: OmniProviderId, station: string): Promise<PersonalFmCatalog | null> {
         return (await requireOnlineMusicProvider(providerId).recommendations?.getPersonalFmCatalog?.(station)) ?? null;
@@ -1207,12 +1261,12 @@ export const omni = {
         return audioQualityFor(providerId, preference);
     },
 
-    async getAudioSource(song: SongResult, quality: AudioQualityPreference): Promise<OmniAudioSource | null> {
+    async getAudioSource(song: SongResult, quality: AudioQualityPreference, options?: AudioSourceOptions): Promise<OmniAudioSource | null> {
         const provider = providerForSong(song);
         const level = audioQualityFor(provider.id, quality);
         let source: OmniAudioSource | null;
         try {
-            source = await runRequest(provider, 'audio', async () => await (provider.playback?.getAudioSource(song, level) ?? null));
+            source = await runRequest(provider, 'audio', async () => await (provider.playback?.getAudioSource(song, level, options) ?? null));
         } catch (error) {
             // The provider gave no address. An extension may still give one, as it may where the provider answers null;
             // without one the very error goes on, for the caller to sort (failure/onlineFailureCase.ts).

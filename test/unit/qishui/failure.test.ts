@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { OnlineProviderError } from '@/types/onlineMusic';
 import { qishuiProvider } from '@/services/onlineMusic/qishui/qishuiProvider';
 import { describeQishuiFailure } from '@/services/onlineMusic/qishui/qishuiFailure';
 import { clearQishuiPlayback } from '@/services/onlineMusic/qishui/qishuiPlayback';
 import { readQishuiSceneIcon, requestQishui } from '@/services/onlineMusic/qishui/qishuiTransport';
-import { onlineFailureOf } from '@/services/onlineMusic/failure/onlineFailureCase';
+import { onlineFailureOf, stopsPlayback } from '@/services/onlineMusic/failure/onlineFailureCase';
+import { onlineFailureMessage } from '@/services/onlineMusic/failure/onlineFailureTexts';
 import { omni } from '@/services/onlineMusic/omni';
 import { track } from './fixtures';
 
@@ -39,6 +41,16 @@ describe('Qishui failure cases', () => {
         expect(describeQishuiFailure('audio', error)).toEqual({ case: 'local-service-stopped' });
         expect(caseOf(error).case).toBe('local-service-stopped');
     });
+    it('names a playlist the server answers 404 for as taken down, not no audio', async () => {
+        // The recommendation endpoint's 404: the playlist is gone. It must not
+        // come out as "no audio", and the title says it is unavailable.
+        const error = new OnlineProviderError('unavailable', 'Qishui did not return the playlist', 'qishui', undefined, 404);
+        expect(describeQishuiFailure('collection', error)).toEqual({ case: 'taken-down' });
+        const shown = onlineFailureOf({ operation: 'collection', providerId: 'qishui' },
+            { error, detail: describeQishuiFailure('collection', error) ?? undefined });
+        expect(shown.case).toBe('taken-down');
+        expect(onlineFailureMessage(shown, key => key).title).toBe('status.songUnavailable');
+    });
     it('names protected audio only as no playable audio, without a pointless retry', async () => {
         const error = await thrownBy(refusal('unsupported', 'Qishui returned protected audio only; decryption is disabled'));
         const shown = caseOf(error);
@@ -51,6 +63,15 @@ describe('Qishui failure cases', () => {
         const expired = await thrownBy(refusal('auth-required', 'Qishui rejected the request', '28001003'));
         expect(caseOf(expired)).toMatchObject({ case: 'sign-in-needed', facts: { code: '28001003' } });
         expect(caseOf(expired).facts.signedOut).toBeUndefined();
+    });
+    it('counts a bound credential that ran out down to the next song instead of stopping', async () => {
+        // The web path throws this when `/api/track` says the bound Cookie expired:
+        // the player shows the re-bind hint and skips on, it does not stop at 00:00.
+        const error = new OnlineProviderError('auth-expired', 'Qishui login has expired', 'qishui');
+        expect(describeQishuiFailure('audio', error)).toEqual({ case: 'sign-in-expired' });
+        const shown = caseOf(error);
+        expect(shown.case).toBe('sign-in-expired');
+        expect(stopsPlayback(shown)).toBe(false);
     });
     it('reads the HTTP status and the platform code from the package sentences', async () => {
         expect(caseOf(await thrownBy(refusal('network', 'Qishui HTTP 503')))).toMatchObject({ case: 'unreachable', facts: { httpStatus: 503 } });
