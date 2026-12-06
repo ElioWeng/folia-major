@@ -74,13 +74,34 @@ export function isStructuralVersionTitle(title: string): boolean {
 
 function normalizeTitleForMatch(value: string): string {
     return normalizeLyricMatchText(
-        value
+        stripTitleTrailingDashNote(value)
             .replace(/[\(\[（【]\s*(feat|featuring|ft)\.?\s+[^\)\]）】]+[\)\]）】]/giu, '')
             .replace(/\b(feat|featuring|ft)\.?\s+.+$/iu, '')
             .replace(/[\(\[（【]([^\)\]）】]+)[\)\]）】]/gu, (match, content: string) => {
                 return VERSION_MARKER_PATTERN.test(content) ? match : '';
             })
     );
+}
+
+// A trailing " - <note>" after a dash names where the song is from, not the song itself
+// (a film theme, a series credit): "半句再見 - From "At Café 6" / Main Theme Song" is the
+// song 半句再見. A version marker after the dash (Live, DJ, remix...) is part of the song
+// and stays, as a parenthetical version marker stays above. Only a note-like suffix is
+// stripped, so "Artist - Title" keeps its title and a part number keeps its identity.
+const DASH_NOTE_WORDS = ['from', 'theme', '主题曲', '插曲', '片头曲', '片尾曲', 'ost', '原声', '电影', '电视剧'];
+
+export function stripTitleTrailingDashNote(value: string): string {
+    let stripped = value;
+    let dashIndex = stripped.lastIndexOf(' - ');
+    while (dashIndex >= 0) {
+        const note = stripped.slice(dashIndex + 3);
+        if (!note.trim() || VERSION_MARKER_PATTERN.test(note)) break;
+        const lowerNote = note.toLowerCase();
+        if (!DASH_NOTE_WORDS.some(word => lowerNote.includes(word))) break;
+        stripped = stripped.slice(0, dashIndex).trimEnd();
+        dashIndex = stripped.lastIndexOf(' - ');
+    }
+    return stripped;
 }
 
 /**

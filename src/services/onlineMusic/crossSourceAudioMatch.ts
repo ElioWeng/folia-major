@@ -1,7 +1,7 @@
 import type { ReplayGainInfo, SongResult, UnifiedSong } from '../../types';
 import type { AudioQualityPreference, MediaId, OmniProviderId } from '../../types/onlineMusic';
 import { omni } from './omni';
-import { calculateMatchScoreDetails } from '../../utils/lyrics/matchScore';
+import { calculateMatchScoreDetails, stripTitleTrailingDashNote } from '../../utils/lyrics/matchScore';
 import { buildLyricSearchQuery } from '../../utils/lyrics/searchQuery';
 import { getOnlineProviderIdForSong, getPlaybackSourceRef } from '../../utils/appPlaybackGuards';
 import { toPlayableAudioUrl } from '../../utils/appPlaybackHelpers';
@@ -14,11 +14,11 @@ import {
 
 // src/services/onlineMusic/crossSourceAudioMatch.ts
 // A full-track copy of a song on another provider: for songs whose own provider hands out no
-// audio and sounds them in a player of its own instead, the catalogue of a provider that opts
-// in is searched by title and artist, the best hit is scored the way the lyric match scores,
-// and its address is probed — only a whole song counts, never a trial clip. No provider is
-// named here: sources arrive as ids (ranked by each provider's own declared priority), and
-// the caller decides which songs take this route.
+// audio — whether it sounds them in a player of its own, or has no player at all — the
+// catalogue of a provider that opts in is searched by title and artist, the best hit is
+// scored the way the lyric match scores, and its address is probed — only a whole song
+// counts, never a trial clip. No provider is named here: sources arrive as ids (ranked by
+// each provider's own declared priority), and the caller decides which songs take this route.
 
 export interface CrossSourceAudioMatchInput {
     title: string;
@@ -127,7 +127,10 @@ const findFullTrackOnProvider = async (
     wanted: { title: string; artist: string; durationMs: number; album?: string },
     quality: AudioQualityPreference,
 ): Promise<CrossSourceAudioMatch | null> => {
-    const query = buildLyricSearchQuery(wanted.title, wanted.artist, wanted.album);
+    // The search reads the song's core title: a trailing " - From ..." note names where the
+    // song is from, not the song, and the long form makes some catalogues answer with other
+    // songs by the same artist instead of this one.
+    const query = buildLyricSearchQuery(stripTitleTrailingDashNote(wanted.title), wanted.artist, wanted.album);
     let page;
     try {
         page = await omni.searchProviderSongs(providerId, query, { limit: SEARCH_LIMIT, offset: 0 });
@@ -230,9 +233,10 @@ export const findCrossSourceFullTrack = async (
 };
 
 /**
- * What a play of `song` should do where its own provider sounds it in a player of its own
- * instead of handing out audio. Only songs whose provider opts into matching first are
- * considered: any other external song keeps its existing route untouched.
+ * What a play of `song` should do where its own provider hands out no audio — it either
+ * sounds the song in a player of its own, or has no player at all. Only songs whose
+ * provider opts into matching first are considered: any other song keeps its existing
+ * route untouched.
  */
 export const decideCrossSourceAudioPlay = async (
     song: SongResult,
@@ -241,7 +245,7 @@ export const decideCrossSourceAudioPlay = async (
     const providerId = getOnlineProviderIdForSong(song);
     if (!providerId) return { kind: 'not-eligible' };
     const capabilities = omni.getProviderCapabilities(providerId);
-    if (!capabilities.crossSourceAudioFirst || capabilities.playback || !omni.canPlayExternally(song)) {
+    if (!capabilities.crossSourceAudioFirst || capabilities.playback) {
         return { kind: 'not-eligible' };
     }
     const metadata = getProviderSongMetadata(song);
@@ -258,8 +262,9 @@ export const decideCrossSourceAudioPlay = async (
     if (match) return { kind: 'matched', match };
     // No copy anywhere: where the external player is known not to play whole songs for this
     // account (a tier that excludes them, or one not read yet), say so and let the caller skip
-    // on — the player is never started for a song it cannot sound. Otherwise the player may
-    // still sound it, so the existing external route runs.
+    // on — the player is never started for a song it cannot sound. Otherwise the existing
+    // route runs: the external player may still sound it, or, where there is no player at
+    // all, the usual load reports the song has no audio.
     if (!omni.canPlayFullTrackExternally(song)) return { kind: 'no-full-track' };
     return { kind: 'external' };
 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateMatchScore, calculateMatchScoreDetails, getVersionKind, isStructuralVersionTitle, isVersionTrackTitle, normalizeLyricMatchText } from '@/utils/lyrics/matchScore';
+import { calculateMatchScore, calculateMatchScoreDetails, getVersionKind, isStructuralVersionTitle, isVersionTrackTitle, normalizeLyricMatchText, stripTitleTrailingDashNote } from '@/utils/lyrics/matchScore';
 
 // test/unit/lyrics/matchScore.test.ts
 
@@ -143,6 +143,46 @@ describe('calculateMatchScore', () => {
         expect(djDetails.score).toBeGreaterThanOrEqual(75);
     });
 
+    it('treats a trailing film-theme note after a dash as a note, not the song', () => {
+        const notedDetails = calculateMatchScoreDetails(
+            {
+                title: '半句再見 - From "At Café 6" / Main Theme Song',
+                artist: '孫燕姿',
+                album: '半句再見',
+                durationMs: 242000,
+            },
+            {
+                id: 601,
+                name: '半句再见',
+                artists: [{ id: 1, name: '孙燕姿' }],
+                album: { id: 1, name: '半句再见' },
+                durationMs: 242000,
+            },
+        );
+        expect(notedDetails.titleMatched).toBe(true);
+        expect(notedDetails.score).toBe(100);
+    });
+
+    it('keeps a dash version marker significant, like a parenthetical one', () => {
+        const liveDetails = calculateMatchScoreDetails(
+            {
+                title: '半句再见 - Live',
+                artist: '孙燕姿',
+                album: '半句再见',
+                durationMs: 269000,
+            },
+            {
+                id: 602,
+                name: '半句再见',
+                artists: [{ id: 1, name: '孙燕姿' }],
+                album: { id: 1, name: '半句再见' },
+                durationMs: 242000,
+            },
+        );
+        expect(liveDetails.titleMatched).toBe(false);
+        expect(liveDetails.score).toBeLessThan(75);
+    });
+
     it('gives duration enough weight to penalize otherwise similar wrong-length results', () => {
         const exactDurationScore = calculateMatchScore(
             {
@@ -266,6 +306,15 @@ describe('getVersionKind / isVersionTrackTitle', () => {
         expect(isStructuralVersionTitle('夜に駆ける (Live)')).toBe(false);
         expect(isStructuralVersionTitle('Song (Cover)')).toBe(false);
         expect(isStructuralVersionTitle('光年之外')).toBe(false);
+    });
+});
+
+describe('stripTitleTrailingDashNote', () => {
+    it('strips a trailing film-theme note but keeps version markers and artist-title names', () => {
+        expect(stripTitleTrailingDashNote('半句再見 - From "At Café 6" / Main Theme Song')).toBe('半句再見');
+        expect(stripTitleTrailingDashNote('半句再见 - Live')).toBe('半句再见 - Live');
+        expect(stripTitleTrailingDashNote('Ed Sheeran - Shape of You')).toBe('Ed Sheeran - Shape of You');
+        expect(stripTitleTrailingDashNote('Shape of You')).toBe('Shape of You');
     });
 });
 

@@ -846,14 +846,19 @@ export function usePlaybackQueueController({
             return;
         }
 
-        // A song its own provider cannot sound itself (its audio plays in a player of its
-        // own, and only for some accounts): try a full-track copy on another provider first,
-        // instead of steering a player that cannot sound it. A match plays as that copy, in
-        // this same queue; a player known not to play whole songs, with no copy anywhere, is
-        // told as no full track, and the usual countdown to the next song runs — the external
-        // player is never started for it. Skipped for an automix advance, as the substitution
-        // of another version is: the blend plays what it readied.
-        if (isExternal && !options.isAutomixAdvance) {
+        // A song its own provider hands no audio for (its audio plays in a player of its
+        // own, and only for some accounts — or it has no player at all): try a full-track
+        // copy on another provider first, instead of steering a player that cannot sound it
+        // or reporting no audio for a song that exists elsewhere. A match plays as that
+        // copy, in this same queue; a player known not to play whole songs, with no copy
+        // anywhere, is told as no full track, and the usual countdown to the next song runs
+        // — the external player is never started for it. Where there is no player at all and
+        // no copy anywhere, the usual load below reports the song has no audio. The matcher
+        // itself only runs for a provider that opted into matching first; any other song
+        // falls straight through. Skipped for an automix advance, as the substitution of
+        // another version is: the blend plays what it readied.
+        const triesCrossSourceAudioFirst = !isLocal && !isNavidrome && (isExternal || !omni.canPlaySong(song));
+        if (triesCrossSourceAudioFirst && !options.isAutomixAdvance) {
             let decision: Awaited<ReturnType<typeof decideCrossSourceAudioPlay>>;
             try {
                 decision = await decideCrossSourceAudioPlay(song, audioQuality);

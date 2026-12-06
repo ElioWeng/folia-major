@@ -9,7 +9,10 @@
 // Folia's automatic matching against other sources, as for any provider without lyrics,
 // and are labelled with the source that actually provided them — never "KKBOX lyrics").
 // There is also no `auth` member: the app-level token lives in the server-side middle
-// layer, and no user signs in.
+// layer, and no user signs in. What it does opt into is cross-source audio first: a tap
+// on a searched song tries a full-track copy on another provider before reporting no
+// audio, so a song that exists elsewhere plays inside Folia instead of showing a
+// misleading failure for a track the catalogue simply has no audio for.
 
 import type { SongResult } from '../../../types';
 import type { OnlineMusicProvider, ProviderPage } from '../../../types/onlineMusic';
@@ -32,7 +35,7 @@ export const kkboxProvider: OnlineMusicProvider = {
     getAvailability: getKkboxTransportAvailability,
     capabilities: { search: true, playback: false, externalPlayback: false, lyrics: false, wordByWordLyrics: false, auth: false,
         userLibrary: false, playlists: false, albums: false, artists: false, recommendations: false,
-        mutations: false },
+        mutations: false, crossSourceAudioFirst: true },
     normalizeSong: normalizeKkboxSong, normalizeCollection: normalizeKkboxCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeKkboxFailure,
