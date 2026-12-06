@@ -30,6 +30,7 @@ export interface PlatformNamePlace {
 
 export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'api-ts/bodian.ts': { n: { kugou: 3, bodian: 65 }, kind: 'main', why: 'the serverless entry of the Bodian backend; the host finds it by path' },
+    'api-ts/cover.ts': { n: { netease: 1, qq: 2, kugou: 2 }, kind: 'main', why: 'the hosts the cover proxy may reach' },
     'api-ts/deezer.ts': { n: { kkbox: 6, deezer: 53 }, kind: 'main', why: 'the serverless entry of the Deezer backend; the host finds it by path; kkbox lines name the wrapper it copies' },
     'api-ts/kugou.ts': { n: { qq: 1, kugou: 44 }, kind: 'main', why: 'the serverless entry of the KuGou backend; the host finds it by path' },
     'api-ts/kkbox.ts': { n: { qq: 1, kugou: 6, kkbox: 73 }, kind: 'main', why: 'the serverless entry of the KKBOX backend; the host finds it by path; kkbox +1 for the rejected-credentials code (2026-11-25)' },
@@ -41,6 +42,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'api-ts/qishuiSearch.ts': { n: { qishui: 49 }, kind: 'main', why: 'the serverless entry of the Qishui search backend; the host finds it by path' },
     'api-ts/track.ts': { n: { netease: 33, qishui: 26, appleMusic: 9, deezer: 1, itunes: 6 }, kind: 'main', why: 'the serverless entry of the track aggregation backend; the host finds it by path; the deezer line names the wrapper it copies, the itunes lines name the lookup upstream; the Qishui lines pass the Cookie header through and name its auth errors (2026-12-04)' },
     'api/bodian.js': { n: { kugou: 3, bodian: 35 }, kind: 'main', why: 'the built copy of api-ts/bodian.ts' },
+    'api/cover.js': { n: { netease: 1, qq: 2, kugou: 2 }, kind: 'main', why: 'the built copy of api-ts/cover.ts' },
     'api/deezer.js': { n: { kkbox: 6, deezer: 37 }, kind: 'main', why: 'the built copy of api-ts/deezer.ts; kkbox lines name the wrapper it copies' },
     'api/kugou.js': { n: { qq: 1, kugou: 32 }, kind: 'main', why: 'the built copy of api-ts/kugou.ts' },
     'api/kkbox.js': { n: { qq: 1, kugou: 6, kkbox: 54 }, kind: 'main', why: 'the built copy of api-ts/kkbox.ts; kkbox +1 for the rejected-credentials code (2026-11-25)' },

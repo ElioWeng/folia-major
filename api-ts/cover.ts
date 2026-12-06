@@ -1,0 +1,202 @@
+// api-ts/cover.ts
+//
+// Vercel 上的封面图片代理：
+//   `GET /api/cover?url=<encoded cover URL>` 把一张封面图取回来原样交出去。
+//
+// 为什么需要它：搜索结果的封面直接走各平台 CDN（p*.music.126.net 等），但有些
+// 客户端直连 CDN 不通（例如大陆经 VPN 访问时出口 IP 被 CDN 拒），封面就一直是
+// 破损图的 "?"。同源代理在服务端代取（Vercel 出口能到 CDN），再交给浏览器，
+// 封面就能显示。客户端先试直连，失败才走这里，所以平时不额外占函数调用。
+//
+// 只放行封面 CDN（网易云 / QQ / 酷狗 / 酷我），其余域名一律 403，不做通用代理。
+// 只接受图片（content-type 必须以 image/ 开头）；带尺寸参数的地址取不到时，
+// 再试一次去掉查询串的原图（CDN 的尺寸加工端点偶尔比原图先坏）。
+// 封面 URL 自带内容哈希、内容不变，成功回答可长缓存（immutable）。
+//
+// 超时：两次尝试共用 8 秒总时限，超时回 504。错误：入参不合法 400；域名不在
+// 白名单 403；非 GET 405；上游取不到图 502；超时 504。
+
+export const config = { runtime: 'nodejs' };
+
+/** 两次尝试共用的总时限（毫秒）：须留在 Hobby 函数 10 秒上限之内，与汽水搜索的 8 秒惯例一致。 */
+export const DEFAULT_COVER_PROXY_TIMEOUT_MS = 8000;
+
+/** 单张图的最大体积：Vercel 函数回答的上限之下，封面本就不该这么大。 */
+export const MAX_COVER_PROXY_BYTES = 4 * 1024 * 1024;
+
+export interface CoverProxyHttpRequest {
+    method?: string;
+    url?: string;
+}
+
+export interface CoverProxyHttpResponse {
+    writeHead: (status: number, headers?: Record<string, string | string[]>) => void;
+    end: (body?: string | Uint8Array) => void;
+}
+
+/** 上游 fetch 的最小形状：只认这一层，测试用替身代替时不用拼一个完整 Response。 */
+export interface CoverProxyFetchResponse {
+    ok: boolean;
+    status: number;
+    headers: { get: (name: string) => string | null };
+    arrayBuffer: () => Promise<ArrayBuffer>;
+}
+
+export type CoverProxyFetch = (url: string, init?: { signal?: AbortSignal }) => Promise<CoverProxyFetchResponse>;
+
+export interface CreateCoverHandlerOptions {
+    fetchImpl?: CoverProxyFetch;
+    timeoutMs?: number;
+}
+
+const isAllowedCoverHost = (hostname: string): boolean => {
+    const host = hostname.toLowerCase();
+    return host === 'music.126.net' || host.endsWith('.music.126.net')
+        || host === 'y.gtimg.cn' || host === 'y.qq.com'
+        || host === 'kugou.com' || host.endsWith('.kugou.com')
+        || host === 'kgimg.com' || host.endsWith('.kgimg.com')
+        || host === 'kuwo.cn' || host.endsWith('.kuwo.cn');
+};
+
+const stripImageSizeQuery = (target: URL): string => {
+    const plain = new URL(target.toString());
+    plain.search = '';
+    plain.hash = '';
+    return plain.toString();
+};
+
+type CoverFetchResult =
+    | { ok: true; contentType: string; body: ArrayBuffer }
+    | { ok: false; status: number; code: string; message: string };
+
+const fetchCoverImage = async (
+    targetUrl: string,
+    fetchImpl: CoverProxyFetch,
+    timeoutMs: number,
+): Promise<CoverFetchResult> => {
+    const attempts = [targetUrl];
+    const stripped = stripImageSizeQuery(new URL(targetUrl));
+    if (stripped !== targetUrl) attempts.push(stripped);
+
+    // Both attempts share one total budget: each attempt only gets what is left
+    // of it, so the whole fetch stays inside the Hobby function limit.
+    const deadline = Date.now() + timeoutMs;
+    let sawTooLarge = false;
+    for (const attempt of attempts) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+            return { ok: false, status: 504, code: 'upstream_timeout', message: 'The cover host did not answer in time' };
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), remaining);
+        try {
+            const response = await fetchImpl(attempt, { signal: controller.signal });
+            const contentType = response.headers.get('content-type') || '';
+            if (!response.ok || !contentType.toLowerCase().startsWith('image/')) {
+                continue;
+            }
+            const body = await response.arrayBuffer();
+            if (body.byteLength > MAX_COVER_PROXY_BYTES) {
+                // A huge resized answer (e.g. ?param=9999y9999) is not the end of it: the
+                // plain original is usually much smaller, so try the next address.
+                sawTooLarge = true;
+                continue;
+            }
+            return { ok: true, contentType, body };
+        } catch (error) {
+            if (error instanceof Error && error.name === 'AbortError') {
+                return { ok: false, status: 504, code: 'upstream_timeout', message: 'The cover host did not answer in time' };
+            }
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+    if (sawTooLarge) {
+        return { ok: false, status: 502, code: 'upstream_too_large', message: 'The upstream image is too large to proxy' };
+    }
+    return { ok: false, status: 502, code: 'upstream_failed', message: 'The cover host did not return an image' };
+};
+
+export const createCoverHandler = (options: CreateCoverHandlerOptions = {}) => {
+    const fetchImpl: CoverProxyFetch = options.fetchImpl ?? (async (url, init) => {
+        const response = await fetch(url, init);
+        return {
+            ok: response.ok,
+            status: response.status,
+            headers: { get: (name: string) => response.headers.get(name) },
+            arrayBuffer: () => response.arrayBuffer(),
+        };
+    });
+    const timeoutMs = options.timeoutMs ?? DEFAULT_COVER_PROXY_TIMEOUT_MS;
+
+    return async (req: CoverProxyHttpRequest, res: CoverProxyHttpResponse): Promise<void> => {
+        const sendError = (status: number, code: string, message: string) => {
+            res.writeHead(status, {
+                'Content-Type': 'application/json',
+                'Cache-Control': 'no-store',
+                'Access-Control-Allow-Origin': '*',
+            });
+            res.end(JSON.stringify({ error: code, message }));
+        };
+
+        try {
+            if (req.method === 'OPTIONS') {
+                res.writeHead(200, {
+                    'Access-Control-Allow-Origin': '*',
+                    'Access-Control-Allow-Methods': 'GET,OPTIONS',
+                    'Cache-Control': 'no-store',
+                });
+                res.end();
+                return;
+            }
+            if (req.method && req.method !== 'GET') {
+                sendError(405, 'method_not_allowed', 'Only GET is supported');
+                return;
+            }
+            const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+            const targetParam = requestUrl.searchParams.get('url')?.trim() || '';
+            if (!targetParam) {
+                sendError(400, 'invalid_request', 'A cover url is required');
+                return;
+            }
+            let target: URL;
+            try {
+                target = new URL(targetParam);
+            } catch {
+                sendError(400, 'invalid_request', 'The cover url is not a valid URL');
+                return;
+            }
+            if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+                sendError(400, 'invalid_request', 'Only http and https cover urls are supported');
+                return;
+            }
+            if (!isAllowedCoverHost(target.hostname)) {
+                sendError(403, 'forbidden_host', 'This cover host is not allowed');
+                return;
+            }
+
+            const result = await fetchCoverImage(target.toString(), fetchImpl, timeoutMs);
+            if (!result.ok) {
+                sendError(result.status, result.code, result.message);
+                return;
+            }
+            res.writeHead(200, {
+                'Content-Type': result.contentType,
+                'Cache-Control': 'public, max-age=86400, s-maxage=86400, immutable',
+                'Access-Control-Allow-Origin': '*',
+            });
+            res.end(Buffer.from(result.body));
+        } catch (error) {
+            if (error instanceof Error && error.name === 'AbortError') {
+                sendError(504, 'upstream_timeout', 'The cover host did not answer in time');
+                return;
+            }
+            console.error('[cover] request failed:', error);
+            sendError(502, 'upstream_failed', 'The cover host did not answer');
+        }
+    };
+};
+
+const coverHandler = createCoverHandler();
+
+export default coverHandler;
