@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { UnifiedSong } from '../../../types';
 import type { MediaId } from '../../../types/onlineMusic';
 import { formatSongName } from '../../../utils/songNameFormatter';
-import { getSongTag, isSongUnavailable } from '../../../services/onlineMusic/songAvailability';
+import { getPlaybackStatusLabels, getSongTag, isSongUnavailable } from '../../../services/onlineMusic/songAvailability';
 import { canResolveSongCatalogRef } from '../../../services/onlineMusic/catalogRefs';
 import { getProviderSongMetadata } from '../../../services/onlineMusic/songMetadata';
 import SearchCoverImage from './SearchCoverImage';
@@ -47,7 +47,7 @@ const SearchResultRow: React.FC<SearchResultRowProps> = ({
 }) => {
     const { t } = useTranslation();
     const isUnavailable = isSongUnavailable(track);
-    const tag = getSongTag(track, { unavailable: t('status.songUnavailableTag'), video: t('status.songVideoTag') });
+    const tag = getSongTag(track, { unavailable: t('status.songUnavailableTag'), video: t('status.songVideoTag'), playbackStatus: getPlaybackStatusLabels(t) });
     const metadata = getProviderSongMetadata(track);
     const artists = metadata.artists;
     const album = metadata.album;

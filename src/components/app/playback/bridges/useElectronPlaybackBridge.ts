@@ -23,6 +23,7 @@ import { getPlaybackSongKey, getPlaybackSourceRef } from '../../../../utils/appP
 import { omni } from '../../../../services/onlineMusic/omni';
 import { createRemoteTrackTransitionFeed, type RemoteTrackTransitionFeed } from './remoteTrackTransitionFeed';
 import { buildRemoteQueueItems, isRemoteQueueCommand } from './remoteQueueFeed';
+import { getPlaybackStatusLabels } from '../../../../services/onlineMusic/songAvailability';
 import { runTransportButtonAction } from './useTransportCommandRefs';
 import i18n from '../../../../i18n/config';
 import { useStableActionSurface } from '../../../../hooks/useStableCallbacks';
@@ -318,6 +319,7 @@ export const useElectronPlaybackBridge = ({
                     queue: buildRemoteQueueItems(playQueue, {
                         unavailable: i18n.t('status.songUnavailableTag'),
                         video: i18n.t('status.songVideoTag'),
+                        playbackStatus: getPlaybackStatusLabels(i18n.t),
                     }),
                 }
                 : {}),

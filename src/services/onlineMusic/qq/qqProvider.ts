@@ -1110,6 +1110,12 @@ export const qqProvider: OnlineMusicProvider = {
         recommendationPreferences: true,
         crossSourceAudioPriority: 2,
     },
+    // Full tracks for free and entitled songs, in Folia: the audio address the backend
+    // hands out is the whole song, and only a trial clip is marked `preview` at playback
+    // time. A song the provider's own availability marks taken down reports 'unavailable'
+    // through the shared check; a membership or region limit the runtime alone can tell
+    // is not guessed here.
+    playbackStatus: 'free-full',
     normalizeSong: normalizeQqSong,
     normalizeUser: normalizeQqUser,
     normalizeCollection: normalizeQqCollection,

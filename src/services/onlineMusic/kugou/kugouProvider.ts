@@ -1167,6 +1167,10 @@ export const kugouProvider: OnlineMusicProvider = {
         playlistSubscription: true, playlistTrackMutations: true, likes: true, userAlbums: true,
         crossSourceAudioPriority: 3,
     },
+    // Full tracks for free and entitled songs, in Folia: the audio address the backend
+    // hands out is the whole song, and only a trial clip is marked `preview` at playback
+    // time. A membership or region limit the runtime alone can tell is not guessed here.
+    playbackStatus: 'free-full',
     normalizeSong: normalizeKugouSong,
     normalizeUser,
     normalizeCollection,

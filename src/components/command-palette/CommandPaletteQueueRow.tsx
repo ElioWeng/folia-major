@@ -1,7 +1,7 @@
 import React from 'react';
 import { ListEnd, ListPlus, Trash2 } from 'lucide-react';
 import type { RowComponentProps } from 'react-window';
-import { getSongTag, isSongUnavailable } from '../../services/onlineMusic/songAvailability';
+import { getSongTag, isSongUnavailable, type SongTagLabels } from '../../services/onlineMusic/songAvailability';
 import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import type { CommandPaletteMatch } from './types';
@@ -14,12 +14,10 @@ export type CommandPaletteQueueRowProps = {
     currentSongKey: string | null;
     isDaylight: boolean;
     isExecuting: boolean;
-    labels: {
+    labels: SongTagLabels & {
         moveToEnd: string;
         playNext: string;
         remove: string;
-        unavailable: string;
-        video: string;
         artist: string;
         album: string;
     };

@@ -43,6 +43,13 @@ export type PlaybackSourceRef =
         mediaId: string;
         variant?: string;
         providerData?: Record<string, JsonValue>;
+        /**
+         * The playback status stamped on this song itself (per song, per source — never a
+         * global flag): a later phase that resolves a song against another source writes
+         * the matched source's status here, and the resolver reads it first. Left out
+         * where no phase has stamped one; the provider's own status then applies.
+         */
+        playbackStatus?: PlaybackStatus;
     }
     | { kind: 'local'; mediaId: string }
     | { kind: 'navidrome'; mediaId: string }
@@ -186,6 +193,29 @@ export interface ProviderSongAvailability {
      */
     reason?: ProviderSongUnavailableReason;
 }
+
+/**
+ * What pressing play on a song can give, in one label the UI can show beside the song.
+ * This is the song's own status, resolved per song and per source (the song's stored
+ * `sourceRef.playbackStatus`, else its provider's declaration and per-song refinement):
+ * it is never a global flag, and a provider that cannot say leaves it out instead of
+ * guessing. The playback-time failure text stays the runtime truth where this label
+ * cannot know (a membership song of an account whose membership is unknown here).
+ *
+ * - 'free-full': the whole track plays free, in Folia, no membership.
+ * - 'free-preview': only a free preview clip plays in Folia (the full track is elsewhere).
+ * - 'premium-required': the whole track needs a paid membership (or a purchase).
+ * - 'official-redirect': no audio in Folia; the song plays on the platform's own site.
+ * - 'region-restricted': the track is not playable from this region.
+ * - 'unavailable': no audio for this song here at all.
+ */
+export type PlaybackStatus =
+    | 'free-full'
+    | 'free-preview'
+    | 'premium-required'
+    | 'official-redirect'
+    | 'region-restricted'
+    | 'unavailable';
 
 export interface ProviderSongReplacement {
     song: UnifiedSong;
@@ -507,6 +537,14 @@ export interface OnlinePlaybackProvider {
      */
     previewNoticeKey?: string;
     getAvailability?(song: SongResult): ProviderSongAvailability;
+    /**
+     * This song's playback status, where the provider can tell it from what it stored on
+     * the song (a flag the search or detail answer carried): null where it cannot, and
+     * the resolver then falls back to the provider's declared status. Only what the
+     * provider knows for certain — a membership or region limit the runtime alone can
+     * tell stays null here, never guessed.
+     */
+    getPlaybackStatus?(song: SongResult): PlaybackStatus | null;
     getReplacement?(song: SongResult): Promise<ProviderSongReplacement | null>;
     /**
      * The song `song` is played as in its place, or null where it plays as itself: a music video
@@ -1255,6 +1293,14 @@ export interface OnlineMusicProvider {
      */
     describeFailure?(operation: OnlineFailureOperation, error: unknown): OnlineFailureDetail | null;
     capabilities: ProviderCapabilities;
+    /**
+     * The playback status this provider's songs show by default (the platform's own
+     * capability, declared where the platform lives): a song's stored
+     * `sourceRef.playbackStatus` and the playback member's `getPlaybackStatus` win
+     * over it. Left out where the provider cannot say — a provider that leaves it out
+     * shows no status label rather than a guessed one.
+     */
+    playbackStatus?: PlaybackStatus;
     normalizeSong(raw: unknown): UnifiedSong;
     normalizeUser?(raw: unknown): ProviderUser;
     normalizeCollection?(raw: unknown, type?: string): ProviderCollection;

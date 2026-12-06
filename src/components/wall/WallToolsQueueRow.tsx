@@ -2,7 +2,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import type { RowComponentProps } from 'react-window';
 import { GripVertical, ListEnd, ListPlus, Trash2 } from 'lucide-react';
 import type { SongResult } from '../../types';
-import { getSongTag, isSongUnavailable } from '../../services/onlineMusic/songAvailability';
+import { getSongTag, isSongUnavailable, type SongTagLabels } from '../../services/onlineMusic/songAvailability';
 import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { queueRowShift } from './queueDragGeometry';
@@ -42,9 +42,7 @@ export type QueueIslandRowProps = {
     readOnly: boolean;
     drag: QueueDrag | null;
     actions: QueueIslandRowActions;
-    labels: {
-        unavailable: string;
-        video: string;
+    labels: SongTagLabels & {
         playNext: string;
         moveToEnd: string;
         remove: string;

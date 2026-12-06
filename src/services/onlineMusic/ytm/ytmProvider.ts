@@ -81,6 +81,11 @@ export const ytmProvider: OnlineMusicProvider = {
         // Albums and other people's playlists (`mutations.canSubscribe`).
         playlistSubscription: true,
     },
+    // Full tracks on the desktop app, for a signed-in account: the audio comes through the
+    // desktop bridge, and a free account plays full tracks (Premium only adds the 'ultra'
+    // quality level). On the web the bridge is not there, so nothing plays — the resolver
+    // reports that from the transport availability instead of this default.
+    playbackStatus: 'free-full',
     normalizeSong: normalizeYtmSong, normalizeUser: normalizeYtmUser, normalizeCollection: normalizeYtmCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     search: {

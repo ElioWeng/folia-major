@@ -50,6 +50,9 @@ export const deezerProvider: OnlineMusicProvider = {
     capabilities: { search: true, playback: true, externalPlayback: false, lyrics: false, wordByWordLyrics: false, auth: false,
         userLibrary: false, playlists: false, albums: true, artists: true, recommendations: false,
         mutations: false },
+    // The 30-second preview MP3 only, free, in Folia: the full track plays on deezer.com
+    // itself, for a Premium subscriber.
+    playbackStatus: 'free-preview',
     normalizeSong: normalizeDeezerSong, normalizeCollection: normalizeDeezerCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeDeezerFailure,
@@ -125,6 +128,12 @@ export const deezerProvider: OnlineMusicProvider = {
             // stays unknown, only the reason is restricted — never "taken down".
             if (isReadable(song) === false) return { state: 'unknown', reason: 'restricted' };
             return { state: 'unknown' };
+        },
+        getPlaybackStatus(song) {
+            // `readable: false` is the API saying this track is not readable where the
+            // request came from: not playable from this region.
+            if (isReadable(song) === false) return 'region-restricted';
+            return null;
         },
     },
     catalog: {

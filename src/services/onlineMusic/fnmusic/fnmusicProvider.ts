@@ -336,6 +336,11 @@ export const fnmusicProvider: OnlineMusicProvider = {
         userLibrary: true, playlists: true, albums: true, artists: true, userAlbums: true,
         recommendations: false, mutations: true, likes: true, playlistTrackMutations: true,
     },
+    // Full tracks, free, in Folia: the stream comes from the listener's own fnOS music
+    // server, which holds their own files. On the web the bridge is not there, so nothing
+    // plays — the resolver reports that from the transport availability instead of this
+    // default.
+    playbackStatus: 'free-full',
     normalizeSong: normalizeFnMusicSong,
     normalizeUser: normalizeFnMusicUser,
     search: {

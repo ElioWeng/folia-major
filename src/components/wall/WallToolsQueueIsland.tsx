@@ -5,6 +5,7 @@ import { GripVertical } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectDisplaySong, usePlaybackStore } from '../../stores/usePlaybackStore';
 import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
+import { getPlaybackStatusLabels } from '../../services/onlineMusic/songAvailability';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { isTextEntryTarget } from '../../utils/keyboardTargets';
 import { canSaveQueueAsLocalPlaylist } from '../../utils/queueReorder';
@@ -230,6 +231,7 @@ export function WallToolsQueueIsland({ id, host, trailsPanel = false, onClosePan
     const labels = useMemo<QueueIslandRowProps['labels']>(() => ({
         unavailable: t('status.songUnavailableTag'),
         video: t('status.songVideoTag'),
+        playbackStatus: getPlaybackStatusLabels(t),
         playNext: t('queue.playNext'),
         moveToEnd: t('queue.moveToEnd'),
         remove: t('queue.remove'),

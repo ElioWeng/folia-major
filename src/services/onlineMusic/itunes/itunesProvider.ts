@@ -51,6 +51,9 @@ export const itunesProvider: OnlineMusicProvider = {
     capabilities: { search: true, playback: true, externalPlayback: false, lyrics: false, wordByWordLyrics: false, auth: false,
         userLibrary: false, playlists: false, albums: true, artists: true, recommendations: false,
         mutations: false },
+    // The 30-second preview audio only, free, in Folia: the full track plays in the store
+    // itself, for a buyer or a subscriber.
+    playbackStatus: 'free-preview',
     normalizeSong: normalizeItunesSong, normalizeCollection: normalizeItunesCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeItunesFailure,
@@ -107,6 +110,11 @@ export const itunesProvider: OnlineMusicProvider = {
                 );
             }
             return { url: previewUrl, fetchedAt: Date.now(), quality: 'standard', preview: true };
+        },
+        getPlaybackStatus(song) {
+            // A track the API answers without a preview has no audio here at all.
+            if (!previewUrlOf(song)) return 'unavailable';
+            return null;
         },
     },
     catalog: {

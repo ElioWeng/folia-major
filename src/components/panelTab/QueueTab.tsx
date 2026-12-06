@@ -6,7 +6,7 @@ import { SongResult } from '../../types';
 import TextInputDialog from '../shared/TextInputDialog';
 import { Button } from '../modal/settings/kit';
 import { useKitReducedMotion } from '../modal/settings/kit/motion';
-import { getSongTag, isSongUnavailable } from '../../services/onlineMusic/songAvailability';
+import { getPlaybackStatusLabels, getSongTag, isSongUnavailable, type SongTagLabels } from '../../services/onlineMusic/songAvailability';
 import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { queueIndexOfKey } from '../../utils/playbackNeighbors';
@@ -56,9 +56,7 @@ type QueueRowProps = {
     onMoveSongToNext: QueueTabProps['onMoveSongToNext'];
     onMoveSongToEnd: QueueTabProps['onMoveSongToEnd'];
     onRemoveSong: QueueTabProps['onRemoveSong'];
-    labels: {
-        unavailable: string;
-        video: string;
+    labels: SongTagLabels & {
         playNext: string;
         moveToEnd: string;
         remove: string;
@@ -171,6 +169,7 @@ const QueueTab: React.FC<QueueTabProps> = ({
         labels: {
             unavailable: t('status.songUnavailableTag'),
             video: t('status.songVideoTag'),
+            playbackStatus: getPlaybackStatusLabels(t),
             playNext: t('queue.playNext'),
             moveToEnd: t('queue.moveToEnd'),
             remove: t('queue.remove'),

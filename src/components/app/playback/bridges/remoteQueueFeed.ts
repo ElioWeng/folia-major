@@ -1,6 +1,6 @@
 import type { SongResult } from '../../../../types';
 import type { RemoteControlCommand, RemoteQueueCommand, RemoteQueueItem } from '../../../../types/remoteControl';
-import { getSongTag } from '../../../../services/onlineMusic/songAvailability';
+import { getSongTag, type SongTagLabels } from '../../../../services/onlineMusic/songAvailability';
 import { getSongArtistLabel } from '../../../../services/onlineMusic/songMetadata';
 import { getPlaybackSongKey } from '../../../../utils/appPlaybackGuards';
 import { buildQueueSearchIndex } from '../../../command-palette/queueSearchIndex';
@@ -11,7 +11,7 @@ import { buildQueueSearchIndex } from '../../../command-palette/queueSearchIndex
 // queue island (WallToolsQueueIsland): the audible song and the one the player holds can be
 // played and moved to the end but not removed or put next; an external stage leaves only "play".
 
-export type RemoteQueueTagLabels = { unavailable: string; video: string };
+export type RemoteQueueTagLabels = SongTagLabels;
 
 /** The queue's rows for the remote snapshot: titles, artists, tags and the search text, no covers. */
 export const buildRemoteQueueItems = (queue: SongResult[], labels: RemoteQueueTagLabels): RemoteQueueItem[] => (

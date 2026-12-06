@@ -3,6 +3,7 @@ import { List, useListRef } from 'react-window';
 import { useTranslation } from 'react-i18next';
 import type { SongResult } from '../../types';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
+import { getPlaybackStatusLabels } from '../../services/onlineMusic/songAvailability';
 import type { CommandPaletteMatch } from './types';
 import CommandPaletteQueueRow, { type CommandPaletteQueueRowProps } from './CommandPaletteQueueRow';
 
@@ -111,6 +112,7 @@ const CommandPaletteQueueList: React.FC<CommandPaletteQueueListProps> = ({
             remove: t('queue.remove'),
             unavailable: t('status.songUnavailableTag'),
             video: t('status.songVideoTag'),
+            playbackStatus: getPlaybackStatusLabels(t),
             artist: t('commandPalette.queueFacetArtist'),
             album: t('commandPalette.queueFacetAlbum'),
         },

@@ -33,6 +33,10 @@ export const kkboxProvider: OnlineMusicProvider = {
     capabilities: { search: true, playback: false, externalPlayback: false, lyrics: false, wordByWordLyrics: false, auth: false,
         userLibrary: false, playlists: false, albums: false, artists: false, recommendations: false,
         mutations: false },
+    // No audio in Folia at all: the Open API returns no audio URL, and full tracks need a
+    // Premium membership on KKBOX's own player. A later phase that matches a KKBOX song to
+    // audio on another source stamps that source's status on the song instead.
+    playbackStatus: 'unavailable',
     normalizeSong: normalizeKkboxSong, normalizeCollection: normalizeKkboxCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeKkboxFailure,

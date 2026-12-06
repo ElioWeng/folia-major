@@ -57,6 +57,10 @@ export const audiusProvider: OnlineMusicProvider = {
     capabilities: { search: true, playback: true, externalPlayback: false, lyrics: false, wordByWordLyrics: false, auth: false,
         userLibrary: false, playlists: false, albums: true, artists: true, recommendations: false,
         mutations: false },
+    // Full tracks, free, in Folia: the stream address the track detail carries is the whole
+    // recording. A track the network flags gone or not streamable has no audio here at all;
+    // a gated one needs a purchase.
+    playbackStatus: 'free-full',
     normalizeSong: normalizeAudiusSong, normalizeCollection: normalizeAudiusCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeAudiusFailure,
@@ -176,6 +180,12 @@ export const audiusProvider: OnlineMusicProvider = {
                 return { state: 'unknown', reason: 'restricted' };
             }
             return { state: 'unknown' };
+        },
+        getPlaybackStatus(song) {
+            if (flagOf(song, 'isDelete') === true) return 'unavailable';
+            if (flagOf(song, 'isStreamable') === false) return 'unavailable';
+            if (flagOf(song, 'isStreamGated') === true) return 'premium-required';
+            return null;
         },
     },
     catalog: {

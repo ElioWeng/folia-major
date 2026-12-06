@@ -80,6 +80,12 @@ export const spotifyWebProvider: OnlineMusicProvider = {
     capabilities: { search: true, playback: false, externalPlayback: true, lyrics: false, wordByWordLyrics: false, auth: true,
         userLibrary: true, playlists: true, albums: false, artists: false, recommendations: false,
         mutations: false, songDetail: true, searchLinkPaste: true, crossSourceAudioFirst: true },
+    // Full tracks only for a Premium subscriber, through the platform's own Web Playback
+    // SDK player: the Web API hands out no audio address (a track object carries only a
+    // 30-second preview URL, and `getAudioSource` returns null). A free account cannot
+    // play full tracks here. A later phase that matches a song of this provider to audio
+    // on another source stamps that source's status on the song instead.
+    playbackStatus: 'premium-required',
     normalizeSong: normalizeSpotifyWebSong, normalizeUser: normalizeSpotifyWebUser, normalizeCollection: normalizeSpotifyWebCollection,
     songMetadata: { getSongMetadata: createProviderSongMetadata },
     describeFailure: describeSpotifyWebFailure,
