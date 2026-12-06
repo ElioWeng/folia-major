@@ -2312,7 +2312,7 @@ export default {
     "confirmOnlineProviderSwitch": "切换到 {{provider}}？",
     "onlineProvider": "在线音乐平台",
     "providerNotConfigured": "Web 端未配置 API",
-    "providerNoAccount": "无需登录",
+    "providerNoAccount": "未开放登录",
     "qrScanned": "扫描成功！请在手机上确认。",
     "loginSuccess": "登录成功！",
     "restartBackend": "重启后端服务",

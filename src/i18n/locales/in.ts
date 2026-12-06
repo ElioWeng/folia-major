@@ -2312,7 +2312,7 @@ export default {
     "confirmOnlineProviderSwitch": "Ganti ke {{provider}}?",
     "onlineProvider": "Penyedia musik online",
     "providerNotConfigured": "API tidak dikonfigurasi untuk Web",
-    "providerNoAccount": "Tanpa login",
+    "providerNoAccount": "Login belum tersedia",
     "qrScanned": "Dipindai! Konfirmasi di ponsel Anda.",
     "loginSuccess": "Login Berhasil!",
     "restartBackend": "Mulai ulang backend",

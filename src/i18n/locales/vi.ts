@@ -2312,7 +2312,7 @@ export default {
     "confirmOnlineProviderSwitch": "Chuyển sang {{provider}}?",
     "onlineProvider": "Nền tảng nhạc trực tuyến",
     "providerNotConfigured": "Bản Web chưa cấu hình API",
-    "providerNoAccount": "Không cần đăng nhập",
+    "providerNoAccount": "Chưa mở đăng nhập",
     "qrScanned": "Đã quét! Xác nhận trên điện thoại.",
     "loginSuccess": "Đăng nhập thành công!",
     "restartBackend": "Khởi động lại backend",

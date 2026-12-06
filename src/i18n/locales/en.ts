@@ -2312,7 +2312,7 @@ export default {
     "confirmOnlineProviderSwitch": "Switch to {{provider}}?",
     "onlineProvider": "Online music provider",
     "providerNotConfigured": "API is not configured for Web",
-    "providerNoAccount": "No sign-in needed",
+    "providerNoAccount": "Login not yet available",
     "qrScanned": "Scanned! Confirm on your phone.",
     "loginSuccess": "Login Successful!",
     "restartBackend": "Restart backend",
