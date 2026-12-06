@@ -34,7 +34,7 @@ type ScratchpadEdgeProps = {
     onDragCancel?: () => void;
 };
 
-/** 拖动途中的一笔：按下时那一点、按住处离把手顶的距离、把手当时的高度。 */
+/** 拖动途中的一笔：按下时那一点、按住处离把手顶的距离、把手当时的高度、指针捕获拿没拿到。 */
 type EdgeDrag = {
     pointerId: number;
     startX: number;
@@ -42,6 +42,7 @@ type EdgeDrag = {
     grabOffsetY: number;
     edgeHeight: number;
     dragging: boolean;
+    captured: boolean;
 };
 
 const ScratchpadEdge: React.FC<ScratchpadEdgeProps> = ({ handleStyle, position, count, pulsing, title, label, hint, onToggle, handleRef, onDragPosition, onDragEnd, onDragCancel }) => {
@@ -58,6 +59,10 @@ const ScratchpadEdge: React.FC<ScratchpadEdgeProps> = ({ handleStyle, position, 
     );
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+        // 只认主按键：右键拖左缘也会挪把手，桌面上没有意义。
+        if (event.button !== 0) {
+            return;
+        }
         const rect = event.currentTarget.getBoundingClientRect();
         dragRef.current = {
             pointerId: event.pointerId,
@@ -66,6 +71,7 @@ const ScratchpadEdge: React.FC<ScratchpadEdgeProps> = ({ handleStyle, position, 
             grabOffsetY: event.clientY - rect.top,
             edgeHeight: rect.height,
             dragging: false,
+            captured: false,
         };
     };
 
@@ -82,8 +88,9 @@ const ScratchpadEdge: React.FC<ScratchpadEdgeProps> = ({ handleStyle, position, 
             try {
                 // 拖起来才捕获：点按那一下不捕获，松开的 click 照常以按钮为目标。
                 // 捕获落在热区上，拖完的 click 以热区为目标，本来就到不了按钮的 onClick；
-                // draggedRef 是第二道，防捕获没拿到的情况。
+                // draggedRef 是第二道，只防捕获没拿到的情况（见松开那处）。
                 event.currentTarget.setPointerCapture(event.pointerId);
+                drag.captured = true;
             } catch {
                 // 捕获不到照常拖：手指只要还在热区上，move 就还会来。
             }
@@ -97,7 +104,9 @@ const ScratchpadEdge: React.FC<ScratchpadEdgeProps> = ({ handleStyle, position, 
         if (!drag || drag.pointerId !== event.pointerId || !drag.dragging) {
             return;
         }
-        draggedRef.current = true;
+        // 拖完那一下 click 只在捕获没拿到时才要吃掉：捕获成功时它以热区为目标，
+        // 到不了按钮的 onClick，立这面旗反而会吃掉下一次真正的点按（点按或键盘）。
+        draggedRef.current = !drag.captured;
         onDragEnd?.(positionFromPointer(event, drag));
     };
 
