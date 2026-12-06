@@ -6,7 +6,9 @@ import { getPlatformLyricSource } from '@/utils/lyrics/lyricSources';
 import { playlist, searchResponse, track } from './fixtures';
 
 // The narrow Phase 1 provider: search and a jump to KKBOX's own page only.
-// No playback, no lyrics of its own, no user sign-in.
+// No playback, no lyrics of its own, no user sign-in. A tap on a searched song first
+// tries a full-track copy on another provider, so a song that exists elsewhere plays
+// instead of reporting no audio.
 describe('KKBOX provider', () => {
     const jsonResponse = (status: number, body: unknown) => ({
         ok: status >= 200 && status < 300,
@@ -26,12 +28,13 @@ describe('KKBOX provider', () => {
         vi.restoreAllMocks();
     });
 
-    it('declares search only: no playback, no external playback, no lyrics, no auth', () => {
+    it('declares search only, matching a full-track copy first: no playback, no external playback, no lyrics, no auth', () => {
         expect(kkboxProvider.id).toBe('kkbox');
         expect(kkboxProvider.capabilities).toMatchObject({
             search: true, playback: false, externalPlayback: false, lyrics: false, auth: false,
             wordByWordLyrics: false, userLibrary: false, playlists: false,
             albums: false, artists: false, recommendations: false, mutations: false,
+            crossSourceAudioFirst: true,
         });
         expect(kkboxProvider.playback).toBeUndefined();
         expect(kkboxProvider.externalPlayback).toBeUndefined();

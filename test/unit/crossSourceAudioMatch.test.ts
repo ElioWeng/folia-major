@@ -105,6 +105,14 @@ describe('findCrossSourceFullTrack', () => {
         expect(omniMock.searchProviderSongs).toHaveBeenCalledTimes(2);
     });
 
+    it('searches with the core title, without a trailing film-theme note', async () => {
+        await findCrossSourceFullTrack({
+            ...wanted,
+            title: 'Shape of You - From "Somewhere" / Main Theme Song',
+        });
+        expect(omniMock.searchProviderSongs).toHaveBeenCalledWith('first', 'Shape of You - Ed Sheeran - Divide', { limit: 5, offset: 0 });
+    });
+
     it('returns null when no provider has a reliable candidate, and caches nothing', async () => {
         const match = await findCrossSourceFullTrack(wanted);
         expect(match).toBeNull();
@@ -328,10 +336,13 @@ describe('decideCrossSourceAudioPlay', () => {
         expect(omniMock.searchProviderSongs).not.toHaveBeenCalled();
     });
 
-    it('does not consider a song that plays no external route', async () => {
+    it('considers a song with no external route when its provider opted into matching first', async () => {
         omniMock.canPlayExternally.mockReturnValue(false);
-        expect(await decideCrossSourceAudioPlay(sourceSong(), 'standard')).toEqual({ kind: 'not-eligible' });
-        expect(omniMock.searchProviderSongs).not.toHaveBeenCalled();
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([song()]));
+        omniMock.getAudioSource.mockResolvedValue(fullAudio());
+        const decision = await decideCrossSourceAudioPlay(sourceSong(), 'standard');
+        expect(decision.kind).toBe('matched');
+        expect(omniMock.searchProviderSongs).toHaveBeenCalled();
     });
 
     it('does not consider a local song', async () => {
