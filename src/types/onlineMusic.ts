@@ -723,13 +723,14 @@ export interface LoginTexts {
     linkPaste?: LinkPastePanel;
 }
 
-// 粘贴链接的平台在登录窗口里那一幅：说明和按钮的 i18n key。按钮不跳搜索页时，settingsAnchor
-// 说它打开设置里的哪一个锚点：锚点的 id 只当字符串带，声明的地方不依赖设置界面。
+// 粘贴链接的平台在登录窗口里那一幅：说明和按钮的 i18n key，都是可选的——没声明就不画那一项
+// （登录还没开放的平台只剩标题和状态行）。按钮不跳搜索页时，settingsAnchor 说它打开设置里的
+// 哪一个锚点：锚点的 id 只当字符串带，声明的地方不依赖设置界面。
 // statusKey 是那一幅里另外说的一句状态，画在说明上面：没有声明就不画。
 // bound 只在已绑定时出现：那一幅说已绑定（mask 只露末几位），按钮去管理绑定；未绑定时不带这个键。
 export interface LinkPastePanel {
-    noteKey: string;
-    actionKey: string;
+    noteKey?: string;
+    actionKey?: string;
     settingsAnchor?: string;
     statusKey?: string;
     bound?: { noteKey: string; actionKey: string; mask: string };

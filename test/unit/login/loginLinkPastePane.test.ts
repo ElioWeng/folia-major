@@ -30,6 +30,7 @@ import LoginScreen from '@/components/login/window/LoginScreen';
 // The sign-in window's link-paste pane, drawn in jsdom: a row that needs no sign-in shows the
 // paste-link note and a button that jumps to the search page; it never shows a sign-in method.
 // A platform that declared its own pane shows its own note and button instead of the shared copy.
+// A platform that declared only a status line shows just the title and the status: no note, no button.
 
 const row = (providerId: string, extra: Partial<ProviderAccountSummary> = {}): ProviderAccountSummary => ({
     providerId, shortName: providerId, displayName: providerId, availability: { configured: true }, status: 'anonymous', user: null, collections: [], ...extra,
@@ -96,6 +97,21 @@ describe('the sign-in window\'s link-paste pane', () => {
         expect(buttons[0]?.textContent).toContain(i18n.t('login.linkPasteOpen'));
         act(() => { buttons[0]?.click(); });
         expect(onOpenLinkPaste).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows only the title and the status line when the panel declared nothing else, and no button', () => {
+        const rows = [row('paste', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } })];
+        draw(React.createElement(LoginScreen, {
+            isOpen: true, onClose: () => { }, rows, activeProviderId: 'netease',
+            chosen: { providerId: 'paste', lead: 'link-paste' },
+            login: null, onChoose: () => { }, onStart: () => { }, onSubmitForm: async () => { throw new Error('no form'); },
+            onSelectMethod: () => { }, onReopenBrowser: () => { }, onRestartService: () => { }, onSwitch: () => { }, onSignOut: () => { },
+            onSync: () => { }, buildReport: async () => '', onOpenLinkPaste: () => { },
+            linkPastePanel: { statusKey: 'login.appleMusicLoginNotOpen' },
+        }));
+        expect(place.textContent).toContain(i18n.t('login.appleMusicLoginNotOpen'));
+        expect(place.textContent).not.toContain(i18n.t('login.linkPasteNote'));
+        expect(place.querySelectorAll('button')).toHaveLength(0);
     });
 
     it('shows the platform’s own note and button when it declared a link-paste panel, not the shared copy', () => {

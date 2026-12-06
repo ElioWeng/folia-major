@@ -71,8 +71,6 @@ describe('the link-paste pane says whether the Cookie is bound', () => {
 
     it('leaves the other platforms’ declarations alone', () => {
         expect(omni.getLinkPastePanel('appleMusic')).toEqual({
-            noteKey: 'login.linkPasteNote',
-            actionKey: 'login.linkPasteOpen',
             statusKey: 'login.appleMusicLoginNotOpen',
         });
         expect(omni.getLinkPastePanel('netease')).toBeNull();

@@ -20,7 +20,6 @@ import { LIQUID_GLASS_SAFE_BOTTOM_PAD_CLASS, LIQUID_GLASS_SAFE_TOP_PAD_CLASS } f
 import SearchComposition from './SearchComposition';
 import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
 import { useAppleMusicEmbed } from '../appleMusic/useAppleMusicEmbed';
-import AppleMusicEmbedForm from '../appleMusic/AppleMusicEmbedForm';
 import AppleMusicEmbedPlayer from '../appleMusic/AppleMusicEmbedPlayer';
 import { QishuiTabBody } from '../qishui/QishuiLinkPaste';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
@@ -127,15 +126,14 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     const isCollectionKind = searchKind !== 'song';
     const resultCount = isCollectionKind ? collections.length : results.length;
     const { sources, activeProviderId, linkPasteSources } = useSearchSources(hasLocalSongs);
-    // 粘贴链接的来源：顶栏不再是关键词搜索框，结果区也不再是搜索结果，而是粘贴框与官方嵌入播放器。
-    // 汽水例外：粘贴入口不在顶栏，在标签页里、搜索框下面，顶栏只剩关闭。
+    // 粘贴链接的来源：顶栏不再是关键词搜索框，只剩关闭；结果区也不再是搜索结果。
+    // 汽水的粘贴入口在标签页里、搜索框下面。
     const isLinkPasteSource = linkPasteSources.includes(searchSourceTab);
     // 汽水在网页上没有桥：标签页里是自己的搜索框、粘贴表单与推荐歌单。
     const isQishuiPaste = searchSourceTab === 'qishui';
     // 关键词搜索之外也吃粘贴链接的来源：粘贴框挂在种类切换下面，不顶掉关键词搜索框。
     const showSearchLinkPaste = omni.supportsSearchLinkPaste(searchSourceTab);
     const embed = useAppleMusicEmbed();
-    const linkPasteHint = t('appleMusicEmbed.searchHint');
     const kinds = useMemo(() => getSearchKinds(searchSourceTab), [searchSourceTab]);
     const hasCollection = useCollectionNavigationStore(state => Boolean(state.snapshot?.stack.length));
     // 播放条浮在搜索页之上（z-60 盖过搜索页的 z-50）：有歌在播时，底部留出胶囊的净空，
@@ -207,12 +205,8 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
 
                     <header className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-5">
                         <div className="flex items-center gap-4">
-                            {isQishuiPaste ? (
+                            {isLinkPasteSource ? (
                                 <div className="min-w-0 flex-1" aria-hidden="true" />
-                            ) : isLinkPasteSource ? (
-                                <div className="min-w-0 flex-1">
-                                    <AppleMusicEmbedForm controls={embed} />
-                                </div>
                             ) : (
                                 <form
                                     className="search-field flex-1"
@@ -239,10 +233,6 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                 <X size={20} />
                             </button>
                         </div>
-
-                        {isLinkPasteSource && !isQishuiPaste && (
-                            <p className="text-sm font-semibold opacity-60">{linkPasteHint}</p>
-                        )}
 
                         <SearchTabs
                             sources={sources}

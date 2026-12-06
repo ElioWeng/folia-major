@@ -369,8 +369,8 @@ export function createAppleMusicProvider(getAvailability: () => ProviderAvailabi
         auth: {
             getLoginTexts: () => ({
                 title: 'home.loginTitleAppleMusic', note: 'home.loginNoteAppleMusic',
-                // 没有配好伴侣时登录窗口里那一幅：登录还没开放，仍走粘贴链接。
-                linkPaste: { noteKey: 'login.linkPasteNote', actionKey: 'login.linkPasteOpen', statusKey: 'login.appleMusicLoginNotOpen' },
+                // 没有配好伴侣时登录窗口里那一幅：登录还没开放，只剩标题和状态行，不留粘贴入口。
+                linkPaste: { statusKey: 'login.appleMusicLoginNotOpen' },
             }),
             // The companion's window is the sign-in surface: there is no code to show and no
             // separate browser page to open.
