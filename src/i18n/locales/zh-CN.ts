@@ -2128,6 +2128,7 @@ export default {
     "rowSignedIn": "已登录",
     "rowRanOut": "登录已过期",
     "rowSignedOut": "未登录",
+    "rowSignInFailed": "上次登录没有完成，点一下重试",
     "linkPasteNote": "粘贴 music.apple.com 的歌曲或专辑链接就能听。浏览器里登着会员 Apple ID 就是整首，否则只有 30 秒试听。",
     "linkPasteOpen": "去粘贴链接",
     "linkPasteNoteQishui": "用抓包工具从汽水客户端请求头里复制 Cookie 粘贴绑定账号，可解锁会员与受限曲目；Cookie 只保存在本机浏览器。",

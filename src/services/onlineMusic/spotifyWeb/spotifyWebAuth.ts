@@ -77,6 +77,15 @@ export interface SpotifyWebSession {
     expiresAtMs: number;
     /** `/v1/me` 返回的账号类型；没读到之前为 null。 */
     product: 'premium' | 'free' | null;
+    /** `/v1/me` 上次读到的账号：`/v1/me` 一时读不到时拿它顶一下，登录不断。 */
+    user?: SpotifyWebAccountUser;
+}
+
+/** 存在会话里的账号快照：只有 `/v1/me` 给过的 id、昵称和头像。 */
+export interface SpotifyWebAccountUser {
+    id: string;
+    nickname: string;
+    avatarUrl?: string;
 }
 
 interface SpotifyWebPkce {
@@ -160,6 +169,17 @@ export const getSpotifyWebClientId = (): string =>
 
 export const isSpotifyWebConfigured = (): boolean => getSpotifyWebClientId().length > 0;
 
+const readSpotifyWebAccountUser = (value: unknown): SpotifyWebAccountUser | undefined => {
+    if (typeof value !== 'object' || value === null) return undefined;
+    const record = value as Record<string, unknown>;
+    if (typeof record.id !== 'string' || !record.id) return undefined;
+    return {
+        id: record.id,
+        nickname: typeof record.nickname === 'string' && record.nickname ? record.nickname : record.id,
+        ...(typeof record.avatarUrl === 'string' && record.avatarUrl.startsWith('https://') ? { avatarUrl: record.avatarUrl } : {}),
+    };
+};
+
 export const readSpotifyWebSession = (): SpotifyWebSession | null => {
     const raw = getStoredString(SESSION_STORAGE_KEY, '');
     if (!raw) return null;
@@ -168,11 +188,13 @@ export const readSpotifyWebSession = (): SpotifyWebSession | null => {
         if (typeof parsed.accessToken !== 'string' || !parsed.accessToken) return null;
         if (typeof parsed.refreshToken !== 'string' || !parsed.refreshToken) return null;
         if (typeof parsed.expiresAtMs !== 'number' || parsed.expiresAtMs <= 0) return null;
+        const user = readSpotifyWebAccountUser(parsed.user);
         return {
             accessToken: parsed.accessToken,
             refreshToken: parsed.refreshToken,
             expiresAtMs: parsed.expiresAtMs,
             product: parsed.product === 'premium' || parsed.product === 'free' ? parsed.product : null,
+            ...(user ? { user } : {}),
         };
     } catch {
         return null;
@@ -191,6 +213,13 @@ export const noteSpotifyWebAccountProduct = (product: 'premium' | 'free' | null)
     const session = readSpotifyWebSession();
     if (!session || session.product === product) return;
     writeSpotifyWebSession({ ...session, product });
+};
+
+/** 把刚读到的账号记进会话：`/v1/me` 下次读不到时，登录还能靠它顶一下。 */
+export const noteSpotifyWebAccountUser = (user: SpotifyWebAccountUser): void => {
+    const session = readSpotifyWebSession();
+    if (!session) return;
+    writeSpotifyWebSession({ ...session, user });
 };
 
 const readSpotifyWebPkce = (): SpotifyWebPkce | null => {
@@ -377,25 +406,44 @@ export const getSpotifyWebAccessToken = async (): Promise<string | null> => {
     return refreshed ? refreshed.accessToken : null;
 };
 
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+/** 换 token 时网络层瞬时失败（取不到授权服务、5xx）可以重试：授权码还没被用掉。4xx 是授权本身被拒，重试没有意义。 */
+const isRetryableTokenError = (error: unknown): boolean =>
+    error instanceof OnlineProviderError && error.code === 'network';
+const EXCHANGE_ATTEMPTS = 3;
+const EXCHANGE_RETRY_GAP_MS = 500;
+
 const exchangeSpotifyWebCode = async (code: string, verifier: string): Promise<void> => {
-    const exchanged = await postToken({
-        grant_type: 'authorization_code',
-        code,
-        redirect_uri: getSpotifyWebRedirectUri(),
-        client_id: getSpotifyWebClientId(),
-        code_verifier: verifier,
-    });
-    const session: SpotifyWebSession = {
-        accessToken: exchanged.accessToken,
-        refreshToken: exchanged.refreshToken ?? '',
-        expiresAtMs: Date.now() + exchanged.expiresInSeconds * 1000,
-        product: null,
-    };
-    if (!session.refreshToken) {
-        // 授权码换 token 必须带 refresh token，否则下次打开页面就得重新登录。
-        throw new OnlineProviderError('invalid-response', 'Spotify Web sign-in response was not usable', 'spotifyWeb');
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < EXCHANGE_ATTEMPTS; attempt += 1) {
+        try {
+            const exchanged = await postToken({
+                grant_type: 'authorization_code',
+                code,
+                redirect_uri: getSpotifyWebRedirectUri(),
+                client_id: getSpotifyWebClientId(),
+                code_verifier: verifier,
+            });
+            const session: SpotifyWebSession = {
+                accessToken: exchanged.accessToken,
+                refreshToken: exchanged.refreshToken ?? '',
+                expiresAtMs: Date.now() + exchanged.expiresInSeconds * 1000,
+                product: null,
+            };
+            if (!session.refreshToken) {
+                // 授权码换 token 必须带 refresh token，否则下次打开页面就得重新登录。
+                throw new OnlineProviderError('invalid-response', 'Spotify Web sign-in response was not usable', 'spotifyWeb');
+            }
+            writeSpotifyWebSession(session);
+            return;
+        } catch (error) {
+            lastError = error;
+            if (!isRetryableTokenError(error) || attempt === EXCHANGE_ATTEMPTS - 1) throw error;
+            await sleep(EXCHANGE_RETRY_GAP_MS);
+        }
     }
-    writeSpotifyWebSession(session);
+    throw lastError;
 };
 
 const clearRedirectQuery = (): void => {
@@ -407,7 +455,9 @@ const clearRedirectQuery = (): void => {
  * 应用启动时处理 Spotify 的授权回跳：读 URL 上的 `code` / `error` / `state`，
  * 无论成败都先把查询串清掉（code 只用一次，留在地址栏里会被刷新时重放）。
  * 返回 `'exchanged'`（已换到 token）、`'denied'`（用户在 Spotify 拒绝了授权）
- * 或 `'none'`（不是回跳，或回跳对不上这次登录）。
+ * 或 `'none'`（不是回跳）。回跳来了却完成不了（对不上这次登录、换 token 失败）
+ * 时抛错，不悄悄回 `'none'`：调用方（账号层）会把失败记下来，登录窗口说得出
+ * 卡在哪，而不是装作没登录过。
  */
 export const drainSpotifyWebRedirect = async (): Promise<'exchanged' | 'denied' | 'none'> => {
     if (typeof window === 'undefined') return 'none';
@@ -425,11 +475,13 @@ export const drainSpotifyWebRedirect = async (): Promise<'exchanged' | 'denied' 
         console.warn('[SpotifyWeb] Sign-in was refused at Spotify', error);
         return 'denied';
     }
-    if (!code || !state) return 'none';
+    if (!code || !state) {
+        throw new OnlineProviderError('invalid-response', 'Spotify Web sign-in callback was not usable', 'spotifyWeb');
+    }
     const pkce = readSpotifyWebPkce();
     if (!pkce || pkce.state !== state) {
         console.warn('[SpotifyWeb] The sign-in callback did not match the sign-in that was started');
-        return 'none';
+        throw new OnlineProviderError('invalid-response', 'Spotify Web sign-in callback did not match the sign-in that was started', 'spotifyWeb');
     }
     // 先换 token 再清 PKCE 记录：发起页每 2 秒轮询 checkLogin，换 token 的网络
     // 请求还没回来时记录还在，轮询读到 'waiting'；要是先清了，轮询会读到
@@ -439,7 +491,7 @@ export const drainSpotifyWebRedirect = async (): Promise<'exchanged' | 'denied' 
     } catch (exchangeError) {
         clearSpotifyWebPkce();
         console.warn('[SpotifyWeb] The sign-in code could not be exchanged', exchangeError);
-        return 'none';
+        throw exchangeError;
     }
     clearSpotifyWebPkce();
     return 'exchanged';

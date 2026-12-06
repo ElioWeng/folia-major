@@ -2128,6 +2128,7 @@ export default {
     "rowSignedIn": "Signed in",
     "rowRanOut": "Sign-in expired",
     "rowSignedOut": "Not signed in",
+    "rowSignInFailed": "Last sign-in did not complete — tap to retry",
     "linkPasteNote": "Paste a music.apple.com song or album link to play. If the browser is signed in with a member Apple ID, you hear the full song — otherwise it's a 30-second preview.",
     "linkPasteOpen": "Go paste a link",
     "linkPasteNoteQishui": "Copy the Cookie from a Qishui client request header with a packet capture tool and paste it to bind your account — this unlocks member-only and restricted tracks. The Cookie is stored only in this browser.",

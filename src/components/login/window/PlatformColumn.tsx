@@ -6,7 +6,7 @@ import { omni } from '../../../services/onlineMusic/omni';
 import { providerDisplayName } from '../../../i18n/providerName';
 import { Tooltip } from '../../modal/settings/kit';
 import { AccountPicture, PlatformMark, platformMarkOf } from '../PlatformMark';
-import { rowStatus, type RowStatus } from '../platformRows';
+import { rowFallbackNoteKey, rowStatus, type RowStatus } from '../platformRows';
 import { filterRows } from './loginView';
 
 // src/components/login/window/PlatformColumn.tsx
@@ -69,11 +69,10 @@ const RowNote: React.FC<{ row: ProviderAccountSummary; status: RowStatus; bound?
             </span>
         );
     }
-    const text = status === 'ran-out' ? t('login.rowRanOut')
-        : status === 'accountless' || status === 'link-paste' ? t('home.providerNoAccount')
-            : status === 'off' ? t(row.availability.messageKey ?? 'home.providerNotConfigured') : t('login.rowSignedOut');
+    const noteKey = rowFallbackNoteKey(row, status);
+    const text = t(noteKey);
     return (
-        <span className={`truncate text-[11.5px] leading-4 ${status === 'ran-out' ? 'text-[color:var(--st-warn)]' : 'text-[color:var(--st-t3)]'}`}>{text}</span>
+        <span className={`truncate text-[11.5px] leading-4 ${status === 'ran-out' || noteKey === 'login.rowSignInFailed' ? 'text-[color:var(--st-warn)]' : 'text-[color:var(--st-t3)]'}`}>{text}</span>
     );
 };
 

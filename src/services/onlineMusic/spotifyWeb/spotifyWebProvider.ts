@@ -11,6 +11,7 @@ import {
     createSpotifyWebLogin,
     drainSpotifyWebRedirect,
     noteSpotifyWebAccountProduct,
+    noteSpotifyWebAccountUser,
     openSpotifyWebLoginPage,
     readSpotifyWebSession,
 } from './spotifyWebAuth';
@@ -48,6 +49,29 @@ const fetchSpotifyWebSongDetail = async (id: string): Promise<UnifiedSong | null
         throw error;
     }
 };
+
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+/** `/v1/me` 读账号：网络层瞬时失败（取不到 api.spotify.com、5xx、429）重试两次——
+ * 授权刚换完、网络抖一下不该把登录丢了。token 真死了（401）不重试，交给调用方回未登录。 */
+const ME_ATTEMPTS = 3;
+const ME_RETRY_GAP_MS = 500;
+const isRetryableMeError = (error: unknown): boolean =>
+    error instanceof OnlineProviderError && (error.code === 'network' || error.code === 'unavailable');
+const requestSpotifyWebMe = async (): Promise<Record<string, unknown>> => {
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < ME_ATTEMPTS; attempt += 1) {
+        try {
+            return await requestSpotifyWeb<Record<string, unknown>>('me');
+        } catch (error) {
+            lastError = error;
+            if (!isRetryableMeError(error) || attempt === ME_ATTEMPTS - 1) throw error;
+            await sleep(ME_RETRY_GAP_MS);
+        }
+    }
+    throw lastError;
+};
+
 export const spotifyWebProvider: OnlineMusicProvider = {
     id: 'spotifyWeb', displayName: 'Spotify', shortName: 'Spotify', shortNameKey: 'onlineProviderName.spotifyWeb', mark: { letter: 'S', color: '#22c55e' },
     getAvailability: getSpotifyWebTransportAvailability,
@@ -121,12 +145,34 @@ export const spotifyWebProvider: OnlineMusicProvider = {
         // hook point for the Spotify authorize redirect: drain it first, then read the
         // account. `/v1/me` also refreshes the stored account type (Premium or free),
         // which the playback steering uses to refuse full tracks for free accounts.
+        //
+        // 登录不能只系在 `/v1/me` 一次调用上：回跳回来换 token 成功了、`/v1/me`
+        // 却因为网络抖一下没读到，登录就不该丢——token 还在，账号就是登录着。
+        // 所以 `/v1/me` 瞬时失败时重试两次，仍失败就拿上次读到的账号顶一下；
+        // 第一次登录还没有上次的账号，才把错抛出去（账号层记下失败，登录窗口
+        // 说得出卡在哪）。token 真死了（401 且续期失败）才回未登录。
         async getLoginStatus() {
-            await drainSpotifyWebRedirect();
-            if (!readSpotifyWebSession()) return null;
-            const me = await requestSpotifyWeb<Record<string, unknown>>('me');
-            noteSpotifyWebAccountProduct(spotifyWebAccountProduct(me));
-            return normalizeSpotifyWebUser(me);
+            try {
+                await drainSpotifyWebRedirect();
+            } catch (error) {
+                // 回跳本身坏了（对不上这次登录、换 token 失败）：没有会话可以顶的
+                // 时候让它抛出去；已经登录着的时候不让它盖掉已有的登录，接着按会话走。
+                if (!readSpotifyWebSession()) throw error;
+                console.warn('[SpotifyWebProvider] The sign-in callback could not be used; the signed-in account stays', error);
+            }
+            const session = readSpotifyWebSession();
+            if (!session) return null;
+            try {
+                const me = await requestSpotifyWebMe();
+                noteSpotifyWebAccountProduct(spotifyWebAccountProduct(me));
+                const user = normalizeSpotifyWebUser(me);
+                noteSpotifyWebAccountUser({ id: String(user.id), nickname: user.nickname, ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}) });
+                return user;
+            } catch (error) {
+                if (error instanceof OnlineProviderError && error.code === 'auth-required') return null;
+                if (session.user) return { id: session.user.id, nickname: session.user.nickname, ...(session.user.avatarUrl ? { avatarUrl: session.user.avatarUrl } : {}) };
+                throw error;
+            }
         },
         // Browser-direct PKCE: startLogin generates the verifier / challenge and returns
         // its key (the state); openLoginPage opens Spotify's authorize page; the redirect

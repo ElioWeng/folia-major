@@ -4,7 +4,7 @@ import {
     accountView, failureNoteKey, failureQuote, filterRows, loginScene, rowLeadsTo, sceneHeadline, stepMarks,
 } from '@/components/login/window/loginView';
 import { accountPictureSrc } from '@/components/login/PlatformMark';
-import { anyRowSignedIn, orderRows, pillNameUnfolds, pillProvider, pillSeenNext, rowStatus, type PillSeen } from '@/components/login/platformRows';
+import { anyRowSignedIn, orderRows, pillNameUnfolds, pillProvider, pillSeenNext, rowFallbackNoteKey, rowStatus, type PillSeen } from '@/components/login/platformRows';
 import { resolvePlatformMark } from '@/components/login/resolvePlatformMark';
 import en from '@/i18n/locales/en';
 import id from '@/i18n/locales/in';
@@ -41,6 +41,15 @@ describe('the platform column', () => {
         expect(rowStatus(row('a', { linkPaste: true }))).toBe('signed-out');
         // Out of reach wins over everything: such a row cannot be chosen, whoever was signed in there.
         expect(rowStatus(row('a', { ...signedIn, ...off }))).toBe('off');
+    });
+
+    it('says the sign-in did not complete when the account read failed with an error on it', () => {
+        const failed = { status: 'error' as const, error: 'Spotify Web sign-in could not be reached' };
+        expect(rowFallbackNoteKey(row('a', failed), 'signed-out')).toBe('login.rowSignInFailed');
+        // 没有错在身上时还是普通的未登录；登录已过期仍是它自己的那一句。
+        expect(rowFallbackNoteKey(row('a', { status: 'error' as const }), 'signed-out')).toBe('login.rowSignedOut');
+        expect(rowFallbackNoteKey(row('a', failed), 'ran-out')).toBe('login.rowRanOut');
+        expect(rowFallbackNoteKey(row('a'), 'signed-out')).toBe('login.rowSignedOut');
     });
 
     it('orders the rows: the platform in use, the signed-in ones, the ones that ran out, the rest as registered', () => {

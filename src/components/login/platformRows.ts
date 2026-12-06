@@ -16,6 +16,17 @@ export const rowStatus = (provider: ProviderAccountSummary): RowStatus => {
     return provider.error === 'auth-required' ? 'ran-out' : 'signed-out';
 };
 
+/** 一行名字下面那一句的 i18n key（没登录着时）：账号读到一半失败了（有错在身上）
+ * 就说登录没有完成，不装作没登录过；点这一行可以重试。已登录和已绑定的那两句不在这里，
+ * 它们在 RowNote 里直接画昵称 / 已绑定。 */
+export const rowFallbackNoteKey = (row: ProviderAccountSummary, status: RowStatus): string => {
+    if (status === 'ran-out') return 'login.rowRanOut';
+    if (status === 'accountless' || status === 'link-paste') return 'home.providerNoAccount';
+    if (status === 'off') return row.availability.messageKey ?? 'home.providerNotConfigured';
+    if (row.status === 'error' && row.error) return 'login.rowSignInFailed';
+    return 'login.rowSignedOut';
+};
+
 /**
  * 有没有人在任意一行上登录着：已登录的账号，或粘贴链接面板说它的凭证已绑定
  *（Cookie 绑定就是那个平台的登录）。登录失效的不算，没有账号的也不算。
