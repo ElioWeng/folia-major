@@ -91,9 +91,34 @@ const isPremiumRequired = (payload: unknown): boolean => {
     return typeof error.message === 'string' && /premium/i.test(error.message);
 };
 
-const toProviderError = (status: number, payload: unknown, waitMs?: number): OnlineProviderError => {
+/** 上游报错 body 里 `error.message` 的原话：有它就直接说它，比只报状态有用
+ *（比如开发模式用户名单外的账号，`/v1/me` 回 403 时原话就是原因）。 */
+const upstreamErrorMessage = (payload: unknown): string | undefined => {
+    const message = record(record(payload).error).message;
+    return typeof message === 'string' && message.trim() ? message.trim().slice(0, 200) : undefined;
+};
+
+/** 开发模式用户名单外的账号：授权能过，调接口一律 403，原话就是
+ * "User not registered in the Developer Dashboard"（见 quota-modes 文档）。
+ * 只认上游自己的原话，不猜：拦截页的 HTML 里不会有这句。 */
+const isNotRegistered = (payload: unknown): boolean => {
+    const message = upstreamErrorMessage(payload);
+    return message !== undefined && /not registered/i.test(message);
+};
+
+/** 非 2xx 的那句失败话：状态打头，后面跟上游的原话（是 JSON 报错时）或 body 开头
+ *（不是 JSON 时，比如拦截页）。只报状态、不报 body 时，运行日志里没法分清是
+ * 上游拒了，还是中间有人替它答的话。 */
+const failureMessage = (status: number, payload: unknown, text: string, contentType: string | null): string => {
+    const upstream = upstreamErrorMessage(payload);
+    if (upstream) return `Spotify Web HTTP ${status}: ${upstream}`;
+    if (text) return `Spotify Web HTTP ${status} (${contentType ?? 'no content type'}): ${bodyPreview(text)}`;
+    return `Spotify Web HTTP ${status}`;
+};
+
+const toProviderError = (status: number, payload: unknown, text: string, contentType: string | null, waitMs?: number): OnlineProviderError => {
     if (status === 429) {
-        return new OnlineProviderError('unavailable', 'Spotify Web HTTP 429', 'spotifyWeb', undefined, 429, waitMs);
+        return new OnlineProviderError('unavailable', failureMessage(status, payload, text, contentType), 'spotifyWeb', undefined, 429, waitMs);
     }
     if (status === 401) {
         return new OnlineProviderError('auth-required', SPOTIFY_WEB_SIGNED_OUT, 'spotifyWeb', undefined, 401);
@@ -107,12 +132,21 @@ const toProviderError = (status: number, payload: unknown, waitMs?: number): Onl
             403,
         );
     }
+    if (status === 403 && isNotRegistered(payload)) {
+        return new OnlineProviderError(
+            'not-registered',
+            failureMessage(status, payload, text, contentType),
+            'spotifyWeb',
+            undefined,
+            403,
+        );
+    }
     if (status >= 500) {
-        return new OnlineProviderError('network', `Spotify Web HTTP ${status}`, 'spotifyWeb', undefined, status);
+        return new OnlineProviderError('network', failureMessage(status, payload, text, contentType), 'spotifyWeb', undefined, status);
     }
     return new OnlineProviderError(
         'invalid-response',
-        `Spotify Web HTTP ${status}`,
+        failureMessage(status, payload, text, contentType),
         'spotifyWeb',
         undefined,
         status,
@@ -158,8 +192,10 @@ const fetchSpotifyWebApi = async (
     const text = await response.text();
     if (!response.ok) {
         // 报错的 body 不一定是 JSON（拦截页、代理报错页就不是）：按 HTTP 状态分流，
-        // 不能先解析、拿解析错把 401 / 429 / 5xx 盖成一句“不可用”。
-        throw toProviderError(response.status, tryParseJson(text), retryAfterMs(response));
+        // 不能先解析、拿解析错把 401 / 429 / 5xx 盖成一句“不可用”；原话或 body 开头
+        // 也要进那句失败话，否则运行日志里只剩一个状态，分不清是上游拒了还是
+        // 中间有人替它答的话。
+        throw toProviderError(response.status, tryParseJson(text), text, response.headers.get('Content-Type'), retryAfterMs(response));
     }
     return readJsonPayload(response, text);
 };

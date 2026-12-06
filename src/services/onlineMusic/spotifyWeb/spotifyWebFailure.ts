@@ -23,8 +23,11 @@ export const describeSpotifyWebFailure = (_operation: OnlineFailureOperation, er
     if (error.code === 'auth-required' && error.message === SIGNED_OUT) return { signedOut: true };
     // The signed-in account has no Premium: full tracks will not play for it.
     if (error.code === 'subscription-required') return { case: 'subscription-required', likelyCause: 'subscription' };
-    // A status outside 2xx: "Spotify Web HTTP 503" (429 comes as unavailable, 401/403 as auth-required).
-    const status = /^Spotify Web HTTP (\d{3})$/.exec(error.message)?.[1];
+    // A status outside 2xx: "Spotify Web HTTP 503" (429 comes as unavailable, 401 as
+    // auth-required, 403 as invalid-response / not-registered / subscription-required).
+    // The sentence may carry what came back after the status (the upstream's own message, or
+    // a body preview where the answer was not JSON), so only the prefix is read here.
+    const status = /^Spotify Web HTTP (\d{3})/.exec(error.message)?.[1];
     if (status) return { httpStatus: Number(status) };
     return null;
 };

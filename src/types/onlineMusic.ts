@@ -315,7 +315,7 @@ export type LoginCaseId =
     | 'refused' | 'retry-later' | 'device-limit' | 'wrong-scan-app'
     | 'local-service-stopped' | 'local-service-unavailable' | 'cannot-listen'
     | 'no-browser' | 'browser-still-open' | 'browser-closed-early' | 'browser-unread' | 'browser-not-opened'
-    | 'account-not-read'
+    | 'account-not-read' | 'account-not-registered'
     | 'unknown';
 
 // provider 对一次登录失败知道的事实。只放可以公开贴出来的内容：不含 cookie、token、IP 或账号信息。
@@ -381,6 +381,11 @@ export type ProviderErrorCode =
     // The platform plays for paying accounts only, and this account does not pay.
     | 'subscription-required'
     | 'region-restricted'
+    // The account is not on a development-mode app's user allowlist: the sign-in itself
+    // is valid (the authorization went through), the account just may not call the API.
+    // Kept apart from 'auth-required' so the account layer does not drop a valid sign-in
+    // over it, and from 'invalid-response' so the login window can name the fix.
+    | 'not-registered'
     | 'network'
     | 'invalid-response';
 

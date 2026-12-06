@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spotifyWebProvider } from '@/services/onlineMusic/spotifyWeb/spotifyWebProvider';
 import { createSpotifyWebLogin, readSpotifyWebSession } from '@/services/onlineMusic/spotifyWeb/spotifyWebAuth';
+import { OnlineProviderError } from '@/types/onlineMusic';
 import { account, tokenResponse } from './fixtures';
 
 // 回跳回来之后登录能不能立住：换 token 成功了、`/v1/me` 一时读不到，登录
@@ -127,6 +128,21 @@ describe('Spotify Web sign-in status after the authorize redirect', () => {
         await expect(spotifyWebProvider.auth!.getLoginStatus!()).rejects.toMatchObject({ code: 'network', providerId: 'spotifyWeb' });
         expect(meCalls()).toHaveLength(3);
         expect(readSpotifyWebSession()).not.toBeNull();
+    });
+
+    it('names a 403 for an account that is not on the development-mode user list, and does not retry it', async () => {
+        seedSession();
+        routeFetch(() => jsonResponse(403, { error: { status: 403, message: 'User not registered in the Developer Dashboard' } }));
+        await expect(spotifyWebProvider.auth!.getLoginStatus!()).rejects.toMatchObject({ code: 'not-registered', providerId: 'spotifyWeb' });
+        expect(meCalls()).toHaveLength(1);
+        expect(readSpotifyWebSession()).not.toBeNull();
+    });
+
+    it('names a not-registered account for the login window', () => {
+        expect(spotifyWebProvider.auth!.describeLoginFailure!(
+            'account',
+            new OnlineProviderError('not-registered', 'Spotify Web HTTP 403: User not registered in the Developer Dashboard', 'spotifyWeb'),
+        )).toEqual({ case: 'account-not-registered' });
     });
 
     it('answers signed out when the token is dead: /v1/me refuses it and the refresh is refused too', async () => {

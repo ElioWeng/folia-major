@@ -34,6 +34,9 @@ const CASES: Record<LoginCaseId, { kind: LoginCaseKind; action: LoginCaseAction 
     'browser-unread': { kind: 'E', action: 'retry', details: true },
     'browser-not-opened': { kind: 'E', action: 'reopen-browser', details: true },
     'account-not-read': { kind: 'F', action: 'retry', details: true },
+    // 开发模式应用的用户名单上没有这个账号：授权能过，读账号一律被拒；provider 点名才
+    // 是这一种（describeLoginFailure），不是这一种的账号失败仍是 account-not-read。
+    'account-not-registered': { kind: 'F', action: 'retry', details: true },
     unknown: { kind: 'G', action: 'retry', details: true },
 };
 

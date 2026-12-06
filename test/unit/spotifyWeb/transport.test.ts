@@ -107,6 +107,47 @@ describe('Spotify Web transport', () => {
         expect(localStorage.getItem('online_provider:spotifyWeb:session')).toBeNull();
     });
 
+    it('names a 403 for an account that is not on the development-mode user list', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+            jsonResponse(403, { error: { status: 403, message: 'User not registered in the Developer Dashboard' } }) as unknown as Response,
+        );
+        const error = await requestSpotifyWeb('me').catch((caught: unknown) => caught);
+        expect(error).toMatchObject({ code: 'not-registered', providerId: 'spotifyWeb', httpStatus: 403 });
+        const message = error instanceof Error ? error.message : '';
+        expect(message).toContain('Spotify Web HTTP 403');
+        expect(message).toContain('User not registered in the Developer Dashboard');
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    });
+
+    it('names a 403 for an insufficient scope as an invalid response, with Spotify’s own words', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+            jsonResponse(403, { error: { status: 403, message: 'Insufficient client scope' } }) as unknown as Response,
+        );
+        const error = await requestSpotifyWeb('me').catch((caught: unknown) => caught);
+        expect(error).toMatchObject({ code: 'invalid-response', providerId: 'spotifyWeb', httpStatus: 403 });
+        const message = error instanceof Error ? error.message : '';
+        expect(message).toContain('Spotify Web HTTP 403: Insufficient client scope');
+    });
+
+    it('names a 403 block page as an invalid response, and says what actually came back', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(rawResponse(403, blockPage, 'text/html') as unknown as Response);
+        const error = await requestSpotifyWeb('me').catch((caught: unknown) => caught);
+        expect(error).toMatchObject({ code: 'invalid-response', providerId: 'spotifyWeb', httpStatus: 403 });
+        const message = error instanceof Error ? error.message : '';
+        expect(message).toContain('HTTP 403 (text/html)');
+        expect(message).toContain('Blocked');
+    });
+
+    it('says what a 5xx answer said, instead of only its status', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+            jsonResponse(503, { error: { status: 503, message: 'Service unavailable' } }) as unknown as Response,
+        );
+        const error = await requestSpotifyWeb('me').catch((caught: unknown) => caught);
+        expect(error).toMatchObject({ code: 'network', providerId: 'spotifyWeb', httpStatus: 503 });
+        const message = error instanceof Error ? error.message : '';
+        expect(message).toContain('Spotify Web HTTP 503: Service unavailable');
+    });
+
     it('names a PREMIUM_REQUIRED 403 as subscription-required', async () => {
         vi.mocked(fetch).mockResolvedValueOnce(
             jsonResponse(403, { error: { status: 403, message: 'Player command failed: Premium required', reason: 'PREMIUM_REQUIRED' } }) as unknown as Response,

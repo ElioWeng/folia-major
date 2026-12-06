@@ -106,6 +106,7 @@ const CASES: Record<LoginCaseId, { on: string; step: LoginStep; scanned?: boolea
     'browser-unread': { on: 'ytm', step: 'check', detail: { case: 'browser-unread', mainCode: 'timeout' } },
     'browser-not-opened': { on: 'spotify', step: 'open' },
     'account-not-read': { on: 'netease', step: 'account', scanned: true },
+    'account-not-registered': { on: 'spotify', step: 'account', detail: { case: 'account-not-registered' } },
     unknown: { on: 'kugou', step: 'check' },
 };
 

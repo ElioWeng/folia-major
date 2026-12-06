@@ -24,6 +24,16 @@ describe('Spotify Web failure cases', () => {
         expect(describeSpotifyWebFailure('audio', error)).toEqual({ signedOut: true });
         expect(caseOf(error)).toMatchObject({ case: 'sign-in-needed', facts: { signedOut: true } });
     });
+    it('reads the HTTP status from a suffixed adapter sentence', () => {
+        expect(caseOf(new OnlineProviderError('invalid-response', 'Spotify Web HTTP 403: User not registered in the Developer Dashboard', 'spotifyWeb')))
+            .toMatchObject({ case: 'refused', facts: { httpStatus: 403 } });
+    });
+
+    it('stops a not-registered account instead of retrying it', () => {
+        expect(caseOf(new OnlineProviderError('not-registered', 'Spotify Web HTTP 403: User not registered in the Developer Dashboard', 'spotifyWeb')))
+            .toMatchObject({ case: 'account-refused' });
+    });
+
     it('reads the HTTP status from the adapter sentences', () => {
         expect(caseOf(new OnlineProviderError('network', 'Spotify Web HTTP 503', 'spotifyWeb')))
             .toMatchObject({ case: 'unreachable', facts: { httpStatus: 503 } });

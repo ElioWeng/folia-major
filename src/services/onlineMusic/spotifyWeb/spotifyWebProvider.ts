@@ -140,6 +140,9 @@ export const spotifyWebProvider: OnlineMusicProvider = {
     auth: {
         describeLoginFailure(_step, error) {
             if (error instanceof OnlineProviderError && error.code === 'network') return { case: 'unreachable' };
+            // 开发模式用户名单外的账号：授权能过，`/v1/me` 一律 403——登录窗口直接说去
+            // 后台加名单，而不是笼统地说“读取账号失败”。
+            if (error instanceof OnlineProviderError && error.code === 'not-registered') return { case: 'account-not-registered' };
             return null;
         },
         getLoginTexts: () => ({ title: 'home.loginTitleSpotifyWeb', note: 'home.loginNoteSpotifyWeb' }),

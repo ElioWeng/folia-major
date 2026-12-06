@@ -86,6 +86,9 @@ const REFUSAL_CASES: Partial<Record<ProviderErrorCode, OnlineFailureCaseId>> = {
     'preview-only': 'preview-only',
     'region-restricted': 'region-restricted',
     'not-public': 'not-public',
+    // 开发模式应用的用户名单外的账号：平台不让这个账号用（不是哪一首），和登录一样
+    // 停下——下一首也一样放不了，重试没有意义。
+    'not-registered': 'account-refused',
 };
 
 // 规则按这个顺序看：共用代码里的拒绝（adapter 自己认定的登录失效，比 provider 对同一个错的转述准），
