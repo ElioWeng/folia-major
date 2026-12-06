@@ -1268,7 +1268,7 @@ export const kugouProvider: OnlineMusicProvider = {
             // A request that ran out of time stops the remaining /song/url qualities and variants: they would wait
             // as long. The legacy endpoint is still asked once.
             let songUrlChainStopped = false;
-            let bestSource: { url: string; fetchedAt: number; quality: AudioQualityPreference; replayGain?: { trackGain?: number; trackPeak?: number } } | undefined;
+            let bestSource: { url: string; fetchedAt: number; quality: AudioQualityPreference; preview?: boolean; replayGain?: { trackGain?: number; trackPeak?: number } } | undefined;
 
             // The privileged endpoint returns quality-indexed URLs, not CDN alternatives.
             if (sourceRef?.variant !== 'cloud' && hasKugouVipSession()) {
@@ -1331,11 +1331,16 @@ export const kugouProvider: OnlineMusicProvider = {
                         const data: unknown = dataOf(response);
                         const payload: unknown = Array.isArray(data) ? data[0] : data;
                         const url = audioUrlOf(valueOf(payload, 'play_url', 'playUrl', 'url'));
-                        const isPurchasePreview = candidateQuality !== 'standard' && isKugouTrial(payload);
+                        const isTrial = isKugouTrial(payload);
+                        const isPurchasePreview = candidateQuality !== 'standard' && isTrial;
                         if (url && !isPurchasePreview) {
                             const replayGain = replayGainOf(payload);
                             const actualQuality = actualKugouQuality(payload, candidateQuality);
-                            const result = { url, fetchedAt: Date.now(), quality: actualQuality, ...(replayGain ? { replayGain } : {}) };
+                            // A trial only reaches here at the standard tier (higher tiers skip it
+                            // above): hand it out marked as a clip, so playback labels it and the
+                            // cross-source probe refuses it, instead of a ~30s clip playing as a
+                            // whole song. A whole song at standard tier is unaffected (isTrial false).
+                            const result = { url, fetchedAt: Date.now(), quality: actualQuality, ...(isTrial ? { preview: true } : {}), ...(replayGain ? { replayGain } : {}) };
                             if (!bestSource || kugouQualityRank[actualQuality] > kugouQualityRank[bestSource.quality]) bestSource = result;
                             if (kugouQualityRank[actualQuality] < kugouQualityRank[candidateQuality]) continue;
                             if (kugouQualityRank[bestSource.quality] > kugouQualityRank[actualQuality]) return bestSource;

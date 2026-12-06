@@ -839,6 +839,24 @@ describe('kugouProvider', () => {
         expect(source).toMatchObject({ url: 'https://example.test/full.mp3', quality: 'standard' });
     });
 
+    it('marks a standard-tier trial as a preview, and leaves a whole song unmarked', async () => {
+        const trials = [
+            { url: 'https://example.test/buy.mp3', fail_process: ['buy'] },
+            { url: 'https://example.test/short.mp3', fileSize: 100 * 1024 },
+        ];
+        for (const data of trials) {
+            requestMock.mockImplementation(async () => ({ data }));
+            const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song' });
+            const source = await kugouProvider.playback!.getAudioSource(song, 'standard');
+            expect(source).toMatchObject({ url: data.url, quality: 'standard', preview: true });
+        }
+        requestMock.mockImplementation(async () => ({ data: { url: 'https://example.test/full.mp3', fileSize: 3000000, timeLength: 200000 } }));
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song' });
+        const source = await kugouProvider.playback!.getAudioSource(song, 'standard');
+        expect(source).toMatchObject({ url: 'https://example.test/full.mp3', quality: 'standard' });
+        expect(source).not.toHaveProperty('preview');
+    });
+
     it('degrades unavailable qualities in order', async () => {
         requestMock
             .mockResolvedValueOnce({ data: {} })
