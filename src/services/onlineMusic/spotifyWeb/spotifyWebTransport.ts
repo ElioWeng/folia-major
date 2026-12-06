@@ -36,13 +36,33 @@ export type SpotifyWebParams = Record<string, unknown>;
 const networkError = (): OnlineProviderError =>
     new OnlineProviderError('network', 'Spotify Web could not be reached', 'spotifyWeb');
 
-const readJsonPayload = async (response: Response): Promise<unknown> => {
-    const text = await response.text();
+/** Body 不是 JSON 时解析失败：返回 null，由调用方按 HTTP 状态分流，而不是拿解析错盖掉真正的状态。 */
+const tryParseJson = (text: string): unknown => {
     if (!text) return null;
     try {
         return JSON.parse(text) as unknown;
     } catch {
-        throw new OnlineProviderError('invalid-response', 'Spotify Web response was not usable', 'spotifyWeb');
+        return null;
+    }
+};
+
+/** 响应体开头的一行预览：写进运行日志，让下一次失败能看出是谁替 Spotify 答的话
+ *（比如墙内拦截页、代理报错页）。只取前 120 字、压成一行；`/v1/me` 的响应体里
+ * 没有 token，token 在请求头里，不在这里出现。 */
+const bodyPreview = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, 120);
+
+const unusableResponseMessage = (response: Response, text: string): string =>
+    `Spotify Web response was not usable (HTTP ${response.status}, ${response.headers.get('Content-Type') ?? 'no content type'}): ${bodyPreview(text)}`;
+
+/** 2xx 响应的 body 必须是 JSON：Spotify 的接口（含报错）一律回 JSON，解析失败
+ * 说明这句回答根本不是 Spotify 给的（拦截页、代理报错页之类），必须把状态、
+ * 类型和 body 开头记下来，否则运行日志里只剩一句“不可用”，没法往下查。 */
+const readJsonPayload = (response: Response, text: string): unknown => {
+    if (!text) return null;
+    try {
+        return JSON.parse(text) as unknown;
+    } catch {
+        throw new OnlineProviderError('invalid-response', unusableResponseMessage(response, text), 'spotifyWeb');
     }
 };
 
@@ -135,9 +155,13 @@ const fetchSpotifyWebApi = async (
         if (refreshed) return fetchSpotifyWebApi(path, init, true);
         throw new OnlineProviderError('auth-required', SPOTIFY_WEB_SIGNED_OUT, 'spotifyWeb', undefined, 401);
     }
-    const payload = await readJsonPayload(response);
-    if (!response.ok) throw toProviderError(response.status, payload, retryAfterMs(response));
-    return payload;
+    const text = await response.text();
+    if (!response.ok) {
+        // 报错的 body 不一定是 JSON（拦截页、代理报错页就不是）：按 HTTP 状态分流，
+        // 不能先解析、拿解析错把 401 / 429 / 5xx 盖成一句“不可用”。
+        throw toProviderError(response.status, tryParseJson(text), retryAfterMs(response));
+    }
+    return readJsonPayload(response, text);
 };
 
 /** 搜索分页：`next` 为 null 表示没有下一页。 */

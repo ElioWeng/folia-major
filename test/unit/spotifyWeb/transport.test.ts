@@ -143,4 +143,41 @@ describe('Spotify Web transport', () => {
         await expect(requestSpotifyWeb('search', { query: 'test', limit: 20, offset: 0 }))
             .rejects.toMatchObject({ code: 'network', providerId: 'spotifyWeb' });
     });
+
+    /** 不是 JSON 的 body：可能是拦截页、代理报错页替 Spotify 答的话。 */
+    const rawResponse = (status: number, text: string, contentType: string | null = null, retryAfter: string | null = null) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        text: async () => text,
+        headers: { get: (name: string) => (name === 'Retry-After' ? retryAfter : name === 'Content-Type' ? contentType : null) },
+    });
+    const blockPage = '<html><head><title>Blocked</title></head><body>Access denied</body></html>';
+
+    it('names a 200 answer that is not JSON, and says what actually came back', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(rawResponse(200, blockPage, 'text/html') as unknown as Response);
+        const error = await requestSpotifyWeb('me').catch((caught: unknown) => caught);
+        expect(error).toMatchObject({ code: 'invalid-response', providerId: 'spotifyWeb' });
+        const message = error instanceof Error ? error.message : '';
+        expect(message).toContain('HTTP 200, text/html');
+        expect(message).toContain('Blocked');
+    });
+
+    it('does not let a non-JSON body hide a 401: the token is dead, the sign-in is over', async () => {
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(rawResponse(401, blockPage, 'text/html') as unknown as Response)
+            .mockResolvedValueOnce(jsonResponse(400, { error: 'invalid_grant' }) as unknown as Response);
+        await expect(requestSpotifyWeb('me'))
+            .rejects.toMatchObject({ code: 'auth-required', providerId: 'spotifyWeb' });
+        expect(localStorage.getItem('online_provider:spotifyWeb:session')).toBeNull();
+    });
+
+    it('maps a non-JSON 503 to a network failure, and a non-JSON 429 to unavailable with its wait', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(rawResponse(503, blockPage, 'text/html') as unknown as Response);
+        await expect(requestSpotifyWeb('me'))
+            .rejects.toMatchObject({ code: 'network', providerId: 'spotifyWeb', httpStatus: 503 });
+
+        vi.mocked(fetch).mockResolvedValueOnce(rawResponse(429, blockPage, 'text/html', '5') as unknown as Response);
+        await expect(requestSpotifyWeb('me'))
+            .rejects.toMatchObject({ code: 'unavailable', providerId: 'spotifyWeb', httpStatus: 429, retryAfterMs: 5000 });
+    });
 });

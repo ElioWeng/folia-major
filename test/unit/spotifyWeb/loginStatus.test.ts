@@ -89,6 +89,29 @@ describe('Spotify Web sign-in status after the authorize redirect', () => {
         expect(meCalls()).toHaveLength(2);
     });
 
+    it('retries /v1/me when it answers a page that is not JSON, and the sign-in still completes', async () => {
+        seedSession();
+        let attempts = 0;
+        routeFetch(() => {
+            attempts += 1;
+            if (attempts === 1) {
+                return { ok: true, status: 200, text: async () => '<html><head><title>Blocked</title></head></html>', headers: { get: () => 'text/html' } };
+            }
+            return meOk();
+        });
+        const user = await spotifyWebProvider.auth!.getLoginStatus!();
+        expect(user).toMatchObject({ id: 'spotify-user-id', nickname: 'Listener' });
+        expect(meCalls()).toHaveLength(2);
+    });
+
+    it('surfaces the unusable /v1/me answer on a first sign-in when it never becomes JSON', async () => {
+        seedSession();
+        routeFetch(() => ({ ok: true, status: 200, text: async () => '<html><head><title>Blocked</title></head></html>', headers: { get: () => 'text/html' } }));
+        await expect(spotifyWebProvider.auth!.getLoginStatus!()).rejects.toMatchObject({ code: 'invalid-response', providerId: 'spotifyWeb' });
+        expect(meCalls()).toHaveLength(3);
+        expect(readSpotifyWebSession()).not.toBeNull();
+    });
+
     it('keeps the sign-in on the last account read when /v1/me stays unreachable', async () => {
         seedSession({ user: { id: 'spotify-user-id', nickname: 'Listener', avatarUrl: 'https://example.com/avatar.jpg' } });
         routeFetch(() => new Error('fetch failed'));

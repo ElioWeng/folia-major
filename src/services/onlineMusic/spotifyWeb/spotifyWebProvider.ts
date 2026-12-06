@@ -53,11 +53,13 @@ const fetchSpotifyWebSongDetail = async (id: string): Promise<UnifiedSong | null
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
 /** `/v1/me` 读账号：网络层瞬时失败（取不到 api.spotify.com、5xx、429）重试两次——
- * 授权刚换完、网络抖一下不该把登录丢了。token 真死了（401）不重试，交给调用方回未登录。 */
+ * 授权刚换完、网络抖一下不该把登录丢了。body 不是 JSON 也重试：那句回答不是
+ * Spotify 给的（拦截页、代理报错页之类），多半是网络中途的一下，未必每次都来。
+ * token 真死了（401）不重试，交给调用方回未登录。 */
 const ME_ATTEMPTS = 3;
 const ME_RETRY_GAP_MS = 500;
 const isRetryableMeError = (error: unknown): boolean =>
-    error instanceof OnlineProviderError && (error.code === 'network' || error.code === 'unavailable');
+    error instanceof OnlineProviderError && (error.code === 'network' || error.code === 'unavailable' || error.code === 'invalid-response');
 const requestSpotifyWebMe = async (): Promise<Record<string, unknown>> => {
     let lastError: unknown = null;
     for (let attempt = 0; attempt < ME_ATTEMPTS; attempt += 1) {
