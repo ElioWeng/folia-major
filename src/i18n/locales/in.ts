@@ -2131,6 +2131,7 @@ export default {
     "rowSignInFailed": "Login terakhir tidak selesai — ketuk untuk mencoba lagi",
     "linkPasteNote": "Tempel tautan lagu atau album music.apple.com untuk memutar. Kalau browser masuk dengan Apple ID anggota, kamu mendengar lagu lengkap; kalau tidak, hanya cuplikan 30 detik.",
     "linkPasteOpen": "Tempel tautan",
+    "appleMusicLoginNotOpen": "Login belum tersedia",
     "linkPasteNoteQishui": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel untuk menautkan akun — ini membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini.",
     "linkPasteOpenQishui": "Tautkan Cookie",
     "linkPasteBoundQishui": "Sudah ditautkan · {{mask}} — penautan ini dapat membuka lagu khusus anggota dan lagu terbatas.",

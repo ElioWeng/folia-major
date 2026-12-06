@@ -32,6 +32,8 @@ type LoginMessageProps = {
     /** 换了样子就换一个值：标题和那一行据此重新出现一次。 */
     sceneKey: string;
     headline: string;
+    /** 那一幅里另外说的一句状态，画在标题下面、说明上面；没有就不画。 */
+    status?: string;
     note?: string;
     /** 平台或者本地服务自己的话。 */
     quote?: { who: string; text: string; code?: string };
@@ -104,7 +106,7 @@ const WaitButton: React.FC<{ failure: LoginFailure; action: MessageAction }> = (
     );
 };
 
-export const LoginMessage: React.FC<LoginMessageProps> = ({ sceneKey, headline, note, quote, methods, actions, waitFor, details, steps }) => {
+export const LoginMessage: React.FC<LoginMessageProps> = ({ sceneKey, headline, status, note, quote, methods, actions, waitFor, details, steps }) => {
     const { t } = useTranslation();
     const reduced = useKitReducedMotion();
     const [first, ...rest] = actions;
@@ -126,6 +128,7 @@ export const LoginMessage: React.FC<LoginMessageProps> = ({ sceneKey, headline, 
             )}
             <div key={sceneKey} className="login-in min-w-0 flex-1">
                 <h3 className="text-xl font-semibold leading-7 [overflow-wrap:anywhere] [text-wrap:balance]">{headline}</h3>
+                {status && <p className="mt-1.5 text-[13px] font-medium leading-5 text-[color:var(--st-t1)]">{status}</p>}
                 {note && <p className="mt-1.5 whitespace-pre-line text-[13px] leading-5 text-[color:var(--st-t2)]">{note}</p>}
                 {quote && (
                     <div className="mt-3 flex select-text items-baseline gap-2 rounded-lg bg-[var(--st-fill)] px-2.5 py-2 text-xs leading-[18px] text-[color:var(--st-t2)]">

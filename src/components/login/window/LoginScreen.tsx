@@ -123,6 +123,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
     let headline: string;
     let note: string | undefined;
+    let status: string | undefined;
     let quote: { who: string; text: string; code?: string } | undefined;
     let actions: MessageAction[] = [];
     let details: React.ReactNode;
@@ -196,6 +197,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         // （没有声明就是去搜索页粘贴链接）。已绑定的那一幅说已绑定、按钮去管理绑定，仍走同一条去设置卡片的路。
         headline = label;
         const bound = linkPastePanel?.bound;
+        status = linkPastePanel?.statusKey ? t(linkPastePanel.statusKey) : undefined;
         note = bound ? t(bound.noteKey, { mask: bound.mask }) : linkPastePanel ? t(linkPastePanel.noteKey) : t('login.linkPasteNote');
         actions = [{ label: t(bound ? bound.actionKey : linkPastePanel ? linkPastePanel.actionKey : 'login.linkPasteOpen'), primary: true, onClick: onOpenLinkPaste }];
     } else {
@@ -288,6 +290,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     <LoginMessage
                         sceneKey={sceneKey}
                         headline={headline}
+                        status={status}
                         note={note}
                         quote={quote}
                         methods={login && login.methods.length > 0 && chosen?.lead === 'sign-in' && scene !== 'reading' && scene !== 'checking' && scene !== 'setup' ? {

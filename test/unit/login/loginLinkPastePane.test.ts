@@ -64,6 +64,7 @@ describe('the sign-in window\'s link-paste pane', () => {
             onSync: () => { }, buildReport: async () => '', onOpenLinkPaste,
         }));
         expect(place.textContent).toContain(i18n.t('login.linkPasteNote'));
+        expect(place.textContent).not.toContain(i18n.t('login.appleMusicLoginNotOpen'));
         const buttons = [...place.querySelectorAll('button')];
         expect(buttons).toHaveLength(1);
         expect(buttons[0]?.textContent).toContain(i18n.t('login.linkPasteOpen'));
@@ -72,6 +73,29 @@ describe('the sign-in window\'s link-paste pane', () => {
         // No sign-in method UI: no QR code, no browser button, no form.
         expect(place.querySelector('img')).toBeNull();
         expect(place.querySelector('input')).toBeNull();
+    });
+
+    it('shows the panel’s status line above the note when it declared one, and still the note and the button', () => {
+        const onOpenLinkPaste = vi.fn();
+        const rows = [row('paste', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } })];
+        draw(React.createElement(LoginScreen, {
+            isOpen: true, onClose: () => { }, rows, activeProviderId: 'netease',
+            chosen: { providerId: 'paste', lead: 'link-paste' },
+            login: null, onChoose: () => { }, onStart: () => { }, onSubmitForm: async () => { throw new Error('no form'); },
+            onSelectMethod: () => { }, onReopenBrowser: () => { }, onRestartService: () => { }, onSwitch: () => { }, onSignOut: () => { },
+            onSync: () => { }, buildReport: async () => '', onOpenLinkPaste,
+            linkPastePanel: { noteKey: 'login.linkPasteNote', actionKey: 'login.linkPasteOpen', statusKey: 'login.appleMusicLoginNotOpen' },
+        }));
+        const status = i18n.t('login.appleMusicLoginNotOpen');
+        const note = i18n.t('login.linkPasteNote');
+        expect(place.textContent).toContain(status);
+        expect(place.textContent).toContain(note);
+        expect(place.textContent!.indexOf(status)).toBeLessThan(place.textContent!.indexOf(note));
+        const buttons = [...place.querySelectorAll('button')];
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0]?.textContent).toContain(i18n.t('login.linkPasteOpen'));
+        act(() => { buttons[0]?.click(); });
+        expect(onOpenLinkPaste).toHaveBeenCalledTimes(1);
     });
 
     it('shows the platform’s own note and button when it declared a link-paste panel, not the shared copy', () => {

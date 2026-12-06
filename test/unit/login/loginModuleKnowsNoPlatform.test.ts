@@ -76,14 +76,18 @@ describe('what each platform declares for the sign-in window', () => {
     });
 
     it('its link-paste pane, when the platform declares one of its own', () => {
-        // Only the platform whose web sign-in is a settings binding declares one: the shared
-        // paste-link copy stays for the rest.
+        // A platform that declares one names its own copy; the rest fall back to the shared
+        // paste-link copy. One of them also names the status line shown above the note.
         expect(omni.getLinkPastePanel('qishui')).toEqual({
             noteKey: 'login.linkPasteNoteQishui',
             actionKey: 'login.linkPasteOpenQishui',
             settingsAnchor: 'qishuiCookie',
         });
-        expect(omni.getLinkPastePanel('appleMusic')).toBeNull();
+        expect(omni.getLinkPastePanel('appleMusic')).toEqual({
+            noteKey: 'login.linkPasteNote',
+            actionKey: 'login.linkPasteOpen',
+            statusKey: 'login.appleMusicLoginNotOpen',
+        });
         expect(omni.getLinkPastePanel('netease')).toBeNull();
         expect(omni.getLinkPastePanel('a-mod-source')).toBeNull();
     });
