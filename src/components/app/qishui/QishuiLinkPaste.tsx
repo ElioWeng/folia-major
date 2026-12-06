@@ -108,8 +108,8 @@ type QishuiTabBodyProps = {
 type SearchErrorKind = '' | 'auth-expired' | 'failed';
 
 /**
- * 汽水标签页的整块内容：上面是关键词搜索框，紧跟着粘贴分享入口，下面是
- * 搜到的歌，没搜时是推荐歌单。
+ * 汽水标签页的整块内容：上面是关键词搜索框，紧跟着就是搜到的歌（没搜时
+ * 是推荐歌单），粘贴分享入口在最下面。
  * 搜索先问汽水自己的搜索（同源 `/api/qishuiSearch`，带已绑定的 Cookie）：
  * 有结果就播汽水的；汽水搜不到或没答上来，就问另一家能搜的平台顶上——
  * 歌照样出得来，只是来源写清楚，不把别家的歌说成汽水的。
@@ -196,10 +196,6 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
                     {t('qishui.searchButton')}
                 </button>
             </form>
-            <div className="shrink-0">
-                <QishuiPasteForm onPlayTrack={onPlayTrack} />
-                <p className="mt-2 text-sm font-semibold opacity-60">{t('qishui.pasteHint')}</p>
-            </div>
             {error === 'auth-expired' ? (
                 <p className="shrink-0 text-sm font-semibold opacity-70" role="alert">{t('qishui.cookieAuthExpired')}</p>
             ) : null}
@@ -252,6 +248,10 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
                 ) : (
                     <QishuiRecommendedPlaylists onOpenCollection={onOpenCollection} />
                 )}
+            </div>
+            <div className="shrink-0">
+                <QishuiPasteForm onPlayTrack={onPlayTrack} />
+                <p className="mt-2 text-sm font-semibold opacity-60">{t('qishui.pasteHint')}</p>
             </div>
         </div>
     );

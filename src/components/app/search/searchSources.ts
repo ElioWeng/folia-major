@@ -25,6 +25,9 @@ const isLinkPasteEntry = (provider: ProviderAccountSummary): boolean => (
     provider.linkPaste === true && !provider.availability.configured
 );
 
+/** 不进搜索页标签的平台：Apple Music 的粘贴入口已拿掉（2026-12-07），标签只剩空壳，搜索页不再列它。登录窗口的入口与嵌入播放器本身不动。 */
+const isExcludedSearchTab = (providerId: OnlineProviderId): boolean => providerId === 'appleMusic';
+
 /** 按上面的规则排出来源：当前平台在最前，其余在线平台按注册顺序，然后本地、Navidrome。 */
 export const resolveSearchSources = ({
     providers,
@@ -34,6 +37,7 @@ export const resolveSearchSources = ({
 }: SearchSourceAvailability): SearchSource[] => {
     const others = providers
         .filter(provider => provider.providerId !== activeProviderId
+            && !isExcludedSearchTab(provider.providerId)
             && (isLinkPasteEntry(provider)
                 || (provider.availability.configured && canSwitchToProviderDirectly(provider))))
         .map(provider => provider.providerId);
@@ -44,6 +48,11 @@ export const resolveSearchSources = ({
         ...(navidromeReady ? ['navidrome' as const] : []),
     ];
 };
+
+/** 搜索页里粘贴链接的那几个来源。 */
+export const resolveLinkPasteSources = (providers: readonly ProviderAccountSummary[]): SearchSource[] => (
+    providers.filter(provider => isLinkPasteEntry(provider) && !isExcludedSearchTab(provider.providerId)).map(provider => provider.providerId)
+);
 
 /** Navidrome 开着，并且存着服务器地址与用户名。 */
 const isNavidromeReady = (enabled: boolean): boolean => {
@@ -81,7 +90,7 @@ export const useSearchSources = (hasLocalSongs: boolean): { sources: SearchSourc
                 hasLocalSongs,
                 navidromeReady,
             }),
-            linkPasteSources: providers.filter(isLinkPasteEntry).map(provider => provider.providerId),
+            linkPasteSources: resolveLinkPasteSources(providers),
         };
     // signIns 与 registryVersion 只为在它们变了时重读摘要。
     // eslint-disable-next-line react-hooks/exhaustive-deps

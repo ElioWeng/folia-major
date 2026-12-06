@@ -127,7 +127,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     const resultCount = isCollectionKind ? collections.length : results.length;
     const { sources, activeProviderId, linkPasteSources } = useSearchSources(hasLocalSongs);
     // 粘贴链接的来源：顶栏不再是关键词搜索框，只剩关闭；结果区也不再是搜索结果。
-    // 汽水的粘贴入口在标签页里、搜索框下面。
+    // 汽水的粘贴入口在标签页最下面，搜索框与结果列表在上面。
     const isLinkPasteSource = linkPasteSources.includes(searchSourceTab);
     // 汽水在网页上没有桥：标签页里是自己的搜索框、粘贴表单与推荐歌单。
     const isQishuiPaste = searchSourceTab === 'qishui';

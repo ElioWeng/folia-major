@@ -3,12 +3,13 @@ import type { ProviderAccountSummary } from '@/types/onlineMusic';
 
 // test/unit/search/searchSources.test.ts
 // 搜索页的来源：当前平台总在最前；其余在线平台只列已登录的和不需要登录的（未配置的不列，粘贴链接的除外：
-// 它不搜关键词、不用登录、也不需要配好后端）；本地有歌才列，Navidrome 配好了才列。
+// 它不搜关键词、不用登录、也不需要配好后端）；本地有歌才列，Navidrome 配好了才列。Apple Music 不列：
+// 它的粘贴入口已拿掉（2026-12-07），标签只剩空壳。
 
 // The hook beside the rule reads the Navidrome switch at import; the rule itself is pure.
 vi.mock('@/services/navidromeService', () => ({ getNavidromeConfig: () => null, isNavidromeEnabled: () => false }));
 
-const { resolveSearchSources } = await import('@/components/app/search/searchSources');
+const { resolveSearchSources, resolveLinkPasteSources } = await import('@/components/app/search/searchSources');
 
 const provider = (providerId: string, overrides: Partial<ProviderAccountSummary> = {}): ProviderAccountSummary => ({
     providerId,
@@ -52,7 +53,7 @@ describe('search sources', () => {
         expect(sources).not.toContain('spotify');
     });
 
-    it('lists a link-paste provider even when it is not configured and nobody is signed in', () => {
+    it('does not list Apple Music: its paste entry was removed, so the tab is gone', () => {
         const sources = resolveSearchSources({
             providers: [
                 provider('netease', { status: 'authenticated' }),
@@ -63,14 +64,28 @@ describe('search sources', () => {
             hasLocalSongs: false,
             navidromeReady: false,
         });
-        expect(sources).toEqual(['netease', 'appleMusic']);
+        expect(sources).toEqual(['netease']);
+    });
+
+    it('still lists another link-paste provider even when it is not configured and nobody is signed in', () => {
+        const sources = resolveSearchSources({
+            providers: [
+                provider('netease', { status: 'authenticated' }),
+                provider('qishui', { availability: { configured: false }, status: 'unknown', linkPaste: true }),
+                provider('qq'),
+            ],
+            activeProviderId: 'netease',
+            hasLocalSongs: false,
+            navidromeReady: false,
+        });
+        expect(sources).toEqual(['netease', 'qishui']);
     });
 
     it('does not list a link-paste provider as a paste entry once its keyword search is configured', () => {
         const sources = resolveSearchSources({
             providers: [
                 provider('netease', { status: 'authenticated' }),
-                provider('appleMusic', { availability: { configured: true }, status: 'unknown', linkPaste: true }),
+                provider('qishui', { availability: { configured: true }, status: 'unknown', linkPaste: true }),
             ],
             activeProviderId: 'netease',
             hasLocalSongs: false,
@@ -78,5 +93,20 @@ describe('search sources', () => {
         });
         // Not signed in, so the ordinary rule does not list it either: keyword search stays its entry.
         expect(sources).toEqual(['netease']);
+    });
+});
+
+describe('link-paste sources', () => {
+    it('excludes Apple Music while keeping the other link-paste providers', () => {
+        expect(resolveLinkPasteSources([
+            provider('appleMusic', { availability: { configured: false }, status: 'unknown', linkPaste: true }),
+            provider('qishui', { availability: { configured: false }, status: 'unknown', linkPaste: true }),
+        ])).toEqual(['qishui']);
+    });
+
+    it('does not count a link-paste provider whose keyword search is configured', () => {
+        expect(resolveLinkPasteSources([
+            provider('qishui', { availability: { configured: true }, status: 'unknown', linkPaste: true }),
+        ])).toEqual([]);
     });
 });
