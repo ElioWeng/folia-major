@@ -13,13 +13,13 @@
 // 再试一次去掉查询串的原图（CDN 的尺寸加工端点偶尔比原图先坏）。
 // 封面 URL 自带内容哈希、内容不变，成功回答可长缓存（immutable）。
 //
-// 超时：上游调用时限默认 10 秒，超时回 504。错误：入参不合法 400；域名不在
+// 超时：两次尝试共用 8 秒总时限，超时回 504。错误：入参不合法 400；域名不在
 // 白名单 403；非 GET 405；上游取不到图 502；超时 504。
 
 export const config = { runtime: 'nodejs' };
 
-/** 默认的上游调用时限（毫秒）：留在平台默认函数时长之内。 */
-export const DEFAULT_COVER_PROXY_TIMEOUT_MS = 10000;
+/** 两次尝试共用的总时限（毫秒）：须留在 Hobby 函数 10 秒上限之内，与汽水搜索的 8 秒惯例一致。 */
+export const DEFAULT_COVER_PROXY_TIMEOUT_MS = 8000;
 
 /** 单张图的最大体积：Vercel 函数回答的上限之下，封面本就不该这么大。 */
 export const MAX_COVER_PROXY_BYTES = 4 * 1024 * 1024;
@@ -78,10 +78,17 @@ const fetchCoverImage = async (
     const stripped = stripImageSizeQuery(new URL(targetUrl));
     if (stripped !== targetUrl) attempts.push(stripped);
 
+    // Both attempts share one total budget: each attempt only gets what is left
+    // of it, so the whole fetch stays inside the Hobby function limit.
+    const deadline = Date.now() + timeoutMs;
     let sawTooLarge = false;
     for (const attempt of attempts) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+            return { ok: false, status: 504, code: 'upstream_timeout', message: 'The cover host did not answer in time' };
+        }
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        const timer = setTimeout(() => controller.abort(), remaining);
         try {
             const response = await fetchImpl(attempt, { signal: controller.signal });
             const contentType = response.headers.get('content-type') || '';

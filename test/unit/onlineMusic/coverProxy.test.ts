@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 // test/unit/onlineMusic/coverProxy.test.ts
 // The cover proxy (`/api/cover`, api-ts/cover.ts): fetches a cover image server-side so a
@@ -126,6 +126,41 @@ describe('cover proxy', () => {
         const res = await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg'));
         expect(res.status).toBe(502);
         expect(JSON.parse(String(res.body)).error).toBe('upstream_too_large');
+    });
+
+    it('shares one total timeout across both attempts', async () => {
+        vi.useFakeTimers();
+        try {
+            const seen: string[] = [];
+            const handler = createCoverHandler({
+                timeoutMs: 50,
+                fetchImpl: ((url, init) => {
+                    seen.push(url);
+                    if (url.includes('param=')) {
+                        // First attempt answers a non-image after 40ms of the 50ms budget.
+                        return new Promise<CoverProxyFetchResponse>((resolve) => {
+                            setTimeout(() => resolve(imageResponse(new Uint8Array([1]), 'text/html', 200)), 40);
+                        });
+                    }
+                    // Second attempt never answers; rejects when its abort fires.
+                    return new Promise<CoverProxyFetchResponse>((_resolve, reject) => {
+                        const error = new Error('aborted');
+                        error.name = 'AbortError';
+                        init?.signal?.addEventListener('abort', () => reject(error));
+                    });
+                }) as CoverProxyFetch,
+            });
+            const pending = run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg?param=120y120'));
+            await vi.advanceTimersByTimeAsync(50);
+            const res = await pending;
+            expect(res.status).toBe(504);
+            expect(seen).toEqual([
+                'https://p1.music.126.net/abc/123.jpg?param=120y120',
+                'https://p1.music.126.net/abc/123.jpg',
+            ]);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('answers 504 when the upstream never answers', async () => {
