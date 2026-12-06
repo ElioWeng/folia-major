@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowUpRight, Disc, ListMusic } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { OmniCollection } from '../../../types/onlineMusic';
-import { getSizedCoverUrl } from '../../../utils/coverUrl';
+import SearchCoverImage from './SearchCoverImage';
 
 // src/components/app/search/SearchCollectionRow.tsx
 // 搜索结果里的一张专辑或一个歌单：整行是一个按钮，点开集合页。专辑封面后面藏着一张唱片，歌单封面后面错开一层色块（search.css）。
@@ -23,7 +23,6 @@ const yearOf = (publishedAt?: number) => {
 const SearchCollectionRow: React.FC<SearchCollectionRowProps> = ({ collection, index, style, onOpenCollection }) => {
     const { t, i18n } = useTranslation();
     const isAlbum = collection.type === 'album';
-    const coverUrl = getSizedCoverUrl(collection.coverUrl, 140);
     const artistNames = (collection.artists ?? []).map(artist => artist.name).filter(Boolean).join(' / ');
     const byline = isAlbum
         ? artistNames
@@ -49,13 +48,15 @@ const SearchCollectionRow: React.FC<SearchCollectionRowProps> = ({ collection, i
                 <span className="search-collection-art" aria-hidden="true">
                     {isAlbum ? <span className="search-collection-disc" /> : <span className="search-collection-shadow" />}
                     <span className="search-row-cover flex items-center justify-center">
-                        {coverUrl ? (
-                            <img src={coverUrl} alt="" loading="lazy" />
-                        ) : isAlbum ? (
-                            <Disc size={22} className="opacity-30" />
-                        ) : (
-                            <ListMusic size={22} className="opacity-30" />
-                        )}
+                        <SearchCoverImage
+                            coverUrl={collection.coverUrl}
+                            size={140}
+                            fallback={isAlbum ? (
+                                <Disc size={22} className="opacity-30" />
+                            ) : (
+                                <ListMusic size={22} className="opacity-30" />
+                            )}
+                        />
                     </span>
                 </span>
                 <span className="min-w-0 flex-1">

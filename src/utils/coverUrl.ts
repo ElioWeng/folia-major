@@ -162,6 +162,13 @@ export const getSizedCoverUrl = (url: string | null | undefined, size: number): 
 };
 
 /**
+ * Same-origin cover proxy (`/api/cover`): the deployment fetches the image server-side and hands it
+ * back, so a cover the client cannot reach directly (a CDN the client's network refuses) still
+ * displays. Only meaningful on the web build — the desktop build has no such route.
+ */
+export const getCoverProxyUrl = (url: string): string => `/api/cover?url=${encodeURIComponent(url)}`;
+
+/**
  * Widths a card is allowed to ask for. The steps double, so a box has to change gear by a factor
  * of two before its artwork is refetched, and every one of them lands on something the providers
  * actually serve: QQ rounds 256 up to its own 300 bucket and 512 up to 800; Kuwo uses 240 and 800. Local thumbnails are

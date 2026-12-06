@@ -4,10 +4,10 @@ import { useTranslation } from 'react-i18next';
 import type { UnifiedSong } from '../../../types';
 import type { MediaId } from '../../../types/onlineMusic';
 import { formatSongName } from '../../../utils/songNameFormatter';
-import { getSizedCoverUrl } from '../../../utils/coverUrl';
 import { getSongTag, isSongUnavailable } from '../../../services/onlineMusic/songAvailability';
 import { canResolveSongCatalogRef } from '../../../services/onlineMusic/catalogRefs';
 import { getProviderSongMetadata } from '../../../services/onlineMusic/songMetadata';
+import SearchCoverImage from './SearchCoverImage';
 
 // src/components/app/search/SearchResultRow.tsx
 
@@ -49,7 +49,6 @@ const SearchResultRow: React.FC<SearchResultRowProps> = ({
     const isUnavailable = isSongUnavailable(track);
     const tag = getSongTag(track, { unavailable: t('status.songUnavailableTag'), video: t('status.songVideoTag') });
     const metadata = getProviderSongMetadata(track);
-    const coverUrl = getSizedCoverUrl(metadata.coverUrl, 120);
     const artists = metadata.artists;
     const album = metadata.album;
     const canOpenAlbum = Boolean(album?.name && (
@@ -72,13 +71,15 @@ const SearchResultRow: React.FC<SearchResultRowProps> = ({
                     className="search-row-cover disabled:cursor-not-allowed"
                     aria-label={t('search.playTrack')}
                 >
-                    {coverUrl ? (
-                        <img src={coverUrl} alt="" loading="lazy" />
-                    ) : (
-                        <span className="flex h-full w-full items-center justify-center opacity-30">
-                            <Disc size={22} />
-                        </span>
-                    )}
+                    <SearchCoverImage
+                        coverUrl={metadata.coverUrl}
+                        size={120}
+                        fallback={(
+                            <span className="flex h-full w-full items-center justify-center opacity-30">
+                                <Disc size={22} />
+                            </span>
+                        )}
+                    />
                     {!isUnavailable && (
                         <span className="search-row-play">
                             <Play size={18} fill="currentColor" />
