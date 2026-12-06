@@ -3,7 +3,7 @@ import { deleteCachedTracksByProvider } from '../services/repositories/trackCach
 import { getStoredString, removeStoredKey, setStoredString } from './storagePrimitives';
 
 // src/stores/useQishuiCookieStore.ts
-// 汽水音乐的手动 Cookie 绑定：扫码登录页已失效（404），用户在设置里粘贴从汽水客户端请求头里
+// 汽水的手动 Cookie 绑定：扫码登录页已失效（404），用户在设置里粘贴从汽水客户端请求头里
 // 抓到的 Cookie，本机 localStorage 只存这一份；调 /api/track 的汽水请求时经 X-Qishui-Cookie 头
 // 透传给上游。Cookie 本身只在 localStorage 里，zustand 状态里只有“绑没绑定”和末 4 位掩码，
 // 界面和日志里都不出现完整值。

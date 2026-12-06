@@ -31,6 +31,7 @@ const TEXTS: Record<OnlineFailureCaseId, { title?: string; bare?: string; note?:
     'not-configured': { title: 'status.songServiceNotConfigured' },
     'taken-down': { title: 'status.songUnavailable' },
     'no-audio': { title: 'failure.noAudio' },
+    'no-full-track': { title: 'failure.noFullTrack' },
     'audio-unplayable': { title: 'failure.audioUnplayable' },
     'not-public': { title: 'playlist.loadNotPublic' },
     refused: { title: 'failure.refused', note: 'failure.noteRetryLater' },

@@ -10,7 +10,7 @@ import { getPersonalFmSelection, getStationRequestOptions } from '../../../../st
 import { omni } from '../../../../services/onlineMusic/omni';
 import { announceExternalPlayback, beginExternalPlayback, isExternalRoute, yieldExternalPlayback } from '../../../../services/onlineMusic/externalPlayback';
 import { getCachedSongCoverUrl, hasCachedSongAudio } from '../../../../services/onlineMusic/resourceCache';
-import { getPrefetchedData, invalidateAndRefetch, prefetchNearbySongs, refreshPrefetchAfterQueueEdit } from '../../../../services/prefetchService';
+import { getPrefetchedData, invalidateAndRefetch, prefetchNearbySongs, refreshPrefetchAfterQueueEdit, updatePrefetchedAudioUrl } from '../../../../services/prefetchService';
 import { getLocalSong } from '../../../../services/db';
 import { retireBlobUrl } from '../../../../services/playbackBlobUrls';
 import type { ThemeCacheSongKey } from '../../../../services/themeCache';
@@ -75,6 +75,7 @@ import { wholeQueueWritesSoFar } from '../../../../services/wholeQueueWrites';
 import { noteQueueStart } from './queueStarts';
 import { errorMessage } from '../../../../utils/errorText';
 import { hifiTransport, isHifiRoute } from '../../../../services/hifi/hifiPlayback';
+import { decideCrossSourceAudioPlay } from '../../../../services/onlineMusic/crossSourceAudioMatch';
 
 // src/components/app/playback/start/usePlaybackQueueController.ts
 
@@ -843,6 +844,43 @@ export function usePlaybackQueueController({
         if (!isLocal && !isNavidrome && isSongUnavailable(song)) {
             await presentTakenDown(onlineFailureOf({ operation: 'audio', providerId }, { detail: { case: 'taken-down' } }));
             return;
+        }
+
+        // A song its own provider cannot sound itself (its audio plays in a player of its
+        // own, and only for some accounts): try a full-track copy on another provider first,
+        // instead of steering a player that cannot sound it. A match plays as that copy, in
+        // this same queue; a player known not to play whole songs, with no copy anywhere, is
+        // told as no full track, and the usual countdown to the next song runs — the external
+        // player is never started for it. Skipped for an automix advance, as the substitution
+        // of another version is: the blend plays what it readied.
+        if (isExternal && !options.isAutomixAdvance) {
+            let decision: Awaited<ReturnType<typeof decideCrossSourceAudioPlay>>;
+            try {
+                decision = await decideCrossSourceAudioPlay(song, audioQuality);
+            } catch (error) {
+                console.warn('[CrossSourceAudio] Match lookup failed; keeping the external route', error);
+                decision = { kind: 'external' };
+            }
+            if (!isLatestPlaybackRequest() || playSongCallIdRef.current !== playSongCallId || droppedMeanwhile()) {
+                isLatestPlaybackRequest.abandon();
+                return;
+            }
+            if (decision.kind === 'matched') {
+                const matchedSong = decision.match.song;
+                updatePrefetchedAudioUrl(matchedSong, decision.match.audioUrl, audioQuality, decision.match.replayGain);
+                const shownQueue = queue.length > 0 ? queue : usePlaybackStore.getState().playQueue;
+                const shownKey = getPlaybackSongKey(song);
+                const matchedQueue = shownQueue.length > 0
+                    ? shownQueue.map(queued => (getPlaybackSongKey(queued) === shownKey ? matchedSong : queued))
+                    : [matchedSong];
+                if (onFmLanding) registerPersonalFmLanding(matchedQueue, onFmLanding);
+                await latestQueueActionsRef.current.playSong(matchedSong, matchedQueue, asFm(), options);
+                return;
+            }
+            if (decision.kind === 'no-full-track') {
+                presentOnlineFailure(onlineFailureOf({ operation: 'audio', providerId }, { detail: { case: 'no-full-track' } }));
+                return;
+            }
         }
 
         if (isExternal && !omni.canPlaySong(song)) {

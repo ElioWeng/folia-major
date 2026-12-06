@@ -2023,7 +2023,16 @@ export default {
     "kindPlaylist": "Playlists",
     "resultCount": "{{n}} found",
     "trackCount": "{{n}} tracks",
-    "playCount": "{{n}} plays"
+    "playCount": "{{n}} plays",
+    "pastePlaceholder": "Paste a {{provider}} song or playlist link",
+    "pasteGo": "Open",
+    "pasteEmpty": "Paste a song or playlist link first",
+    "pasteNotFound": "That song or playlist could not be found",
+    "pasteUnsupported": "This link is not a song or playlist link this source opens",
+    "pasteFailed": "Could not resolve the link — check your network and try again",
+    "pasteUnsupportedPodcast": "Show and podcast links are not supported yet",
+    "pasteAddedTrack": "Added to the queue",
+    "pasteOpenedPlaylist": "Playlist opened"
   },
   "personalFmMode": {
     "openPicker": "Switch the Personal FM mode",
@@ -2196,6 +2205,7 @@ export default {
     "signInExpired": "{{provider}} login has expired",
     "signInRequired": "Sign in to {{provider}} to play this song",
     "noAudio": "{{provider}} returned no audio",
+    "noFullTrack": "No full-length version is available to play",
     "audioUnplayable": "The audio cannot be played",
     "refused": "Request refused by {{provider}}",
     "noteCheckNetwork": "Check your network",
@@ -2561,6 +2571,7 @@ export default {
     "spotify": "Spotify",
     "appleMusic": "Apple Music",
     "amll": "AMLLDB",
+    "lrclib": "LRCLIB",
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",

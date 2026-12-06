@@ -17,6 +17,14 @@ vi.mock('@/utils/lyrics/providers/amllDbProvider', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/utils/lyrics/providers/amllDbProvider')>(),
     fetchAmllDbLyrics: vi.fn(),
 }));
+// One test here runs the automatic pick to the end of the order, which would otherwise
+// call the live service for the last source. These tests pin the other sources, not this one.
+vi.mock('@/utils/lyrics/providers/lrclibProvider', () => ({
+    fetchLrclibLyrics: vi.fn().mockResolvedValue(null),
+    fetchLrclibLyricsById: vi.fn().mockResolvedValue(null),
+    searchLrclibSongs: vi.fn().mockResolvedValue([]),
+    fetchLrclibLyricsForSong: vi.fn().mockResolvedValue(null),
+}));
 vi.mock('@/services/onlineMusic/qq/qqLyricProvider', () => ({ searchQQLyrics: vi.fn(), fetchQQLyrics: vi.fn() }));
 
 const STORED_NAMES = ['netease', 'amll', 'qq', 'kugou', 'spotify'] as const;

@@ -47,3 +47,20 @@ export const tokenResponse = (overrides: Record<string, unknown> = {}) => ({
 export const searchResponse = (items: unknown[] = [track()], next: string | null = null) => ({
     tracks: { items, total: items.length, next, href: 'https://api.spotify.com/v1/search?q=test&type=track' },
 });
+
+/** `/v1/me/playlists` 的分页形状。 */
+export const playlistPage = (items: unknown[] = [playlist()], next: string | null = null, total?: number) => ({
+    items, total: total ?? items.length, next, href: 'https://api.spotify.com/v1/me/playlists',
+});
+
+/** 歌单曲目 / 喜欢列表里的一行：`{ track }` 包裹的曲目。 */
+export const playlistTrack = (id = '4uLU6hMCjMI75M1A2tKUQC', overrides: Record<string, unknown> = {}) => ({
+    added_at: '2026-01-01T00:00:00Z',
+    track: track(id),
+    ...overrides,
+});
+
+/** `/v1/playlists/{id}/tracks` 与 `/v1/me/tracks` 的分页形状。 */
+export const playlistTracksPage = (items: unknown[] = [playlistTrack()], next: string | null = null, total?: number) => ({
+    items, total: total ?? items.length, next, href: 'https://api.spotify.com/v1/playlists/37i9dQZF1DX4WYpdgoIcn6/tracks',
+});

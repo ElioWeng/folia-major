@@ -13,7 +13,7 @@ import { hasRenderableLyrics } from '../../../utils/lyrics/validity';
 // Matching lyrics by hand for a local file: what is stored for a chosen result and for "no
 // match". A local file takes more than lyrics from a result: its three switches say whether the
 // result's cover, its metadata and its lyrics are used. No result is chosen at first. A source
-// that has no song metadata of its own (AMLL DB) gives lyrics only: the song's metadata and cover
+// that has no song metadata of its own (AMLL DB, LRCLIB) gives lyrics only: the song's metadata and cover
 // stay as they are.
 
 // The three switches of the window, as they stand when the person saves.
@@ -42,7 +42,9 @@ export const saveLocalSongMatch = async ({ song, source, selectedResult, choice,
         buildLocalSongMetadataSearchTarget(song),
     );
     const selection = resolveLyricMatchMetadataSelection(source, candidate, choice);
-    if (selection.metadata === 'online') {
+    // A source with no metadata candidate never takes the 'online' branch above, but the
+    // guard keeps the reads below honest if that ever changes.
+    if (selection.metadata === 'online' && candidate) {
         const assignment = await getLocalLibraryAssignment(song.id);
         const protectedOrigins = new Set(['manual', 'split']);
         const replacesProtectedArtist = Boolean(

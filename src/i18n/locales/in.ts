@@ -2023,7 +2023,16 @@ export default {
     "kindPlaylist": "Playlist",
     "resultCount": "{{n}} ditemukan",
     "trackCount": "{{n}} lagu",
-    "playCount": "{{n}} kali diputar"
+    "playCount": "{{n}} kali diputar",
+    "pastePlaceholder": "Tempel tautan lagu atau playlist {{provider}}",
+    "pasteGo": "Buka",
+    "pasteEmpty": "Tempel tautan lagu atau playlist terlebih dahulu",
+    "pasteNotFound": "Lagu atau playlist itu tidak ditemukan",
+    "pasteUnsupported": "Tautan ini bukan tautan lagu atau playlist yang dapat dibuka sumber ini",
+    "pasteFailed": "Tidak dapat mengurai tautan — periksa jaringan Anda dan coba lagi",
+    "pasteUnsupportedPodcast": "Tautan acara atau podcast belum didukung",
+    "pasteAddedTrack": "Ditambahkan ke antrean",
+    "pasteOpenedPlaylist": "Playlist dibuka"
   },
   "personalFmMode": {
     "openPicker": "Ganti mode FM Pribadi",
@@ -2196,6 +2205,7 @@ export default {
     "signInExpired": "Kredensial masuk {{provider}} telah kedaluwarsa",
     "signInRequired": "Masuk ke {{provider}} untuk memutar lagu ini",
     "noAudio": "{{provider}} tidak mengembalikan audio",
+    "noFullTrack": "Tidak ada versi lengkap yang dapat diputar",
     "audioUnplayable": "Audio tidak dapat diputar",
     "refused": "Permintaan ditolak oleh {{provider}}",
     "noteCheckNetwork": "Periksa jaringan",
@@ -2560,7 +2570,8 @@ export default {
     "kugou": "Kugou Music",
     "spotify": "Spotify",
     "appleMusic": "Apple Music",
-    "amll": "AMLLDB"
+    "amll": "AMLLDB",
+    "lrclib": "LRCLIB"
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",

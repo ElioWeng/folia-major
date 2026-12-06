@@ -2023,7 +2023,16 @@ export default {
     "kindPlaylist": "Danh sách phát",
     "resultCount": "Tìm thấy {{n}}",
     "trackCount": "{{n}} bài",
-    "playCount": "{{n}} lượt phát"
+    "playCount": "{{n}} lượt phát",
+    "pastePlaceholder": "Dán liên kết bài hát hoặc danh sách phát của {{provider}}",
+    "pasteGo": "Mở",
+    "pasteEmpty": "Hãy dán liên kết bài hát hoặc danh sách phát trước",
+    "pasteNotFound": "Không tìm thấy bài hát hoặc danh sách phát đó",
+    "pasteUnsupported": "Liên kết này không phải là liên kết bài hát hoặc danh sách phát mà nguồn này có thể mở",
+    "pasteFailed": "Không thể phân giải liên kết — hãy kiểm tra mạng và thử lại",
+    "pasteUnsupportedPodcast": "Liên kết chương trình hoặc podcast chưa được hỗ trợ",
+    "pasteAddedTrack": "Đã thêm vào hàng đợi",
+    "pasteOpenedPlaylist": "Đã mở danh sách phát"
   },
   "personalFmMode": {
     "openPicker": "Chuyển chế độ FM cá nhân",
@@ -2196,6 +2205,7 @@ export default {
     "signInExpired": "Thông tin đăng nhập {{provider}} đã hết hạn",
     "signInRequired": "Đăng nhập {{provider}} để phát bài hát này",
     "noAudio": "{{provider}} không trả về luồng âm thanh",
+    "noFullTrack": "Không có bản đầy đủ nào để phát",
     "audioUnplayable": "Không thể phát âm thanh",
     "refused": "Yêu cầu bị {{provider}} từ chối",
     "noteCheckNetwork": "Vui lòng kiểm tra kết nối mạng",
@@ -2561,6 +2571,7 @@ export default {
     "spotify": "Spotify",
     "appleMusic": "Apple Music",
     "amll": "AMLLDB",
+    "lrclib": "LRCLIB",
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",

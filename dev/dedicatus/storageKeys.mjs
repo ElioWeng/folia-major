@@ -4,6 +4,9 @@
 // 新加的键追加进来；确实要废弃一个键（并做了迁移），从这里删掉并在提交里写明迁移。
 // 读法在 dev/dedicatus/storageKeys/scanStorageKeys.mjs，检查在 test/unit/dedicatus/contracts/storageKeys.test.ts。
 // 初始名单是 2026-11-08 的现状（297 个），同日补上渲染进程经 saveSettings 写进主进程的 12 个（扫描原先认不出）。src/stores 和 tuning 经 helper 拼出来的键由 D501（storeContract 快照）管，不在这里。
+// Dexie 表不在 D507 的扫描里（扫描器只认 localStorage / sessionStorage、平台会话与 electron-store 的键），
+// 所以 Dexie 的键只在这里留一行说明，不进下面的数组——进去了反而让测试失败。
+// Dexie: crossSourceAudioMatches（键 `<来源平台>:<来源曲目 id>:<来源时长毫秒>`），跨源全曲匹配的缓存。
 
 export const STORAGE_KEYS = [
     'main:AI_PROVIDER',
@@ -234,6 +237,9 @@ export const STORAGE_KEYS = [
     'web:navidrome_server_preset_dismissed',
     'web:navidrome_server_profile',
     'web:obs_keep_main_window_animation',
+    'web:online_provider:spotifyWeb:login-denied',
+    'web:online_provider:spotifyWeb:pkce',
+    'web:online_provider:spotifyWeb:session',
     'web:open_player_on_launch',
     'web:playback_entry_view',
     'web:playback_entry_view_chosen',

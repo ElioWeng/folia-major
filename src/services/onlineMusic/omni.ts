@@ -27,6 +27,7 @@ import type {
     OmniSongDetail,
     OmniSongReplacement,
     OmniUser,
+    SearchLinkPasteResolution,
     OnlineAuthProvider,
     OnlineFailureOperation,
     OnlineMusicProvider,
@@ -593,6 +594,15 @@ export const omni = {
         return requireOnlineMusicProvider(providerId).capabilities;
     },
 
+    // The providers whose catalogues may supply a full-track copy of another provider's song,
+    // lowest declared priority first. Only providers that opt in with a priority are asked.
+    getCrossSourceAudioProviders(): OmniProviderId[] {
+        return listOnlineMusicProviders()
+            .filter(provider => typeof provider.capabilities.crossSourceAudioPriority === 'number')
+            .sort((a, b) => (a.capabilities.crossSourceAudioPriority ?? 0) - (b.capabilities.crossSourceAudioPriority ?? 0))
+            .map(provider => provider.id);
+    },
+
     supportsDailySongs(providerId: OmniProviderId): boolean {
         return typeof requireOnlineMusicProvider(providerId).recommendations?.getDailySongs === 'function';
     },
@@ -685,6 +695,26 @@ export const omni = {
         const provider = getOnlineMusicProvider(providerId);
         if (!provider || !providerSupports(provider, 'linkPaste')) return false;
         return provider.getAvailability?.().configured !== true;
+    },
+
+    /**
+     * Whether this provider's search page also takes a pasted share link next to
+     * keyword search (`capabilities.searchLinkPaste`); an id that is not a
+     * provider answers false.
+     */
+    supportsSearchLinkPaste(providerId: OmniProviderId): boolean {
+        const provider = getOnlineMusicProvider(providerId);
+        return providerSupports(provider, 'searchLinkPaste');
+    },
+
+    /**
+     * Resolve a pasted share link at one provider into a track to queue or a
+     * playlist to open. A provider without a resolver answers `unsupported`;
+     * unparseable text is `unsupported` too, never a fabricated song.
+     */
+    async resolvePastedLink(providerId: OmniProviderId, text: string): Promise<SearchLinkPasteResolution> {
+        return requireOnlineMusicProvider(providerId).search?.resolvePastedLink?.(text)
+            ?? { kind: 'unsupported', reason: 'no-link-or-id' };
     },
 
     // Albums or playlists found at one provider (`getProviderSearchKinds` says which it finds); an
@@ -1180,13 +1210,26 @@ export const omni = {
 
     canPlaySong(song: SongResult): boolean {
         const provider = getOnlineMusicProviderForSong(song);
-        return Boolean(provider?.playback) || (canPlaySongExternally(song) && provider?.externalPlayback?.canPlay?.(song) !== false);
+        // The `playback` member alone does not mean the provider hands out audio: a
+        // detail-only member (look a song up by id, no audio address) must not count,
+        // so the capability gates it, as `canPlayOnlineMusicSong` does. The external
+        // player is the other route, and only where its own `canPlay` allows it.
+        return (providerSupports(provider, 'playback') && Boolean(provider?.playback))
+            || (canPlaySongExternally(song) && provider?.externalPlayback?.canPlay?.(song) !== false);
     },
 
     // A provider whose audio plays in a player of its own outside this app: the app steers that
     // player and follows its clock; no URL ever comes back.
     canPlayExternally(song: SongResult): boolean {
         return canPlaySongExternally(song);
+    },
+
+    // Whether the external player is expected to play the whole of `song` for the signed-in
+    // account. A provider without the call reads as playable: only a player that knows its
+    // account tier blocks full tracks answers false.
+    canPlayFullTrackExternally(song: SongResult): boolean {
+        const provider = getOnlineMusicProviderForSong(song);
+        return provider?.externalPlayback?.canPlayFullTrack?.(song) !== false;
     },
 
     async playSongExternally(song: SongResult, startSec = 0): Promise<void> {

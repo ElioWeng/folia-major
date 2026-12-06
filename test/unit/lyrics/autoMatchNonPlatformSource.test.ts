@@ -18,6 +18,14 @@ vi.mock('@/utils/lyrics/providers/amllDbProvider', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/utils/lyrics/providers/amllDbProvider')>(),
     fetchAmllDbLyrics: vi.fn(),
 }));
+// The automatic pick asks this source last, so a test that runs the whole order would
+// otherwise call the live service. This test pins the other sources, not this one.
+vi.mock('@/utils/lyrics/providers/lrclibProvider', () => ({
+    fetchLrclibLyrics: vi.fn().mockResolvedValue(null),
+    fetchLrclibLyricsById: vi.fn().mockResolvedValue(null),
+    searchLrclibSongs: vi.fn().mockResolvedValue([]),
+    fetchLrclibLyricsForSong: vi.fn().mockResolvedValue(null),
+}));
 vi.mock('@/utils/lyrics/lyricSources', async (importOriginal) => {
     const table = await importOriginal<typeof import('@/utils/lyrics/lyricSources')>();
     const other = { id: 'other', labelKey: 'lyricProvider.other', platform: false };

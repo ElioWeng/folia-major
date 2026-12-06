@@ -404,6 +404,7 @@ export const neteaseProvider: OnlineMusicProvider = {
         userAlbums: true,
         playbackReports: true,
         explore: true,
+        crossSourceAudioPriority: 1,
     },
     normalizeSong: normalizeNeteaseSong,
     normalizeUser,

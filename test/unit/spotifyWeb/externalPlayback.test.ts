@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { disconnectSpotifyWebPlayer, spotifyWebExternalPlayback } from '@/services/onlineMusic/spotifyWeb/spotifyWebExternalPlayback';
 import { normalizeSpotifyWebSong } from '@/services/onlineMusic/spotifyWeb/spotifyWebNormalize';
+import { omni } from '@/services/onlineMusic/omni';
 import { track } from './fixtures';
 
 // The Web Playback SDK steering with a stubbed `window.Spotify` player and mocked
@@ -325,5 +326,25 @@ describe('Spotify Web external playback', () => {
         disconnectSpotifyWebPlayer();
         expect(player.disconnectCalls).toBe(1);
         await expect(spotifyWebExternalPlayback.getStatus!(song())).resolves.toMatchObject({ isPlaying: false });
+    });
+
+    it('reports full-track availability by account tier, counting an unread tier as blocked', () => {
+        // Premium: the player sounds whole songs.
+        expect(spotifyWebExternalPlayback.canPlayFullTrack!(song())).toBe(true);
+        expect(omni.canPlayFullTrackExternally(song())).toBe(true);
+        // Free: known blocked.
+        seedSession({ product: 'free' });
+        expect(spotifyWebExternalPlayback.canPlayFullTrack!(song())).toBe(false);
+        expect(omni.canPlayFullTrackExternally(song())).toBe(false);
+        // Unread tier: blocked too — the queue must not gamble a play on it — while the
+        // plain `canPlay` stays optimistic about the same session.
+        seedSession({ product: null });
+        expect(spotifyWebExternalPlayback.canPlayFullTrack!(song())).toBe(false);
+        expect(omni.canPlayFullTrackExternally(song())).toBe(false);
+        expect(spotifyWebExternalPlayback.canPlay!(song())).toBe(true);
+        // Signed out: blocked.
+        localStorage.clear();
+        expect(spotifyWebExternalPlayback.canPlayFullTrack!(song())).toBe(false);
+        expect(omni.canPlayFullTrackExternally(song())).toBe(false);
     });
 });

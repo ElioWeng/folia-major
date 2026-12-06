@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import type { Theme, UnifiedSong } from '../../../types';
 import type { MediaId, OmniCollection } from '../../../types/onlineMusic';
+import { omni } from '../../../services/onlineMusic/omni';
 import { playerBottomBarLiveOffset } from '../../../stores/motionSignals';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { PLAYER_BOTTOM_BAR_SUBTITLE_CLEARANCE_PX } from '../../../utils/playerBottomBarLayout';
@@ -24,6 +25,7 @@ import AppleMusicEmbedPlayer from '../appleMusic/AppleMusicEmbedPlayer';
 import { QishuiPasteForm, QishuiTabBody } from '../qishui/QishuiLinkPaste';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
 import { useSearchSources } from './searchSources';
+import SearchLinkPasteForm from './SearchLinkPasteForm';
 import { collectToScratchpad } from '../../../stores/useScratchpadStore';
 import { canOpenPlaylistPickerFor, openAddSongsToPlaylist } from '../../../stores/useAddToPlaylistStore';
 import './search.css';
@@ -129,6 +131,8 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     const isLinkPasteSource = linkPasteSources.includes(searchSourceTab);
     // 汽水在网页上没有桥：粘贴入口是它自己的表单与推荐歌单。
     const isQishuiPaste = searchSourceTab === 'qishui';
+    // 关键词搜索之外也吃粘贴链接的来源：粘贴框挂在种类切换下面，不顶掉关键词搜索框。
+    const showSearchLinkPaste = omni.supportsSearchLinkPaste(searchSourceTab);
     const embed = useAppleMusicEmbed();
     const linkPasteHint = isQishuiPaste ? t('qishui.pasteHint') : t('appleMusicEmbed.searchHint');
     const kinds = useMemo(() => getSearchKinds(searchSourceTab), [searchSourceTab]);
@@ -249,6 +253,15 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                             onSelectSource={source => onSubmitSearch(source)}
                             onSelectKind={kind => onSubmitSearch(searchSourceTab, kind)}
                         />
+
+                        {showSearchLinkPaste && (
+                            <SearchLinkPasteForm
+                                providerId={searchSourceTab}
+                                providerLabel={getSourceLabel(searchSourceTab)}
+                                onOpenCollection={onOpenCollection}
+                                onAddTrackToQueue={onAddTrackToQueue}
+                            />
+                        )}
 
                         <div className="search-meta">
                             <span>{getSourceLabel(searchSourceTab)}</span>

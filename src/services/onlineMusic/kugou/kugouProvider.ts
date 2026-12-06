@@ -1165,6 +1165,7 @@ export const kugouProvider: OnlineMusicProvider = {
         playlists: true, albums: true, artists: true, recommendations: true, mutations: true,
         wordByWordLyrics: true, userCloud: true, listeningRank: true, historyRecommendations: true,
         playlistSubscription: true, playlistTrackMutations: true, likes: true, userAlbums: true,
+        crossSourceAudioPriority: 3,
     },
     normalizeSong: normalizeKugouSong,
     normalizeUser,

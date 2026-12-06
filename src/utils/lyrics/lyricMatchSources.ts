@@ -5,6 +5,7 @@ import type { ChorusRange, ProviderLyricsResult } from '../../types/onlineMusic'
 import { calculateMatchScore } from './matchScore';
 import { searchQQLyrics, fetchQQLyrics } from '../../services/onlineMusic/qq/qqLyricProvider';
 import { fetchAmllDbLyrics, getAmllDbMusicIds, searchAmllDbSongs } from './providers/amllDbProvider';
+import { fetchLrclibLyricsForSong, searchLrclibSongs } from './providers/lrclibProvider';
 import { buildAmllDbSearchQueries, toAmllDbSongResults } from './amllDbCandidates';
 import { applyChorusRangesByTime } from './chorusEffects';
 import { hasRenderableLyrics } from './validity';
@@ -154,6 +155,20 @@ const OWN_ACCESS: Partial<Record<LyricProviderSource, Partial<LyricSourceAccess>
     qishui: {
         knownById: songId => (typeof songId === 'string' ? /^\d{1,30}$/.test(songId) ? songId : null
             : Number.isSafeInteger(songId) && songId >= 0 ? String(songId) : null),
+    },
+    // Asked by title and artist, not through a provider: one entry per lyric it keeps, found
+    // again by the entry's own id on a later fetch.
+    lrclib: {
+        search: (_query, limit, target) => searchLrclibSongs({
+            title: target.title,
+            artist: target.artist,
+            durationMs: target.durationMs,
+            album: target.album,
+        }).then(songs => songs.slice(0, limit)),
+        fetch: async song => {
+            const fetched = await fetchLrclibLyricsForSong(song);
+            return fetched ? { lyrics: fetched.lyrics, isPureMusic: false } : null;
+        },
     },
 };
 

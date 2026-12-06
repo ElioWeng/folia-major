@@ -233,6 +233,7 @@ const FOLIUM_PLAYBACK_FAILURE_REASONS: Readonly<Record<OnlineFailureCaseId, Foli
     'retry-later': 'network',
     'not-configured': 'unknown',
     'no-audio': 'unknown',
+    'no-full-track': 'unknown',
     'audio-unplayable': 'unknown',
     refused: 'unknown',
     unknown: 'unknown',

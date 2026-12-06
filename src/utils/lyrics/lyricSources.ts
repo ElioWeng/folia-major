@@ -49,6 +49,8 @@ const ENTRIES = [
     // Apple's timed lyrics are TTML: word-level where Apple supplies it, line-level otherwise, and
     // the parsed lyric says which. The companion must be there to ask.
     { id: 'appleMusic', labelKey: 'lyricProvider.appleMusic', platform: true, needsAccount: true, needsConfiguredProvider: true },
+    // A community lyric database, asked by title and artist instead of through a provider.
+    { id: 'lrclib', labelKey: 'lyricProvider.lrclib', platform: false },
 ] as const satisfies readonly LyricSourceEntry[];
 
 export type LyricProviderSource = (typeof ENTRIES)[number]['id'];

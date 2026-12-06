@@ -24,6 +24,10 @@ export type SpotifyWebOperation =
     | 'search_playlists'
     | 'song_detail'
     | 'me'
+    | 'user_playlists'
+    | 'playlist_tracks'
+    | 'playlist_detail'
+    | 'liked_tracks'
     | 'player_play'
     | 'player_queue';
 
@@ -146,6 +150,19 @@ const toSearchPage = (paging: unknown, items: unknown[], offset: number, limit: 
     };
 };
 
+/** 歌单/曲库分页：和搜索同一套 `next` 判法，再把上游给的总数留在页里。 */
+const toLibraryPage = (paging: unknown, items: unknown[], offset: number, limit: number): ProviderPage<unknown> => {
+    const page = toSearchPage(paging, items, offset, limit);
+    const total = record(paging).total;
+    return typeof total === 'number' && Number.isFinite(total) ? { ...page, total } : page;
+};
+
+/** 分页参数：offset 不为负；limit 夹到上游一页的上限里。 */
+const pageParams = (params: unknown, maxLimit: number): { limit: number; offset: number } => ({
+    limit: Math.min(maxLimit, Math.max(1, numberParam(params, 'limit', 20))),
+    offset: Math.max(0, numberParam(params, 'offset', 0)),
+});
+
 const searchTracks = async (params: unknown): Promise<ProviderPage<unknown>> => {
     const query = stringParam(params, 'query');
     const offset = numberParam(params, 'offset', 0);
@@ -183,6 +200,39 @@ const songDetail = async (params: unknown): Promise<unknown> => {
     return fetchSpotifyWebApi(`/tracks/${encodeURIComponent(id)}`);
 };
 
+const userPlaylists = async (params: unknown): Promise<ProviderPage<unknown>> => {
+    const { limit, offset } = pageParams(params, 50);
+    const searchParams = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    const payload = await fetchSpotifyWebApi(`/me/playlists?${searchParams.toString()}`);
+    const body = record(payload);
+    const items = Array.isArray(body.items) ? body.items : [];
+    return toLibraryPage(payload, items, offset, limit);
+};
+
+const playlistTracks = async (params: unknown): Promise<ProviderPage<unknown>> => {
+    const id = stringParam(params, 'id');
+    const { limit, offset } = pageParams(params, 100);
+    const searchParams = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    const payload = await fetchSpotifyWebApi(`/playlists/${encodeURIComponent(id)}/tracks?${searchParams.toString()}`);
+    const body = record(payload);
+    const items = Array.isArray(body.items) ? body.items : [];
+    return toLibraryPage(payload, items, offset, limit);
+};
+
+const playlistDetail = async (params: unknown): Promise<unknown> => {
+    const id = stringParam(params, 'id');
+    return fetchSpotifyWebApi(`/playlists/${encodeURIComponent(id)}`);
+};
+
+const likedTracks = async (params: unknown): Promise<ProviderPage<unknown>> => {
+    const { limit, offset } = pageParams(params, 50);
+    const searchParams = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    const payload = await fetchSpotifyWebApi(`/me/tracks?${searchParams.toString()}`);
+    const body = record(payload);
+    const items = Array.isArray(body.items) ? body.items : [];
+    return toLibraryPage(payload, items, offset, limit);
+};
+
 const playerPlay = async (params: unknown): Promise<null> => {
     const deviceId = stringParam(params, 'deviceId');
     const uri = stringParam(params, 'uri');
@@ -214,6 +264,14 @@ export async function requestSpotifyWeb<T = unknown>(operation: SpotifyWebOperat
             return searchPlaylists(params) as T;
         case 'song_detail':
             return songDetail(params) as T;
+        case 'user_playlists':
+            return userPlaylists(params) as T;
+        case 'playlist_tracks':
+            return playlistTracks(params) as T;
+        case 'playlist_detail':
+            return playlistDetail(params) as T;
+        case 'liked_tracks':
+            return likedTracks(params) as T;
         case 'me':
             return fetchSpotifyWebApi('/me') as T;
         case 'player_play':

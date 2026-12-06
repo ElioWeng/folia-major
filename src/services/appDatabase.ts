@@ -32,6 +32,23 @@ export interface StoredTrackPlayRecord {
   fetchedAt: number;
 }
 
+/**
+ * One cross-source full-track match: the song of another provider that plays the whole of a
+ * song whose own provider hands out no audio. Only the identity is kept, never an audio URL:
+ * readers re-resolve the song and probe its address on every play, so a signed URL cannot go
+ * stale in the cache and a track that lost its full copy is noticed at probe time.
+ */
+export interface StoredCrossSourceAudioMatch {
+  key: string;
+  sourceProviderId: string;
+  sourceTrackId: string;
+  sourceDurationMs: number;
+  matchedProviderId: string;
+  matchedTrackId: string;
+  score: number;
+  fetchedAt: number;
+}
+
 export interface ThemeRegistryRecord {
   fingerprint: string;
   [key: string]: unknown;
@@ -49,6 +66,7 @@ export class AppDatabase extends Dexie {
   local_library_assignments!: Table<LocalLibraryAssignment, string>;
   local_cover_assets!: Table<LocalCoverAsset, string>;
   cachedTracks!: Table<StoredTrackPlayRecord, string>;
+  crossSourceAudioMatches!: Table<StoredCrossSourceAudioMatch, string>;
 
   constructor(name = APP_DATABASE_NAME) {
     super(name);
@@ -126,6 +144,23 @@ export class AppDatabase extends Dexie {
       local_library_assignments: 'songId, *artistEntityIds, albumEntityId, artistOrigin, albumOrigin',
       local_cover_assets: 'id',
       cachedTracks: 'key, providerId, trackId, fetchedAt',
+    });
+
+    // 1.1 adds the cross-source full-track match cache: one row per source song, holding the
+    // identity of the matched copy. No data migration: the table starts empty.
+    this.version(1.1).stores({
+      session: '',
+      api_cache: 'key',
+      user_cache: 'key',
+      media_cache: 'key',
+      metadata_cache: 'key',
+      local_music: 'id, localCoverAssetId',
+      theme_registry: 'fingerprint',
+      local_library_entities: 'id, kind, *normalizedAliases, mergedInto, needsReview, createdAt',
+      local_library_assignments: 'songId, *artistEntityIds, albumEntityId, artistOrigin, albumOrigin',
+      local_cover_assets: 'id',
+      cachedTracks: 'key, providerId, trackId, fetchedAt',
+      crossSourceAudioMatches: 'key, sourceProviderId, sourceTrackId, matchedProviderId, matchedTrackId, fetchedAt',
     });
 
     this.on('versionchange', event => {

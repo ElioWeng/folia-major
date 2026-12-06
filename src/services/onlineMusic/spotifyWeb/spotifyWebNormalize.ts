@@ -49,6 +49,21 @@ export function normalizeSpotifyWebSong(raw: unknown): UnifiedSong {
         },
     };
 }
+// 歌单与喜欢列表里的曲目包着一层 `{ track }`：本地曲目与已下架曲目没有可用的
+// track，播客单集也不是歌曲，都跳过；其余的按目录歌曲归一化。
+export function normalizeSpotifyWebPlaylistTrack(raw: unknown): UnifiedSong | null {
+    const item = record(raw);
+    const track: unknown = item.track;
+    if (!track || typeof track !== 'object') return null;
+    const trackRecord = record(track);
+    if (trackRecord.is_local === true) return null;
+    if (typeof trackRecord.type === 'string' && trackRecord.type !== 'track') return null;
+    try {
+        return normalizeSpotifyWebSong(track);
+    } catch {
+        return null;
+    }
+}
 export function normalizeSpotifyWebCollection(raw: unknown, type = 'playlist'): ProviderCollection {
     const item = record(raw);
     if (item.providerId === 'spotifyWeb') return item as ProviderCollection;

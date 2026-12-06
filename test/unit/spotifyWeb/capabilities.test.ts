@@ -8,13 +8,16 @@ import { track } from './fixtures';
 // Route B: browser-direct PKCE, live in the working tree; without a Client ID the
 // provider still reports itself as not configured.
 describe('Spotify Web account capabilities', () => {
-    it('declares search, external playback and auth only; no audio address, no lyrics from Spotify', () => {
+    it('declares search, external playback, auth, playlists and user library; audio stays detail-only, no lyrics from Spotify', async () => {
         expect(spotifyWebProvider.capabilities).toMatchObject({
             search: true, playback: false, externalPlayback: true, lyrics: false, auth: true,
-            wordByWordLyrics: false, userLibrary: false, playlists: false,
+            wordByWordLyrics: false, userLibrary: true, playlists: true,
             albums: false, artists: false, recommendations: false, mutations: false,
+            songDetail: true, searchLinkPaste: true, crossSourceAudioFirst: true,
         });
-        expect(spotifyWebProvider.playback).toBeUndefined();
+        // The playback member only looks a song up by id: it hands out no audio address.
+        expect(spotifyWebProvider.playback).toBeDefined();
+        await expect(spotifyWebProvider.playback!.getAudioSource(normalizeSpotifyWebSong(track()), 'standard')).resolves.toBeNull();
         expect(spotifyWebProvider.lyrics).toBeUndefined();
         expect(spotifyWebProvider.externalPlayback).toBeDefined();
     });
@@ -37,5 +40,8 @@ describe('Spotify Web account capabilities', () => {
     });
     it('is not a lyric source: its songs take lyrics from automatic matching', () => {
         expect(getPlatformLyricSource('spotifyWeb')).toBeUndefined();
+    });
+    it('asks other providers for a full-track copy first, in their declared priority order', () => {
+        expect(omni.getCrossSourceAudioProviders()).toEqual(['netease', 'qq', 'kugou', 'qishui']);
     });
 });

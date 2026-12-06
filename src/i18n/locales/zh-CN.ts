@@ -2023,7 +2023,16 @@ export default {
     "kindPlaylist": "歌单",
     "resultCount": "共 {{n}} 条",
     "trackCount": "{{n}} 首",
-    "playCount": "{{n}} 次播放"
+    "playCount": "{{n}} 次播放",
+    "pastePlaceholder": "粘贴{{provider}}的歌曲或歌单链接",
+    "pasteGo": "打开",
+    "pasteEmpty": "先粘贴一个歌曲或歌单链接",
+    "pasteNotFound": "找不到这首歌或这个歌单",
+    "pasteUnsupported": "这个链接不是该来源能打开的歌曲或歌单链接",
+    "pasteFailed": "解析失败，请检查网络后重试",
+    "pasteUnsupportedPodcast": "节目或播客链接暂不支持",
+    "pasteAddedTrack": "已加入队列",
+    "pasteOpenedPlaylist": "已打开歌单"
   },
   "personalFmMode": {
     "openPicker": "切换私人 FM 模式",
@@ -2196,6 +2205,7 @@ export default {
     "signInExpired": "{{provider}}登录凭证已过期",
     "signInRequired": "登录{{provider}}后才能播放这首歌",
     "noAudio": "{{provider}}未返回音频",
+    "noFullTrack": "没有可播放的完整版本",
     "audioUnplayable": "音频无法播放",
     "refused": "请求被{{provider}}拒绝",
     "noteCheckNetwork": "请检查网络",
@@ -2561,6 +2571,7 @@ export default {
     "spotify": "Spotify",
     "appleMusic": "Apple Music",
     "amll": "AMLLDB",
+    "lrclib": "LRCLIB",
   },
   "onlineProviderName": {
     "appleMusic": "Apple Music",
