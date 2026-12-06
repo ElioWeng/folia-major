@@ -14,7 +14,7 @@ import SearchCoverImage from '@/components/app/search/SearchCoverImage';
 
 const COVER = 'https://p4.music.126.net/abc/123.jpg';
 const DIRECT = 'https://p4.music.126.net/abc/123.jpg?param=120y120';
-const PROXY = '/api/cover?url=' + encodeURIComponent(DIRECT);
+const PROXY = '/api/lyric-proxy?coverUrl=' + encodeURIComponent(DIRECT);
 
 describe('SearchCoverImage', () => {
     let root: Root | null;

@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // test/unit/onlineMusic/coverProxy.test.ts
-// The cover proxy (`/api/cover`, api-ts/cover.ts): fetches a cover image server-side so a
+// The cover proxy (`/api/lyric-proxy?coverUrl=`, api-ts/lyric-proxy.ts): fetches a cover image server-side so a
 // client that cannot reach the CDN directly still sees the cover. Only cover CDNs are
 // allowed (NetEase / QQ / KuGou / KuWo); anything else is refused, and only an image
 // answer is proxied. The upstream fetch is replaced by a double — never a real request.
 
-import { createCoverHandler, MAX_COVER_PROXY_BYTES } from '../../../api-ts/cover';
-import type { CoverProxyFetch, CoverProxyFetchResponse, CoverProxyHttpRequest, CoverProxyHttpResponse } from '../../../api-ts/cover';
+import lyricProxyHandler from '../../../api-ts/lyric-proxy';
+import { createCoverHandler, MAX_COVER_PROXY_BYTES } from '../../../api-ts/lyric-proxy';
+import type { CoverProxyFetch, CoverProxyFetchResponse, CoverProxyHttpRequest, CoverProxyHttpResponse } from '../../../api-ts/lyric-proxy';
 
 const imageResponse = (body: Uint8Array, contentType = 'image/jpeg', status = 200): CoverProxyFetchResponse => ({
     ok: status >= 200 && status < 300,
@@ -53,7 +54,7 @@ describe('cover proxy', () => {
                 return imageResponse(jpeg);
             }) as CoverProxyFetch,
         });
-        const res = await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p4.music.126.net/abc/123.jpg?param=120y120'));
+        const res = await run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p4.music.126.net/abc/123.jpg?param=120y120'));
         expect(res.status).toBe(200);
         expect(res.headers['Content-Type']).toBe('image/jpeg');
         expect(res.headers['Cache-Control']).toContain('immutable');
@@ -72,7 +73,7 @@ describe('cover proxy', () => {
                     : imageResponse(jpeg);
             }) as CoverProxyFetch,
         });
-        const res = await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p3.music.126.net/abc/123.jpg?param=120y120'));
+        const res = await run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p3.music.126.net/abc/123.jpg?param=120y120'));
         expect(res.status).toBe(200);
         expect(seen).toEqual([
             'https://p3.music.126.net/abc/123.jpg?param=120y120',
@@ -85,7 +86,7 @@ describe('cover proxy', () => {
         const handler = createCoverHandler({
             fetchImpl: (async (url) => (url.includes('param=') ? imageResponse(big) : imageResponse(jpeg))) as CoverProxyFetch,
         });
-        const res = await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p4.music.126.net/abc/123.jpg?param=9999y9999'));
+        const res = await run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p4.music.126.net/abc/123.jpg?param=9999y9999'));
         expect(res.status).toBe(200);
         expect((res.body as Buffer).length).toBe(jpeg.length);
     });
@@ -94,27 +95,27 @@ describe('cover proxy', () => {
         const handler = createCoverHandler({
             fetchImpl: (async () => imageResponse(jpeg)) as CoverProxyFetch,
         });
-        const res = await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://evil.example/x.jpg'));
+        const res = await run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://evil.example/x.jpg'));
         expect(res.status).toBe(403);
         expect(JSON.parse(String(res.body)).error).toBe('forbidden_host');
     });
 
     it('requires a url and only http/https', async () => {
         const handler = createCoverHandler({ fetchImpl: (async () => imageResponse(jpeg)) as CoverProxyFetch });
-        expect((await run(handler, 'GET', '/api/cover')).status).toBe(400);
-        expect((await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('ftp://p1.music.126.net/x.jpg'))).status).toBe(400);
+        expect((await run(handler, 'GET', '/api/lyric-proxy')).status).toBe(400);
+        expect((await run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('ftp://p1.music.126.net/x.jpg'))).status).toBe(400);
     });
 
     it('answers 405 for non-GET', async () => {
         const handler = createCoverHandler({ fetchImpl: (async () => imageResponse(jpeg)) as CoverProxyFetch });
-        expect((await run(handler, 'POST', '/api/cover?url=' + encodeURIComponent('https://p1.music.126.net/x.jpg'))).status).toBe(405);
+        expect((await run(handler, 'POST', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p1.music.126.net/x.jpg'))).status).toBe(405);
     });
 
     it('answers 502 when the upstream has no image for either address', async () => {
         const handler = createCoverHandler({
             fetchImpl: (async () => imageResponse(new Uint8Array([1]), 'text/html', 404)) as CoverProxyFetch,
         });
-        const res = await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg?param=120y120'));
+        const res = await run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg?param=120y120'));
         expect(res.status).toBe(502);
     });
 
@@ -123,7 +124,7 @@ describe('cover proxy', () => {
         const handler = createCoverHandler({
             fetchImpl: (async () => imageResponse(big)) as CoverProxyFetch,
         });
-        const res = await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg'));
+        const res = await run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg'));
         expect(res.status).toBe(502);
         expect(JSON.parse(String(res.body)).error).toBe('upstream_too_large');
     });
@@ -150,7 +151,7 @@ describe('cover proxy', () => {
                     });
                 }) as CoverProxyFetch,
             });
-            const pending = run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg?param=120y120'));
+            const pending = run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg?param=120y120'));
             await vi.advanceTimersByTimeAsync(50);
             const res = await pending;
             expect(res.status).toBe(504);
@@ -172,7 +173,100 @@ describe('cover proxy', () => {
                 init?.signal?.addEventListener('abort', () => reject(error));
             })) as CoverProxyFetch,
         });
-        const res = await run(handler, 'GET', '/api/cover?url=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg'));
+        const res = await run(handler, 'GET', '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p1.music.126.net/abc/123.jpg'));
         expect(res.status).toBe(504);
+    });
+});
+
+describe('lyric relay dispatch', () => {
+    // The relay's default export sends ?coverUrl= to the cover handler and ?url=
+    // to the lyric branch; a cover request must never be forwarded as a lyric one.
+    type RelayCaptured = {
+        status: number;
+        headers: Record<string, string>;
+        body: string | Uint8Array | undefined;
+        json: unknown;
+    };
+
+    const runRelay = async (
+        method: string,
+        url: string,
+        fetchStub: (input: string, init?: { signal?: AbortSignal }) => Promise<unknown>,
+    ): Promise<RelayCaptured> => {
+        const captured: RelayCaptured = { status: 0, headers: {}, body: undefined, json: undefined };
+        const req: Record<string, unknown> = {
+            method,
+            url,
+            query: Object.fromEntries(new URL(url, 'http://localhost').searchParams.entries()),
+            headers: {},
+        };
+        const res: Record<string, unknown> = {
+            setHeader: (key: string, value: string) => { captured.headers[key] = value; },
+            status: (status: number) => {
+                captured.status = status;
+                return {
+                    end: (body?: unknown) => { captured.body = body as Uint8Array | undefined; },
+                    json: (body: unknown) => { captured.json = body; },
+                    send: (body: unknown) => { captured.body = body as Uint8Array | undefined; },
+                };
+            },
+            writeHead: (status: number, headers?: Record<string, string>) => {
+                captured.status = status;
+                Object.assign(captured.headers, headers ?? {});
+            },
+            end: (body?: string | Uint8Array) => { captured.body = body; },
+        };
+        vi.stubGlobal('fetch', fetchStub);
+        try {
+            await lyricProxyHandler(req, res);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+        return captured;
+    };
+
+    it('routes ?coverUrl= to the cover handler', async () => {
+        const out = await runRelay(
+            'GET',
+            '/api/lyric-proxy?coverUrl=' + encodeURIComponent('https://p4.music.126.net/abc/123.jpg'),
+            async () => imageResponse(jpeg),
+        );
+        expect(out.status).toBe(200);
+        expect(out.headers['Content-Type']).toBe('image/jpeg');
+        expect(out.body).toBeInstanceOf(Buffer);
+    });
+
+    it('routes ?url= to the lyric branch', async () => {
+        const out = await runRelay(
+            'GET',
+            '/api/lyric-proxy?url=' + encodeURIComponent('https://u.y.qq.com/cgi-bin/musicu.fcg'),
+            async () => ({
+                ok: true,
+                status: 200,
+                headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'application/json' : null) },
+                json: async () => ({ code: 0 }),
+                arrayBuffer: async () => new ArrayBuffer(0),
+            }),
+        );
+        expect(out.status).toBe(200);
+        expect(out.json).toEqual({ code: 0 });
+    });
+
+    it('does not let a coverUrl nested inside the lyric url switch branches', async () => {
+        // The ?url= value itself contains an encoded ?coverUrl=; the outer query has no
+        // coverUrl, so this must stay on the lyric branch.
+        const out = await runRelay(
+            'GET',
+            '/api/lyric-proxy?url=' + encodeURIComponent('https://u.y.qq.com/x?coverUrl=https%3A%2F%2Fp1.music.126.net%2Fa.jpg'),
+            async () => ({
+                ok: true,
+                status: 200,
+                headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'application/json' : null) },
+                json: async () => ({ code: 0 }),
+                arrayBuffer: async () => new ArrayBuffer(0),
+            }),
+        );
+        expect(out.status).toBe(200);
+        expect(out.json).toEqual({ code: 0 });
     });
 });

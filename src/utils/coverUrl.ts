@@ -162,11 +162,11 @@ export const getSizedCoverUrl = (url: string | null | undefined, size: number): 
 };
 
 /**
- * Same-origin cover proxy (`/api/cover`): the deployment fetches the image server-side and hands it
+ * Same-origin cover proxy (`/api/lyric-proxy?coverUrl=`): the deployment fetches the image server-side and hands it
  * back, so a cover the client cannot reach directly (a CDN the client's network refuses) still
  * displays. Only meaningful on the web build — the desktop build has no such route.
  */
-export const getCoverProxyUrl = (url: string): string => `/api/cover?url=${encodeURIComponent(url)}`;
+export const getCoverProxyUrl = (url: string): string => `/api/lyric-proxy?coverUrl=${encodeURIComponent(url)}`;
 
 /**
  * Widths a card is allowed to ask for. The steps double, so a box has to change gear by a factor
