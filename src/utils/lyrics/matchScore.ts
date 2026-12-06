@@ -46,14 +46,39 @@ export function normalizeLyricMatchText(value: string): string {
         .trim();
 }
 
+// A version marker names the kind of version a title is (a DJ cut, a remix, a live take):
+// the word itself, lowercased, so "DJ版" and "DJ高燃版" are both the "dj" kind while the
+// bare original has no kind at all. A DJ/remix/version track must never be served the
+// original's lyrics, so the auto-match uses this to tell a version from its original.
+const VERSION_MARKER_PATTERN = /(instrumental|inst|off\s*vocal|karaoke|remix|mix|dj|version|ver\.?|cover|live|edit|arrange|伴奏|电音|カラオケ|インスト|リミックス|remaster|remastered)/iu;
+
+export function getVersionKind(title: string): string | null {
+    const match = VERSION_MARKER_PATTERN.exec(title);
+    return match ? match[0].toLowerCase().replace(/\.$/, '') : null;
+}
+
+export function isVersionTrackTitle(title: string): boolean {
+    return getVersionKind(title) !== null;
+}
+
+// A structural version re-times and re-structures the song (a DJ cut, a remix, an
+// electronic rework): its speed differs from the original's, so the original's lyrics
+// are wrong for it by tens of seconds. A live take or a cover keeps the song's words
+// and roughly its timing, so those are not structural versions here.
+const STRUCTURAL_VERSION_KINDS = new Set(['dj', 'remix', 'mix', '电音', 'リミックス']);
+
+export function isStructuralVersionTitle(title: string): boolean {
+    const kind = getVersionKind(title);
+    return kind !== null && STRUCTURAL_VERSION_KINDS.has(kind);
+}
+
 function normalizeTitleForMatch(value: string): string {
-    const versionMarkerPattern = /(instrumental|inst|off\s*vocal|karaoke|remix|mix|dj|version|ver\.?|cover|live|edit|arrange|伴奏|电音|カラオケ|インスト|リミックス|remaster|remastered)/iu;
     return normalizeLyricMatchText(
         value
             .replace(/[\(\[（【]\s*(feat|featuring|ft)\.?\s+[^\)\]）】]+[\)\]）】]/giu, '')
             .replace(/\b(feat|featuring|ft)\.?\s+.+$/iu, '')
             .replace(/[\(\[（【]([^\)\]）】]+)[\)\]）】]/gu, (match, content: string) => {
-                return versionMarkerPattern.test(content) ? match : '';
+                return VERSION_MARKER_PATTERN.test(content) ? match : '';
             })
     );
 }

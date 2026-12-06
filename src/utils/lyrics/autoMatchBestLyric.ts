@@ -6,7 +6,7 @@ import { fetchLrclibLyrics } from './providers/lrclibProvider';
 import { applyChorusRangesByTime } from './chorusEffects';
 import type { ChorusRange } from './chorusEffects';
 import { normalizeLyricMatchDurationMs } from './duration';
-import { calculateMatchScoreDetails } from './matchScore';
+import { calculateMatchScoreDetails, getVersionKind, isStructuralVersionTitle } from './matchScore';
 import { buildLyricSearchQuery } from './searchQuery';
 import { buildLyricSourceOrder } from './sourcePriority';
 import { resolveProviderLyricsChorus } from './chorusResolver';
@@ -111,7 +111,23 @@ function selectBestCandidate(
         // replacement, so a missing duration fails the match instead of passing.
         && details.durationMatched !== null;
 
-    const scored = songs
+    // A DJ/remix/version track must never be served the original artist's lyrics: the
+    // lyrics have to be the version's own, timed to its own speed. A candidate whose title
+    // carries no version marker of the target's kind is the original (or another version),
+    // so it is not a candidate at all here, whatever its score says. The target's own
+    // version on another platform still passes: same kind, same artist, same duration.
+    // This only binds structural versions (a DJ cut, a remix): a live take keeps the
+    // song's words and roughly its timing, so it is matched as before.
+    const targetVersionKind = isStructuralVersionTitle(target.title) ? getVersionKind(target.title) : null;
+    const versionSongs = targetVersionKind === null
+        ? songs
+        : songs.filter(song => getVersionKind(song.name || '') === targetVersionKind);
+    if (targetVersionKind !== null && versionSongs.length === 0) {
+        console.log(`[autoMatchBestLyric] Skipping ${source} candidates because none is the same "${targetVersionKind}" version as "${target.title}"`);
+        return null;
+    }
+
+    const scored = versionSongs
         .slice(0, AUTO_MATCH_SEARCH_LIMIT)
         .map(song => ({
             song,
@@ -184,6 +200,13 @@ async function matchUnderArtist(
     const normalizedDurationMs = normalizeLyricMatchDurationMs(durationMs);
     console.log(`[autoMatchBestLyric] Initiating best lyric auto-match for "${searchQuery}" (Duration: ${normalizedDurationMs}ms)`);
     const targetSong = { title, artist, album: options.album, durationMs: normalizedDurationMs };
+    // A DJ/remix/version track is only ever served a lyric timed to its own version: a
+    // line-level lyric for a version is often a stretched copy of the original's timeline
+    // (the database never timed it to the DJ cut), so it is not kept as the fallback here.
+    // Only a word-by-word lyric for the same version can win; otherwise there is no lyric.
+    // This only binds structural versions (a DJ cut, a remix); a live take keeps the
+    // song's words and roughly its timing, so it is matched as before.
+    const isVersionTarget = isStructuralVersionTitle(title);
     const providerCandidate = options.providerCandidate ?? (options.neteaseCandidate ? {
         providerId: 'netease' as const,
         song: {
@@ -383,8 +406,12 @@ async function matchUnderArtist(
             console.log(`[autoMatchBestLyric] Found accepted ${source} lyric match!`);
             return match;
         }
-        lineByLineFallback ??= match;
-        console.log(`[autoMatchBestLyric] Keeping ${source} line-by-line lyrics as fallback while checking for word-by-word lyrics.`);
+        if (!isVersionTarget) {
+            lineByLineFallback ??= match;
+            console.log(`[autoMatchBestLyric] Keeping ${source} line-by-line lyrics as fallback while checking for word-by-word lyrics.`);
+        } else {
+            console.log(`[autoMatchBestLyric] Not keeping ${source} line-by-line lyrics as fallback for a version track.`);
+        }
         return null;
     };
 
@@ -399,7 +426,9 @@ async function matchUnderArtist(
                     if (result.lyrics.isWordByWord) {
                         return result;
                     }
-                    lineByLineFallback ??= result;
+                    if (!isVersionTarget) {
+                        lineByLineFallback ??= result;
+                    }
                 }
             }
         }
@@ -415,7 +444,9 @@ async function matchUnderArtist(
             if (result.lyrics.isWordByWord) {
                 return result;
             }
-            lineByLineFallback ??= result;
+            if (!isVersionTarget) {
+                lineByLineFallback ??= result;
+            }
         }
         console.log('[autoMatchBestLyric] AMLLDB auto probe finished after NCM miss; QQ AMLLDB probing is reserved for manual matching.');
         return null;
@@ -452,7 +483,9 @@ async function matchUnderArtist(
         if (fetched.lyrics.isWordByWord) {
             return match;
         }
-        lineByLineFallback ??= match;
+        if (!isVersionTarget) {
+            lineByLineFallback ??= match;
+        }
         return null;
     };
 
@@ -541,7 +574,15 @@ export async function autoMatchBestLyric(
         // An original name leaves the bracketed part out, and that may be what said the song is the
         // backing track: the match score keeps such markers apart, the alias would lose them.
         const dropsInstrumental = alias !== null && INSTRUMENTAL_MARKER.test(title) && !INSTRUMENTAL_MARKER.test(alias.title);
-        if (alias && alias.title !== title && !dropsInstrumental) {
+        // The same holds for a structural version: an alias that drops the version marker
+        // (a DJ cut listed under its bare original name, say) would match the original's
+        // lyrics, which a DJ/remix track must never be served. Skip the alias when it loses
+        // the target's version kind. A live take keeps the song's words, so its alias is
+        // still asked.
+        const dropsVersion = alias !== null
+            && isStructuralVersionTitle(title)
+            && getVersionKind(alias.title) !== getVersionKind(title);
+        if (alias && alias.title !== title && !dropsInstrumental && !dropsVersion) {
             console.log(`[autoMatchBestLyric] Searching again as "${alias.title}" by "${alias.artist}"`);
             const result = await matchUnderArtist(alias.title, alias.artist, durationMs, { ...options, album: alias.album || options.album });
             if (result && (!match || (!result.isPureMusic && result.lyrics.isWordByWord))) return result;

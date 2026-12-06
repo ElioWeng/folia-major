@@ -1149,4 +1149,88 @@ describe('autoMatchBestLyric', () => {
             expect(searchQQLyricsMock).toHaveBeenCalledTimes(1);
         });
     });
+
+    describe('a DJ/remix/version track', () => {
+        const djTarget = {
+            title: '光年之外(DJ版)',
+            artist: '曲无忆',
+            durationMs: 229224,
+            album: '未知-曲无忆',
+        };
+        const djOwnLyrics = createLyrics(false);
+        const djCandidate = {
+            id: 3445535362,
+            lyrics: djOwnLyrics,
+            chorusRanges: [],
+        };
+        const spyKugouDj = (items: any[]) => {
+            const kugouProvider = getOnlineMusicProvider('kugou')!;
+            const search = vi.spyOn(kugouProvider.search!, 'searchSongs').mockResolvedValue({
+                items,
+                hasMore: false,
+                nextOffset: items.length,
+            });
+            vi.spyOn(kugouProvider.lyrics!, 'getLyrics').mockResolvedValue({ lyrics: createLyrics(true), isPureMusic: false });
+            return search;
+        };
+
+        it('never serves the original artist\'s lyrics, nor another DJ version\'s: no lyric when only those exist', async () => {
+            searchQQLyricsMock.mockResolvedValue([
+                { id: 369658153, name: '光年之外', durationMs: 235505, artists: [{ id: 1, name: 'G.E.M.邓紫棋' }], album: { id: 0, name: '' }, qqMid: 'orig-mid' },
+            ]);
+            fetchQQLyricsMock.mockResolvedValue(createLyrics(true));
+            const kugouSearch = spyKugouDj([{
+                id: 'A2EC2F04',
+                name: '光年之外 (DJ高燃版)',
+                durationMs: 220000,
+                artists: [{ id: 1, name: 'DJ冬至' }],
+                album: { id: 0, name: '' },
+                kgHash: 'dj-hash',
+                sourceRef: { kind: 'online', providerId: 'kugou', mediaId: 'A2EC2F04' },
+            }]);
+
+            const result = await autoMatchBestLyric(djTarget.title, djTarget.artist, djTarget.durationMs, {
+                album: djTarget.album,
+                preferredSource: 'netease',
+                neteaseCandidate: djCandidate,
+            });
+
+            expect(result).toBeNull();
+            expect(kugouSearch).toHaveBeenCalled();
+            kugouSearch.mockRestore();
+        });
+
+        it('accepts the same DJ version\'s word-by-word lyrics from another platform', async () => {
+            searchQQLyricsMock.mockResolvedValue([
+                { id: 201, name: '光年之外(DJ版)', durationMs: 229224, artists: [{ id: 1, name: '曲无忆' }], album: { id: 0, name: '未知-曲无忆' }, qqMid: 'dj-mid' },
+            ]);
+            fetchQQLyricsMock.mockResolvedValue(createLyrics(true));
+
+            const result = await autoMatchBestLyric(djTarget.title, djTarget.artist, djTarget.durationMs, {
+                album: djTarget.album,
+                preferredSource: 'netease',
+                neteaseCandidate: djCandidate,
+            }) as any;
+
+            expect(result).not.toBeNull();
+            expect(result.source).toBe('qq');
+            expect(result.id).toBe(201);
+        });
+
+        it('keeps the DJ track\'s own word-by-word lyrics', async () => {
+            const result = await autoMatchBestLyric(djTarget.title, djTarget.artist, djTarget.durationMs, {
+                album: djTarget.album,
+                preferredSource: 'netease',
+                neteaseCandidate: {
+                    id: 3445535362,
+                    lyrics: createLyrics(true),
+                    chorusRanges: [],
+                },
+            }) as any;
+
+            expect(result).not.toBeNull();
+            expect(result.source).toBe('netease');
+            expect(result.id).toBe(3445535362);
+        });
+    });
 });

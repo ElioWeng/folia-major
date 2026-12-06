@@ -5,6 +5,7 @@ import { isPureMusicLyricText } from '../utils/lyrics/pureMusic';
 import { readCachedPlaybackLyrics } from './onlineMusic/cachedPlaybackLyrics';
 import { loadOnlineLyricsState, markOnlineLyricsPureMusic, resolveOnlineLyrics, resolveOnlineLyricsPureMusic, saveOnlineLyricsState } from '../utils/onlineLyricsState';
 import { autoMatchBestLyric } from '../utils/lyrics/autoMatchBestLyric';
+import { isStructuralVersionTitle } from '../utils/lyrics/matchScore';
 import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
 import { settlesOnOwnWordTiming } from '../utils/lyrics/ownWordTiming';
 import { createSafeObjectUrl } from '../utils/blobGuards';
@@ -297,6 +298,17 @@ export async function loadOnlineSongLyrics(
   const settingsLyricSettings = useLyricSettingsStore.getState();
     const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && !onlineLyricsState?.hasOnlineOverride
         && !keepsOwnWordByWord(parsedLyrics);
+
+    // A DJ/remix/version track is only ever served a lyric timed to its own version. Its own
+    // line-level lyric is often a stretched copy of the original's timeline (the database
+    // never timed it to the DJ cut), so it is not handed over while the auto-match looks for
+    // a word-by-word lyric for this version; when none turns up, there is no lyric rather
+    // than a mistimed one. A word-by-word own lyric is trusted and shown as usual. This only
+    // binds structural versions (a DJ cut, a remix); a live take keeps the song's words and
+    // roughly its timing, so it is shown as before.
+    if (shouldAutoMatch && isStructuralVersionTitle(song.name) && parsedLyrics && !parsedLyrics.isWordByWord) {
+        resolvedLyrics = null;
+    }
 
     if (shouldAutoMatch) {
         // The lyrics in hand are already displayable, so hand them over and report done BEFORE the

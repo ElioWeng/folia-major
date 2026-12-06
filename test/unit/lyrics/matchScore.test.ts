@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateMatchScore, calculateMatchScoreDetails, normalizeLyricMatchText } from '@/utils/lyrics/matchScore';
+import { calculateMatchScore, calculateMatchScoreDetails, getVersionKind, isStructuralVersionTitle, isVersionTrackTitle, normalizeLyricMatchText } from '@/utils/lyrics/matchScore';
 
 // test/unit/lyrics/matchScore.test.ts
 
@@ -239,6 +239,33 @@ describe('calculateMatchScore', () => {
         expect(details.titleMatched).toBe(true);
         expect(details.artistMatched).toBe(true);
         expect(details.score).toBeGreaterThanOrEqual(95);
+    });
+});
+
+describe('getVersionKind / isVersionTrackTitle', () => {
+    it('names the DJ kind for DJ cuts and none for the bare original', () => {
+        expect(getVersionKind('光年之外(DJ版)')).toBe('dj');
+        expect(getVersionKind('光年之外 (DJ高燃版)')).toBe('dj');
+        expect(getVersionKind('光年之外')).toBeNull();
+        expect(isVersionTrackTitle('光年之外(DJ版)')).toBe(true);
+        expect(isVersionTrackTitle('光年之外')).toBe(false);
+    });
+
+    it('names other version kinds (remix, live, cover, 电音)', () => {
+        expect(getVersionKind('Song (Remix)')).toBe('remix');
+        expect(getVersionKind('Song (Live)')).toBe('live');
+        expect(getVersionKind('Song (Cover)')).toBe('cover');
+        expect(getVersionKind('Song 电音版')).toBe('电音');
+        expect(getVersionKind('Song')).toBeNull();
+    });
+
+    it('treats only speed-changing versions (DJ, remix, 电音) as structural', () => {
+        expect(isStructuralVersionTitle('光年之外(DJ版)')).toBe(true);
+        expect(isStructuralVersionTitle('Song (Remix)')).toBe(true);
+        expect(isStructuralVersionTitle('Song 电音版')).toBe(true);
+        expect(isStructuralVersionTitle('夜に駆ける (Live)')).toBe(false);
+        expect(isStructuralVersionTitle('Song (Cover)')).toBe(false);
+        expect(isStructuralVersionTitle('光年之外')).toBe(false);
     });
 });
 
