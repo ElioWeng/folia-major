@@ -14,8 +14,16 @@ import {
     openSpotifyWebLoginPage,
     readSpotifyWebSession,
 } from '@/services/onlineMusic/spotifyWeb/spotifyWebAuth';
+import { navigateThisTabTo } from '@/utils/system/outsideLink';
 import { spotifyWebProvider } from '@/services/onlineMusic/spotifyWeb/spotifyWebProvider';
 import { tokenResponse } from './fixtures';
+
+// jsdom 的 window.location.assign 不能被 spy（不可配置的属性），所以同标签页
+// 跳转走 `outsideLink` 的 `navigateThisTabTo`，这里只替掉它，其余保持原样。
+vi.mock('@/utils/system/outsideLink', async (importOriginal) => {
+    const original = await importOriginal<typeof import('@/utils/system/outsideLink')>();
+    return { ...original, navigateThisTabTo: vi.fn() };
+});
 
 // Browser-direct PKCE: verifier/challenge generation, the authorize URL, the redirect
 // drain and token refresh — all with a fake Client ID and mocked fetch, never a real
@@ -41,6 +49,7 @@ describe('Spotify Web browser-direct PKCE', () => {
     beforeEach(() => {
         vi.stubEnv('VITE_SPOTIFY_CLIENT_ID', 'fake-client-id');
         vi.stubGlobal('fetch', vi.fn());
+        vi.mocked(navigateThisTabTo).mockClear();
         window.history.replaceState(null, '', '/');
     });
 
@@ -71,7 +80,7 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(checkSpotifyWebLogin('another-state')).toEqual({ state: 'expired' });
     });
 
-    it('builds the authorize URL with the six scopes and the fixed redirect URI', async () => {
+    it('builds the authorize URL with the six scopes and this origin as the redirect URI', async () => {
         const { key, challenge } = await createSpotifyWebLogin();
         const url = new URL(getSpotifyWebAuthorizeUrl(key, challenge));
         expect(`${url.origin}${url.pathname}`).toBe('https://accounts.spotify.com/authorize');
@@ -80,21 +89,42 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(url.searchParams.get('scope')).toBe('streaming user-read-email user-read-private user-modify-playback-state playlist-read-private user-library-read');
         expect(url.searchParams.get('code_challenge_method')).toBe('S256');
         expect(url.searchParams.get('code_challenge')).toBe(challenge);
-        expect(url.searchParams.get('redirect_uri')).toBe('https://folia-major-rho-topaz.vercel.app/');
+        // 回跳地址取运行时的 origin：PKCE 记录按 origin 存在 localStorage 里，
+        // 回跳必须回到同一个 origin 才能换到 token。
+        expect(url.searchParams.get('redirect_uri')).toBe(`${window.location.origin}/`);
         expect(url.searchParams.get('state')).toBe(key);
     });
 
-    it('opens the authorize page for the login that was started, and not for another key', async () => {
+    it('navigates this tab to the authorize page in the web build, and does not open a popup', async () => {
+        const navigate = vi.mocked(navigateThisTabTo);
         const open = vi.fn();
-        open.mockReturnValue({} as Window);
         window.open = open as unknown as typeof window.open;
         const { key } = await createSpotifyWebLogin();
         await openSpotifyWebLoginPage(key);
-        expect(open).toHaveBeenCalledTimes(1);
-        expect(String(open.mock.calls[0]?.[0])).toContain('https://accounts.spotify.com/authorize?');
-        expect(open.mock.calls[0]?.[1]).toBe('_blank');
+        // 同标签页跳转：不需要手势、不会被 iOS Safari 的弹窗拦截挡掉。
+        expect(navigate).toHaveBeenCalledTimes(1);
+        expect(String(navigate.mock.calls[0]?.[0])).toContain('https://accounts.spotify.com/authorize?');
+        expect(open).not.toHaveBeenCalled();
         await expect(openSpotifyWebLoginPage('another-state')).rejects.toMatchObject({ code: 'unavailable', providerId: 'spotifyWeb' });
-        expect(open).toHaveBeenCalledTimes(1);
+        expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
+    it('hands the authorize page to the system browser in the desktop build', async () => {
+        const openExternalUrl = vi.fn().mockResolvedValue(undefined);
+        (window as unknown as { electron: unknown }).electron = { openExternalUrl };
+        const navigate = vi.mocked(navigateThisTabTo);
+        const open = vi.fn();
+        window.open = open as unknown as typeof window.open;
+        try {
+            const { key } = await createSpotifyWebLogin();
+            await openSpotifyWebLoginPage(key);
+            expect(openExternalUrl).toHaveBeenCalledTimes(1);
+            expect(String(openExternalUrl.mock.calls[0]?.[0])).toContain('https://accounts.spotify.com/authorize?');
+            expect(navigate).not.toHaveBeenCalled();
+            expect(open).not.toHaveBeenCalled();
+        } finally {
+            delete (window as unknown as { electron?: unknown }).electron;
+        }
     });
 
     it('ignores a page load that is not a Spotify callback', async () => {
@@ -159,7 +189,7 @@ describe('Spotify Web browser-direct PKCE', () => {
         const body = new URLSearchParams(String(call[1]?.body ?? ''));
         expect(body.get('grant_type')).toBe('authorization_code');
         expect(body.get('code')).toBe('fake-code');
-        expect(body.get('redirect_uri')).toBe('https://folia-major-rho-topaz.vercel.app/');
+        expect(body.get('redirect_uri')).toBe(`${window.location.origin}/`);
         expect(body.get('client_id')).toBe('fake-client-id');
         expect(body.get('code_verifier')).toMatch(/^[A-Za-z0-9]{64}$/);
         expect(checkSpotifyWebLogin(key)).toEqual({ state: 'confirmed' });

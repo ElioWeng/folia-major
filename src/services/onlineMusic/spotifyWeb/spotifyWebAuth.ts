@@ -2,12 +2,13 @@
 // Spotify Web 的浏览器直连 PKCE 授权（路线 B）：没有后端，token 直接放在浏览器里。
 //
 // 流程：`createSpotifyWebLogin` 用 WebCrypto 生成 PKCE verifier / challenge 与一个
-// state，verifier 存在 localStorage；`openSpotifyWebLoginPage` 打开 Spotify 的授权页；
-// Spotify 回跳到部署域名根路径并带 `?code=…&state=…`，应用启动时
-// `drainSpotifyWebRedirect` 读到它并向 `accounts.spotify.com/api/token` 换 token。
-// 授权页在新标签页打开、回跳也在新标签页处理，sessionStorage 按标签页隔离、
-// 回跳页读不到发起页的记录，所以 PKCE 记录不能放 sessionStorage，改放 localStorage
-//（与会话同一套存储，键不变）。
+// state，verifier 存在 localStorage；`openSpotifyWebLoginPage` 打开 Spotify 的授权页
+// （桌面版交给系统浏览器，网页版直接在本标签页跳转——`window.open` 在 iOS Safari
+// 上会被弹窗拦截挡掉，见 `openSpotifyWebLoginPage`）；Spotify 回跳到这次运行的
+// origin 根路径并带 `?code=…&state=…`，应用启动时 `drainSpotifyWebRedirect` 读到它
+// 并向 `accounts.spotify.com/api/token` 换 token。回跳地址取运行时的 origin（不是
+// 写死的生产地址），因为 PKCE 记录按 origin 存在 localStorage 里，回跳必须回到
+// 同一个 origin 才能换到 token；用前须把该 origin 登记进 Spotify 开发者应用。
 // access token（1 小时）与 refresh token 经 storagePrimitives 存 localStorage，
 // token 的值绝不写进日志；换不到新 token 时回到未登录。
 //
@@ -20,12 +21,31 @@
 import type { LoginState } from '../../../types/onlineMusic';
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import { getStoredString, removeStoredKey, setStoredString } from '../../../stores/storagePrimitives';
-import { openOutsideLink } from '../../../utils/system/outsideLink';
+import { navigateThisTabTo, openOutsideLink, opensThroughDesktopApp } from '../../../utils/system/outsideLink';
 
 /** Spotify 授权端点（accounts.spotify.com）。 */
 export const SPOTIFY_WEB_ACCOUNTS_BASE = 'https://accounts.spotify.com';
-/** 固定回跳地址：部署域名根路径，须与 Spotify 开发者应用里登记的一致。 */
+/**
+ * 回跳地址的后备值：生产部署域名根路径。正常运行时回跳地址取当前页面的
+ * origin（见 `getSpotifyWebRedirectUri`），这个常量只在没有 `window` 的
+ * 环境（测试、服务端）里用。
+ */
 export const SPOTIFY_WEB_REDIRECT_URI = 'https://folia-major-rho-topaz.vercel.app/';
+
+/**
+ * 这次运行的回跳地址：当前页面的 origin 根路径。Spotify 只认开发者应用里
+ * 登记过的回跳地址，且回跳必须回到 PKCE 记录所在的那一个 origin（localStorage
+ * 按 origin 隔离）——写死生产地址时，在预览站上登录会回跳到生产站，那边的
+ * localStorage 里没有这次登录的 PKCE 记录，换 token 换不到，登录永远等不到
+ * 结果。所以用运行时的 origin，使用前须把该地址登记进 Spotify 开发者应用
+ * （预览站：`https://folia-major-git-preview-lg-ui-wengzikang.vercel.app/`）。
+ */
+export const getSpotifyWebRedirectUri = (): string => {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+        return `${window.location.origin}/`;
+    }
+    return SPOTIFY_WEB_REDIRECT_URI;
+};
 
 /**
  * 权限：播放（Web Playback SDK 需要 `streaming`，启动播放的 Web API
@@ -223,7 +243,7 @@ export const getSpotifyWebAuthorizeUrl = (state: string, challenge: string): str
         scope: SPOTIFY_WEB_SCOPES,
         code_challenge_method: 'S256',
         code_challenge: challenge,
-        redirect_uri: SPOTIFY_WEB_REDIRECT_URI,
+        redirect_uri: getSpotifyWebRedirectUri(),
         state,
     });
     return `${SPOTIFY_WEB_ACCOUNTS_BASE}/authorize?${params.toString()}`;
@@ -256,7 +276,18 @@ export const openSpotifyWebLoginPage = async (key: string): Promise<void> => {
     // The challenge is derived from the stored verifier, so it is recomputed here
     // rather than stored alongside it.
     const challenge = await spotifyWebCodeChallenge(pkce.verifier);
-    await openOutsideLink(getSpotifyWebAuthorizeUrl(key, challenge));
+    const url = getSpotifyWebAuthorizeUrl(key, challenge);
+    if (opensThroughDesktopApp()) {
+        // 桌面版：把地址交给系统浏览器（普通链接会在应用自己的窗口里打开）。
+        await openOutsideLink(url);
+        return;
+    }
+    // 网页版：直接在本标签页跳转到 Spotify。`window.open` 在 iOS Safari 上会被
+    // 弹窗拦截挡掉——从点登录到这里经过两次 WebCrypto 异步计算，早已不在点的
+    // 那个手势里，`window.open` 返回 null，登录窗口就会报「无法打开浏览器」。
+    // 同标签页跳转不需要手势、不会被拦截；PKCE 记录在 localStorage 里，回跳
+    // 回来还在，`drainSpotifyWebRedirect` 会在启动时换 token。
+    navigateThisTabTo(url);
 };
 
 /** Clear a stale login-denied marker left behind when a login round ends
@@ -350,7 +381,7 @@ const exchangeSpotifyWebCode = async (code: string, verifier: string): Promise<v
     const exchanged = await postToken({
         grant_type: 'authorization_code',
         code,
-        redirect_uri: SPOTIFY_WEB_REDIRECT_URI,
+        redirect_uri: getSpotifyWebRedirectUri(),
         client_id: getSpotifyWebClientId(),
         code_verifier: verifier,
     });

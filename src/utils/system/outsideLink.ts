@@ -23,3 +23,14 @@ export const openOutsideLink = async (url: string): Promise<void> => {
         throw new Error('window.open returned null: the browser blocked the new tab');
     }
 };
+
+/**
+ * Navigates this tab to `url`. Unlike `openOutsideLink`, this never opens a new
+ * tab, so it is never blocked by a popup blocker and needs no user gesture —
+ * use it when the flow must leave this page and come back here (an OAuth
+ * authorize redirect whose return lands back on this origin). The caller must
+ * not expect to run after this returns: the page unloads.
+ */
+export const navigateThisTabTo = (url: string): void => {
+    window.location.assign(url);
+};
