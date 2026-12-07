@@ -1315,7 +1315,12 @@ export const kugouProvider: OnlineMusicProvider = {
                         const actual = indexed ? levels[index] : actualKugouQuality(payload, quality);
                         const replayGain = replayGainOf(payload);
                         bestSource = { url, fetchedAt: Date.now(), quality: actual, ...(replayGain ? { replayGain } : {}) };
-                        if (kugouQualityRank[actual] >= kugouQualityRank[quality]) return bestSource;
+                        if (kugouQualityRank[actual] >= kugouQualityRank[quality]) {
+                            // Whole by construction here (isKugouPreview above): note it, so
+                            // the row's verdict does not wait on the shared resolver.
+                            noteConfirmedPlaybackStatus(song, 'free-full');
+                            return bestSource;
+                        }
                     }
                 } catch (error) {
                     // A failed optional VIP request must not hide the ordinary playback path.
@@ -1415,7 +1420,13 @@ export const kugouProvider: OnlineMusicProvider = {
                 }
             }
 
-            if (bestSource) return bestSource;
+            if (bestSource) {
+                // A trial can reach here as the best of a downgraded chain (the early
+                // returns above are the only other exits, and both note): without this
+                // the verdict is never recorded for it, and the row never says so.
+                noteConfirmedPlaybackStatus(song, bestSource.preview === true ? 'premium-required' : 'free-full');
+                return bestSource;
+            }
 
             // The collection page has a distinct playback context for songs already saved by the account.
             if (sourceRef?.variant !== 'cloud' && !songUrlChainStopped) {
@@ -1427,6 +1438,9 @@ export const kugouProvider: OnlineMusicProvider = {
                     const payload: unknown = Array.isArray(data) ? data[0] : data;
                     const url = audioUrlOf(valueOf(payload, 'play_url', 'playUrl', 'url'));
                     if (url && !isKugouTrial(payload)) {
+                        // Whole by construction here (the trial guard above): note it, so
+                        // the row's verdict does not wait on the shared resolver.
+                        noteConfirmedPlaybackStatus(song, 'free-full');
                         return { url, fetchedAt: Date.now(), quality: 'standard' };
                     }
                 } catch (error) {
@@ -1442,15 +1456,24 @@ export const kugouProvider: OnlineMusicProvider = {
                     const legacyResponse = await requestKugouLegacyPlayInfo(hash);
                     const legacyUrl = audioUrlOf(valueOf(legacyResponse, 'url') ?? valueOf(dataOf(legacyResponse), 'url'))
                         ?? audioUrlOf(valueOf(legacyResponse, 'backup_url') ?? valueOf(dataOf(legacyResponse), 'backup_url'));
+                    const legacyPayload: unknown = dataOf(legacyResponse) ?? legacyResponse;
+                    const legacyIsTrial = isKugouTrial(legacyPayload);
                     if (legacyUrl) {
                         console.info('[KuGouProvider] playback:url-resolved-legacy', {
                             hash,
                             requestedQuality: quality,
                         });
+                        // The old mobile endpoint can hand out a trial clip the same way
+                        // /song/url does: without the trial check (and the verdict) it
+                        // played as a whole song and was recorded as one. A trial is
+                        // marked as a clip here, so playback labels it and the
+                        // cross-source probe refuses it.
+                        noteConfirmedPlaybackStatus(song, legacyIsTrial ? 'premium-required' : 'free-full');
                         return {
                             url: legacyUrl,
                             fetchedAt: Date.now(),
                             quality: 'standard',
+                            ...(legacyIsTrial ? { preview: true } : {}),
                         };
                     }
                     const legacyStatus = valueOf(legacyResponse, 'status') ?? valueOf(dataOf(legacyResponse), 'status');

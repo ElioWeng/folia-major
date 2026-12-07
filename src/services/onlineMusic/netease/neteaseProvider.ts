@@ -492,9 +492,12 @@ export const neteaseProvider: OnlineMusicProvider = {
             }
             // 这个账号只能听一段试听（会员歌曲）：网易云给的是那一段的地址，freeTrialInfo 里是它在整首里的起止。
             // 地址照给，标成试听：播放照放并提示，缓存不收它（wholeSongCheck.ts）。
-            // 只认一个对象。上游的两条解锁路都写成别的，那是整首：server.js 的通用解锁写 JS 的 null，
-            // module/song_url_v1.js 带 unblock=true 时写字符串 'null'。
-            const preview = typeof raw?.freeTrialInfo === 'object' && raw.freeTrialInfo !== null;
+            // 整首是 null；上游的两条解锁路写成别的，那也是整首：server.js 的通用解锁写 JS 的 null，
+            // module/song_url_v1.js 带 unblock=true 时写字符串 'null'。除此之外的真值形态（数字、
+            // 别的字符串）不再当整首：不知道它是什么，就按试听处理——一首整首被标成试听只会
+            // 多一次跨源救援，一段试听被当成整首却会静默播 30 秒。
+            const trialInfo: unknown = raw?.freeTrialInfo;
+            const preview = trialInfo !== 'null' && Boolean(trialInfo);
             const trackGain = toFiniteNumber(raw?.gain);
             // What this session actually got is the verdict, noted for this session only:
             // a trial clip means the whole track needs a membership or a purchase here, and

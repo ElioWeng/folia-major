@@ -946,6 +946,53 @@ describe('kugouProvider', () => {
         expect(source?.url).toBe('https://legacy.example.test/backup.mp3');
     });
 
+    it('F3: marks a trial clip from the legacy mobile playInfo as a preview, and notes premium-required', async () => {
+        // The old mobile endpoint can hand out a trial clip the same way /song/url
+        // does: without the trial check it played as a whole song and was recorded
+        // as one. Both trial markers count: a tiny file, and a purchase-only process.
+        for (const legacy of [
+            { status: 1, url: 'https://legacy.example.test/clip.mp3', fileSize: 100 * 1024 },
+            { status: 1, url: 'https://legacy.example.test/clip.mp3', fail_process: ['buy'] },
+        ]) {
+            requestMock.mockResolvedValue({ status: 3 });
+            legacyPlayInfoMock.mockResolvedValue(legacy);
+            const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song', Privilege: 10 });
+            const source = await kugouProvider.playback?.getAudioSource(song, 'standard');
+            expect(source).toMatchObject({ url: 'https://legacy.example.test/clip.mp3', quality: 'standard', preview: true });
+            expect(confirmedPlaybackStatusOf(song)).toBe('premium-required');
+        }
+    });
+
+    it('F3: notes a whole song from the legacy mobile playInfo as free-full', async () => {
+        requestMock.mockResolvedValue({ status: 3 });
+        legacyPlayInfoMock.mockResolvedValue({
+            status: 1,
+            url: 'https://legacy.example.test/song.mp3',
+            fileSize: 3000000,
+            timeLength: 200000,
+        });
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song', Privilege: 10 });
+
+        const source = await kugouProvider.playback?.getAudioSource(song, 'standard');
+
+        expect(source).toMatchObject({ url: 'https://legacy.example.test/song.mp3', quality: 'standard' });
+        expect(source).not.toHaveProperty('preview');
+        expect(confirmedPlaybackStatusOf(song)).toBe('free-full');
+    });
+
+    it('F3: notes a whole song from the collection page context as free-full', async () => {
+        requestMock.mockImplementation(async (_operation: string, params: Record<string, unknown>) =>
+            params.ppage_id === '356753938' ? { data: { url: 'https://example.test/collected.mp3' } } : { status: 3 });
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song' });
+
+        const source = await kugouProvider.playback!.getAudioSource(song, 'standard');
+
+        expect(source?.url).toBe('https://example.test/collected.mp3');
+        expect(source).not.toHaveProperty('preview');
+        expect(confirmedPlaybackStatusOf(song)).toBe('free-full');
+        expect(legacyPlayInfoMock).not.toHaveBeenCalled();
+    });
+
     it('says KuGou gave no URL, with the last answer\'s status, when the legacy mobile playInfo has none either', async () => {
         requestMock.mockResolvedValue({ status: 3 });
         legacyPlayInfoMock.mockResolvedValue({ status: 3 });

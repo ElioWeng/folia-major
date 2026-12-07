@@ -873,6 +873,27 @@ describe('neteaseProvider confirmed playback status', () => {
         expect(confirmedPlaybackStatusOf(flaggedSong)).toBe('premium-required');
     });
 
+    it.each([
+        ['a null freeTrialInfo is a whole song', null, undefined, 'free-full'],
+        ['the unlock path writing the string null is a whole song', 'null', undefined, 'free-full'],
+        ['a zero freeTrialInfo is a whole song', 0, undefined, 'free-full'],
+        ['an empty-string freeTrialInfo is a whole song', '', undefined, 'free-full'],
+        ['a numeric freeTrialInfo is a trial clip, not a whole song', 1, true, 'premium-required'],
+        ['a non-empty string freeTrialInfo other than null is a trial clip', 'trial', true, 'premium-required'],
+    ] as const)('F3: %s', async (_label, freeTrialInfo, expectedPreview, expectedVerdict) => {
+        // Only the two known whole-song forms (null, and the unlock path's 'null'
+        // string) count as whole: any other truthy shape is treated as a trial clip,
+        // so a trial is never silently played as a whole song.
+        vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({
+            data: [{ url: 'http://music.test/song.mp3', freeTrialInfo }],
+        } as any);
+
+        const source = await neteaseProvider.playback!.getAudioSource(flaggedSong, 'standard');
+
+        expect(source?.preview).toBe(expectedPreview);
+        expect(confirmedPlaybackStatusOf(flaggedSong)).toBe(expectedVerdict);
+    });
+
     it('notes no address for want of a membership as premium-required', async () => {
         vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({ data: [{ url: null, code: -110, fee: 1 }] } as any);
 
