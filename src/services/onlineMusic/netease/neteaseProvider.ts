@@ -487,7 +487,7 @@ export const neteaseProvider: OnlineMusicProvider = {
                 // a purchase for this session. Any other no-address answer says nothing
                 // about permission, so nothing is noted — never guessed.
                 const itemCode = (raw as { code?: unknown } | null | undefined)?.code;
-                if (itemCode === NO_RIGHT_CODE) noteConfirmedPlaybackStatus(song, 'premium-required');
+                if (Number(itemCode) === NO_RIGHT_CODE) noteConfirmedPlaybackStatus(song, 'premium-required');
                 throw neteaseNoUrlError(raw?.code, raw?.fee);
             }
             // 这个账号只能听一段试听（会员歌曲）：网易云给的是那一段的地址，freeTrialInfo 里是它在整首里的起止。
@@ -499,7 +499,9 @@ export const neteaseProvider: OnlineMusicProvider = {
             // What this session actually got is the verdict, noted for this session only:
             // a trial clip means the whole track needs a membership or a purchase here, and
             // a whole address is the whole track here — whatever the song's membership flag
-            // said. A fresh search starts over, and the next audio answer re-notes it.
+            // said. The verdict is keyed to the account signed in now (confirmedPlaybackStatus.ts):
+            // a new search reads the same verdict for the same account, and the next audio answer
+            // re-notes it — signing in or out starts without one.
             noteConfirmedPlaybackStatus(song, preview ? 'premium-required' : 'free-full');
             return {
                 url: String(rawUrl).replace(/^http:/, 'https:'),

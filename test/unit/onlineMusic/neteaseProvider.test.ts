@@ -881,6 +881,17 @@ describe('neteaseProvider confirmed playback status', () => {
         expect(confirmedPlaybackStatusOf(flaggedSong)).toBe('premium-required');
     });
 
+    it('notes a string -110 code for want of a membership as premium-required', async () => {
+        // The failure classifier reads the code with Number(...) (neteaseFailure.ts); the
+        // no-address check here must read it the same way, or the row label and the
+        // playback-failure reason contradict each other.
+        vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({ data: [{ url: null, code: '-110', fee: 1 }] } as any);
+
+        await expect(neteaseProvider.playback!.getAudioSource(flaggedSong, 'standard'))
+            .rejects.toMatchObject({ code: 'not-playable' });
+        expect(confirmedPlaybackStatusOf(flaggedSong)).toBe('premium-required');
+    });
+
     it('notes nothing where no address came back for no stated permission reason', async () => {
         vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({ data: [{ url: null, code: -460, fee: 0 }] } as any);
 

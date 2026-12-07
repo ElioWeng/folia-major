@@ -96,12 +96,17 @@ describe('D113 lyrics architecture', () => {
             'src/services/prefetchService.ts',
             'src/components/app/playback/start/useLibraryPlaybackController.ts',
         ];
+        // The callback asks the provider first: the arrow body must open with the omni call
+        // (an awaited one in parentheses, or the call itself), and only then fall back to the
+        // artist a "Artist - Title" video title names when the provider has no other name.
+        // A `somethingElse() ?? omni...` shape asks something else first and must not pass.
+        const alternateArtistFirst = /alternateArtist: (?:async )?\(\) => (?:\(await )?omni\.getAlternateArtistName\(/;
+        expect('alternateArtist: () => somethingElse() ?? omni.getAlternateArtistName(song)').not.toMatch(alternateArtistFirst);
+        expect('alternateArtist: async () => somethingElse() ?? omni.getAlternateArtistName(song)').not.toMatch(alternateArtistFirst);
 
         for (const file of callers) {
             const content = await readRepoFile(file);
-            // The callback asks the provider first; a caller may fall back to the artist a
-            // "Artist - Title" video title names when the provider has no other name.
-            expect(content, file).toMatch(/alternateArtist: [^\n]*omni\.getAlternateArtistName\(/);
+            expect(content, file).toMatch(alternateArtistFirst);
             expect(content, file).toMatch(/searchAlias: \(\) => omni\.getLyricSearchAlias\(/);
         }
     });

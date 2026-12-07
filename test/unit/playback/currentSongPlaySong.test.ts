@@ -533,6 +533,28 @@ describe('playSong and the current song (online)', () => {
         expect(usePlaybackStore.getState().currentSong).toBeNull();
     });
 
+    it('a next step whose play throws says playback failed instead of going quiet', async () => {
+        // The step reads the current song and queue from the mount-time closure, so the
+        // sounding song is put in the store before mounting, as the other next-step test does.
+        usePlaybackStore.setState({ currentSong: songA, playQueue: [songA, songB] });
+        const { watch, queue } = mount();
+        let rejectState!: (error: unknown) => void;
+        const statePromise = new Promise<OnlineLyricsState | null>((_resolve, reject) => { rejectState = reject; });
+        env.lyricsStateFor.set('2', statePromise);
+
+        // The next-track button: no awaited caller, so an uncaught throw in the play would
+        // otherwise die as an unhandled rejection with nothing shown and the song unmoved.
+        void queue.handleNextTrack();
+        await vi.waitFor(() => expect(watch.log.at(-1)).toContain('wait lyrics state 2'));
+
+        rejectState(new Error('lyrics state unreadable'));
+        await vi.waitFor(() => expect(useStatusMessageStore.getState().message).toMatchObject({
+            type: 'error', text: 'status.playbackError',
+        }));
+        // The step never landed — but the failure is said, not silent.
+        expect(usePlaybackStore.getState().currentSong?.id).toBe('1');
+    });
+
     it('a cached cover it cannot read does not leave the song shown with no address', async () => {
         const { queue } = mount();
         env.coverThrows.add('1');

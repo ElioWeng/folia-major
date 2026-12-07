@@ -1264,11 +1264,12 @@ export function usePlaybackQueueController({
         userId,
     ]);
 
-    // A tap that starts a play: a throw playSong did not catch is the tap's to say, not a
-    // silent unhandled rejection — the replacement confirm says the same for its own play.
-    // Overtaken: dropped like any late result, not said over the new song, nor told.
-    const playSongFromTap = useCallback((song: SongResult, queue: SongResult[], isFmCall: boolean) => {
-        const play = playSong(song, queue, isFmCall);
+    // A tap — or a next / previous step — that starts a play: a throw playSong did not catch
+    // is the caller's to say, not a silent unhandled rejection — the replacement confirm says
+    // the same for its own play. Overtaken: dropped like any late result, not said over the
+    // new song, nor told.
+    const playSongFromTap = useCallback((song: SongResult, queue: SongResult[], isFmCall: boolean, options: PlaybackNavigationOptions = {}) => {
+        const play = playSong(song, queue, isFmCall, options);
         const callId = playSongCallIdRef.current;
         void play.catch((error: unknown) => {
             if (playSongCallIdRef.current !== callId) return;
@@ -1504,7 +1505,7 @@ export function usePlaybackQueueController({
                 // through the queue as a plain one.
                 const plainIndex = nextQueueIndex(live.playQueue.length, queueIndexOf(live.playQueue, stepFrom), queueLoopMode(loopMode, false));
                 if (plainIndex >= 0) {
-                    void playSong(live.playQueue[plainIndex], live.playQueue, false, {
+                    playSongFromTap(live.playQueue[plainIndex], live.playQueue, false, {
                         shouldNavigateToPlayer,
                         unavailableSkipCount: options?.unavailableSkipCount,
                         isAutomixAdvance: options?.isAutomixAdvance,
@@ -1530,7 +1531,7 @@ export function usePlaybackQueueController({
             // song stops (Personal FM does not go round).
             const nextIndex = nextPlayableQueueIndex(nextQueue, queueIndexOf(base, stepFrom), indexLoopMode, isQueueSongPlayable);
             if (nextIndex >= 0) {
-                void playSong(nextQueue[nextIndex], nextQueue, true, {
+                playSongFromTap(nextQueue[nextIndex], nextQueue, true, {
                     shouldNavigateToPlayer,
                     unavailableSkipCount: options?.unavailableSkipCount,
                     isAutomixAdvance: options?.isAutomixAdvance,
@@ -1548,7 +1549,7 @@ export function usePlaybackQueueController({
             : nextPlayableQueueIndex(playQueue, currentIndex, indexLoopMode, isQueueSongPlayable);
 
         if (nextIndex >= 0) {
-            void playSong(playQueue[nextIndex], playQueue, isFmMode, {
+            playSongFromTap(playQueue[nextIndex], playQueue, isFmMode, {
                 shouldNavigateToPlayer,
                 unavailableSkipCount: options?.unavailableSkipCount,
                 isAutomixAdvance: options?.isAutomixAdvance,
@@ -1556,7 +1557,7 @@ export function usePlaybackQueueController({
         } else if (options?.allowStopOnMissing) {
             stopAtQueueEnd();
         }
-    }, [audioRef, currentSong, endHeldTransition, getDisplaySong, isFmMode, isNowPlayingStageActive, loopMode, playQueue, playSong, setPlayQueue, setPlayerState, shouldNavigateToPlayerOnTrackChange, shuffleMode]);
+    }, [audioRef, currentSong, endHeldTransition, getDisplaySong, isFmMode, isNowPlayingStageActive, loopMode, playQueue, playSongFromTap, setPlayQueue, setPlayerState, shouldNavigateToPlayerOnTrackChange, shuffleMode]);
 
     const handlePrevTrack = useCallback(() => {
         if (isNowPlayingStageActive) return;
@@ -1572,11 +1573,11 @@ export function usePlaybackQueueController({
         const prevIndex = prevQueueIndex(playQueue.length, currentIndex, queueLoopMode(loopMode, isFmMode));
 
         if (prevIndex >= 0) {
-            void playSong(playQueue[prevIndex], playQueue, isFmMode, {
+            playSongFromTap(playQueue[prevIndex], playQueue, isFmMode, {
                 shouldNavigateToPlayer: shouldNavigateToPlayerOnTrackChange,
             });
         }
-    }, [currentSong, endHeldTransition, getDisplaySong, isFmMode, isNowPlayingStageActive, loopMode, playQueue, playSong, shouldNavigateToPlayerOnTrackChange]);
+    }, [currentSong, endHeldTransition, getDisplaySong, isFmMode, isNowPlayingStageActive, loopMode, playQueue, playSongFromTap, shouldNavigateToPlayerOnTrackChange]);
 
     // A failure's buttons may be pressed long after: they call the newest handleNextTrack / playSong, with
     // the queue of that moment. The failures of playSong use it too; their closures read `.current` only

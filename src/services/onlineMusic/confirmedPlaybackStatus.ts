@@ -1,3 +1,4 @@
+import { useOnlineProviderAccountStore } from '../../stores/useOnlineProviderAccountStore';
 import type { SongResult } from '../../types';
 import type { PlaybackStatus } from '../../types/onlineMusic';
 
@@ -10,22 +11,33 @@ import type { PlaybackStatus } from '../../types/onlineMusic';
 // plays here ('free-full'), that only a trial clip came back ('premium-required'), or
 // that no address came back for want of a membership ('premium-required').
 //
-// The record is keyed by the song's identity, not the song object: any row showing the
-// same song in this session reads the same verdict. It lives in memory only, for this
-// session: it is never written onto the song, never persisted, and a fresh session starts
-// empty. The next audio answer for the song re-notes it, so a changed account or region
-// corrects the verdict the next time the song is played — one successful playback never
-// permanently reclassifies the song for anyone.
+// The record is keyed by the song's identity and the account the audio answer was given
+// to, not the song object: any row showing the same song under the same account in this
+// session reads the same verdict. It lives in memory only, for this session: it is never
+// written onto the song, never persisted, and a fresh session starts empty. The next audio
+// answer for the song under the same account re-notes it, and a changed account starts
+// without a verdict — one successful playback never permanently reclassifies the song for
+// anyone, and a verdict noted anonymously never labels the song for a signed-in member.
+// There is no region state in the app to key on: a region or VPN change is picked up the
+// same way, by the next audio answer re-noting the verdict for the song.
 
 // How many songs keep a session verdict before the oldest is forgotten.
 const CONFIRMED_PLAYBACK_STATUS_LIMIT = 500;
 
 const confirmedPlaybackStatuses = new Map<string, PlaybackStatus>();
 
+// The account the verdict belongs to: the user id of the account signed in to this song's
+// provider now, or 'anonymous' where none is. Keyed in, not cleared on sign-in or sign-out:
+// no single account-change path covers every provider's login, and a verdict noted under
+// one account must simply not apply under another.
 const keyOf = (song: SongResult): string | null => {
     const sourceRef = song.sourceRef;
     if (sourceRef?.kind !== 'online') return null;
-    return `${sourceRef.providerId}:${sourceRef.mediaId}`;
+    // The record holds an entry only for a provider whose account was read, so the lookup
+    // is guarded by `in`: an unlisted provider has no account, and its verdicts are anonymous.
+    const accounts = useOnlineProviderAccountStore.getState().accounts;
+    const accountId = sourceRef.providerId in accounts ? accounts[sourceRef.providerId].user?.id : undefined;
+    return `${sourceRef.providerId}:${sourceRef.mediaId}:${accountId ?? 'anonymous'}`;
 };
 
 // Records what the audio answer for `song` said, for this session only.
@@ -39,8 +51,8 @@ export const noteConfirmedPlaybackStatus = (song: SongResult, status: PlaybackSt
     confirmedPlaybackStatuses.set(key, status);
 };
 
-// What this session's audio answer said for `song`, or null where no audio has been
-// resolved for it yet in this session.
+// What this session's audio answer said for `song` under the account signed in now, or
+// null where no audio has been resolved for it yet under that account in this session.
 export const confirmedPlaybackStatusOf = (song: SongResult): PlaybackStatus | null => {
     const key = keyOf(song);
     return key === null ? null : confirmedPlaybackStatuses.get(key) ?? null;
