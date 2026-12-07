@@ -28,7 +28,7 @@ export const neteaseNoUrlError = (itemCode: unknown, fee?: unknown): OnlineProvi
 );
 
 // -110：账号没有这首歌的播放权限。fee 1 是要会员，4 是要购买（第三方整理的样本，可能），别的 fee 只知道没有权限。
-const NO_RIGHT_CODE = -110;
+export const NO_RIGHT_CODE = -110;
 const NO_RIGHT_CASES: Record<number, 'subscription-required' | 'purchase-required'> = { 1: 'subscription-required', 4: 'purchase-required' };
 
 const codeOf = (value: unknown): { code?: string } => (

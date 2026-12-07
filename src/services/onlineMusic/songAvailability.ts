@@ -2,6 +2,7 @@ import type { SongResult, UnifiedSong } from '../../types';
 import type { PlaybackStatus, ProviderSongAvailability, ProviderSongReplacement } from '../../types/onlineMusic';
 import { getOnlineMusicProviderForSong } from './providerRegistry';
 import { getPlaybackSourceRef } from '../../utils/appPlaybackGuards';
+import { confirmedPlaybackStatusOf } from './confirmedPlaybackStatus';
 
 // src/services/onlineMusic/songAvailability.ts
 
@@ -20,11 +21,16 @@ export const getSongAvailability = (song: SongResult): ProviderSongAvailability 
  * What pressing play on `song` can give, in one of the six playback-status labels — or
  * null where no platform can say (a local song, a provider that declares no status, or
  * an out-of-scope provider). The order is the most specific fact first: a status stamped
- * on the song itself (a cross-source match's), the provider's per-song refinement, the
+ * on the song itself (a cross-source match's), what this session's audio answer actually
+ * gave for the song (a whole address, a trial clip, or no address for want of a
+ * membership — confirmedPlaybackStatus.ts), the provider's per-song refinement, the
  * provider's own taken-down mark, then the provider's declared default. A provider that
  * cannot run here at all (its desktop bridge, or its backend base, is missing) reports
- * 'unavailable': nothing of it plays on this runtime. Nothing here is guessed — a
- * membership or region limit only the runtime can tell stays the provider's default.
+ * 'unavailable': nothing of it plays on this runtime. Nothing here is guessed from the
+ * song's own flags: a membership flag is the catalogue's attribute, not this session's
+ * permission — a flagged song the backend hands out whole plays free here — so a
+ * membership or region limit only the runtime can tell stays the provider's default
+ * until the audio answer says otherwise.
  */
 export const getPlaybackStatus = (song: SongResult): PlaybackStatus | null => {
     const sourceRef = getPlaybackSourceRef(song);
@@ -34,6 +40,8 @@ export const getPlaybackStatus = (song: SongResult): PlaybackStatus | null => {
     const provider = getOnlineMusicProviderForSong(song);
     if (!provider) return null;
     if (provider.getAvailability?.().configured === false) return 'unavailable';
+    const confirmed = confirmedPlaybackStatusOf(song);
+    if (confirmed) return confirmed;
     const refined = provider.playback?.getPlaybackStatus?.(song);
     if (refined) return refined;
     if (provider.playback?.getAvailability?.(song).state === 'unavailable') return 'unavailable';

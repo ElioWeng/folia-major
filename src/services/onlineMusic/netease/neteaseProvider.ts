@@ -25,10 +25,11 @@ import { readProviderSessionValue, removeProviderSessionValue, writeProviderSess
 import { readNeteaseOldAccountCache, removeNeteaseOldAccountCache } from './neteaseOldAccountCache';
 import { collectNeteaseLoginDiagnostics } from './neteaseLoginDiagnostics';
 import { describeNeteaseLoginFailure, neteaseCheckFailure } from './neteaseLoginFailure';
-import { describeNeteaseFailure, isRefusedNeteaseAnswer, neteaseAnswerError, neteaseNoUrlError } from './neteaseFailure';
+import { describeNeteaseFailure, isRefusedNeteaseAnswer, neteaseAnswerError, neteaseNoUrlError, NO_RIGHT_CODE } from './neteaseFailure';
 import { neteaseLocalService, watchNeteaseLocalService } from './neteaseLocalService';
 import { createNeteaseExplore } from './neteaseExplore';
 import { neteaseRaw } from './neteaseRaw';
+import { noteConfirmedPlaybackStatus } from '../confirmedPlaybackStatus';
 import { LISTENING_RANK_RANGES, listeningRankCollection, listeningRankPage, withListenCount } from '../listeningRank';
 import { canRunLoginSelfCheck, runLoginSelfCheck } from '../loginSelfCheck';
 import { diagnosticLine, formatDiagnosticClock } from '../login/loginDiagnosticReport';
@@ -409,8 +410,10 @@ export const neteaseProvider: OnlineMusicProvider = {
     // Full tracks for free songs, in Folia: the audio address the backend hands out is
     // the whole song, and only a trial clip is marked `preview` at playback time. A song
     // the provider's own availability marks taken down reports 'unavailable' through the
-    // shared check; a membership song (fee 1/4/8) reports 'premium-required' through the
-    // per-song check below, and any other membership or region limit the runtime alone
+    // shared check; a membership flag (fee 1/4/8) is the song's own attribute, not this
+    // session's permission, so it never labels the row on its own — only the audio this
+    // session actually got says 'premium-required' (getAudioSource notes it, the shared
+    // resolver reads it back). Any other membership or region limit the runtime alone
     // can tell is not guessed here.
     playbackStatus: 'free-full',
     normalizeSong: normalizeNeteaseSong,
@@ -478,13 +481,26 @@ export const neteaseProvider: OnlineMusicProvider = {
             if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the song URL');
             const raw = response?.data?.[0];
             const rawUrl = raw?.url;
-            if (!rawUrl) throw neteaseNoUrlError(raw?.code, raw?.fee);
+            if (!rawUrl) {
+                // No address, and the item itself says this account has no right to it
+                // (NO_RIGHT_CODE, neteaseFailure.ts): the whole track needs a membership or
+                // a purchase for this session. Any other no-address answer says nothing
+                // about permission, so nothing is noted — never guessed.
+                const itemCode = (raw as { code?: unknown } | null | undefined)?.code;
+                if (itemCode === NO_RIGHT_CODE) noteConfirmedPlaybackStatus(song, 'premium-required');
+                throw neteaseNoUrlError(raw?.code, raw?.fee);
+            }
             // 这个账号只能听一段试听（会员歌曲）：网易云给的是那一段的地址，freeTrialInfo 里是它在整首里的起止。
             // 地址照给，标成试听：播放照放并提示，缓存不收它（wholeSongCheck.ts）。
             // 只认一个对象。上游的两条解锁路都写成别的，那是整首：server.js 的通用解锁写 JS 的 null，
             // module/song_url_v1.js 带 unblock=true 时写字符串 'null'。
             const preview = typeof raw?.freeTrialInfo === 'object' && raw.freeTrialInfo !== null;
             const trackGain = toFiniteNumber(raw?.gain);
+            // What this session actually got is the verdict, noted for this session only:
+            // a trial clip means the whole track needs a membership or a purchase here, and
+            // a whole address is the whole track here — whatever the song's membership flag
+            // said. A fresh search starts over, and the next audio answer re-notes it.
+            noteConfirmedPlaybackStatus(song, preview ? 'premium-required' : 'free-full');
             return {
                 url: String(rawUrl).replace(/^http:/, 'https:'),
                 fetchedAt: Date.now(),
@@ -496,12 +512,15 @@ export const neteaseProvider: OnlineMusicProvider = {
         getAvailability(song): ProviderSongAvailability {
             return resolveNeteaseSongAvailability(song);
         },
-        getPlaybackStatus(song) {
-            // 歌自带的 `fee` 是整首要不要付费（neteaseFailure.ts：1 要会员，4 要购买，8 也没有
-            // 整首权限）：会员歌没会员只能听 freeTrialInfo 那一段试听，行上标「需会员」。fee 没给
-            // 就不知道，不猜，落回默认。
-            const fee = song.fee ?? song.privilege?.fee;
-            return fee === 1 || fee === 4 || fee === 8 ? 'premium-required' : null;
+        getPlaybackStatus() {
+            // The song's `fee` is what the catalogue charges for the track (neteaseFailure.ts:
+            // 1 membership, 4 purchase, 8 no whole-track right there): the song's own attribute,
+            // not what this session may play. The backend hands out whole addresses for flagged
+            // songs anonymously — a flagged track played whole for minutes — so the flag alone
+            // never says 'premium-required' here. Only the audio answer for this session says
+            // it, noted in getAudioSource above and read back by the shared resolver; without
+            // one, fall back to the default, unguessed.
+            return null;
         },
         async getReplacement(song): Promise<ProviderSongReplacement | null> {
             const replacement = await neteaseApi.getUnavailableSongReplacement(song);

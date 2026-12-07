@@ -29,6 +29,7 @@ import {
     normalizeKugouSong,
     resolveKugouSongCatalogRefs,
 } from '@/services/onlineMusic/kugou/kugouProvider';
+import { clearConfirmedPlaybackStatuses, confirmedPlaybackStatusOf } from '@/services/onlineMusic/confirmedPlaybackStatus';
 import { resolveSongCatalogRef } from '@/services/onlineMusic/catalogRefs';
 import { KUGOU_API_BASE_MISSING } from '@/services/onlineMusic/kugou/kugouTransport';
 import { OnlineProviderError } from '@/types/onlineMusic';
@@ -87,6 +88,7 @@ describe('kugouProvider', () => {
         requestMock.mockReset();
         anonymousSearchMock.mockReset();
         legacyPlayInfoMock.mockReset();
+        clearConfirmedPlaybackStatuses();
         transportState.hasAuthenticatedSearchSession = true;
         transportState.hasVipSession = false;
     });
@@ -865,6 +867,22 @@ describe('kugouProvider', () => {
         const source = await kugouProvider.playback!.getAudioSource(song, 'standard');
         expect(source).toMatchObject({ url: 'https://example.test/full.mp3', quality: 'standard' });
         expect(source).not.toHaveProperty('preview');
+    });
+
+    it('notes a whole address as free-full, even for a membership-flagged song', async () => {
+        requestMock.mockImplementation(async () => ({ data: { url: 'https://example.test/full.mp3', fileSize: 3000000, timeLength: 200000 } }));
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song', Privilege: 10 });
+        const source = await kugouProvider.playback!.getAudioSource(song, 'standard');
+        expect(source?.preview).toBeUndefined();
+        expect(confirmedPlaybackStatusOf(song)).toBe('free-full');
+    });
+
+    it('notes a standard-tier trial as premium-required', async () => {
+        requestMock.mockImplementation(async () => ({ data: { url: 'https://example.test/buy.mp3', fail_process: ['buy'] } }));
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song', Privilege: 10 });
+        const source = await kugouProvider.playback!.getAudioSource(song, 'standard');
+        expect(source?.preview).toBe(true);
+        expect(confirmedPlaybackStatusOf(song)).toBe('premium-required');
     });
 
     it('degrades unavailable qualities in order', async () => {
