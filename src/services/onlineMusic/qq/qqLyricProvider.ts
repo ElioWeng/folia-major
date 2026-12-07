@@ -128,6 +128,8 @@ export async function searchQQSongs(keyword: string, page = 1, pageSize = 20): P
     const picUrl = albumMid
       ? getOriginalCoverUrl(`https://y.gtimg.cn/music/photo_new/T002R300x300M000${albumMid}.jpg?max_age=2592000`)
       : undefined;
+    // 上游条目的 `pay` 原样带上，正规化时从 `pay.pay_play` 读会员标记；没有就当免费。
+    const pay = (info as { pay?: unknown } | null | undefined)?.pay;
 
     return {
       id: Number(info.id || 0),
@@ -140,6 +142,7 @@ export async function searchQQSongs(keyword: string, page = 1, pageSize = 20): P
       },
       durationMs: (info.interval || 0) * 1000,
       qqMid: info.mid,
+      ...(pay !== undefined ? { pay } : {}),
     };
   });
 }

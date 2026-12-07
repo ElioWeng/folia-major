@@ -603,6 +603,16 @@ describe('kugouProvider', () => {
         expect(requestMock).toHaveBeenNthCalledWith(4, 'user_vip_detail', { userid: '123' });
     });
 
+    // 上游条目 `Privilege`（10 = 会员歌）：正规化时存进 providerData，行标签据此标「需会员」。
+    it('keeps the membership privilege from the search item across a normalize round trip', () => {
+        const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song', Privilege: 10 });
+
+        expect(song.sourceRef).toMatchObject({ providerData: { privilege: 10 } });
+        expect(normalizeKugouSong(song)).toEqual(song);
+        expect(normalizeKugouSong({ FileHash: 'hash', SongName: 'Song', Privilege: 5 }).sourceRef)
+            .toMatchObject({ providerData: { privilege: 5 } });
+    });
+
     it('maps quality and source metadata to the song URL request', async () => {
         requestMock.mockResolvedValue({ data: { play_url: 'http://example.test/song.flac' } });
         const song = normalizeKugouSong({ FileHash: 'hash', SongName: 'Song', AlbumID: 2, album_audio_id: 3 });

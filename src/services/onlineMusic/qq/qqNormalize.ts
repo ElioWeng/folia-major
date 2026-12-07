@@ -138,6 +138,10 @@ export const normalizeQqSong = (raw: unknown): UnifiedSong => {
     ) || catalogRefMid(album, 'album');
     // 这里做过的歌（缓存、队列回填）照记下的读；上游条目看它自己的 action。
     const takenDown = sourceRef ? fieldOf(providerData, 'takenDown') === true : hasQqTakenDownBit(fieldOf(item, 'action'));
+    // 上游条目 `pay.pay_play`（1 = 播放要会员）：没会员只能听试听片段。缓存水合照记下的读。
+    const payPlay = sourceRef
+        ? fieldOf(providerData, 'payPlay') === true
+        : Number(fieldOf(fieldOf(item, 'pay'), 'pay_play')) === 1;
     const albumRef: ProviderCatalogRef | undefined = qqCatalogRef('album', albumMid);
     const mediaMid = text(
         pick(file, 'media_mid', 'mediaMid')
@@ -184,6 +188,7 @@ export const normalizeQqSong = (raw: unknown): UnifiedSong => {
                 ['mediaMid', mediaMid],
                 ['originalName', originalName && originalName !== name ? originalName : undefined],
                 ['takenDown', takenDown ? true : undefined],
+                ['payPlay', payPlay ? true : undefined],
             ]),
         },
     };

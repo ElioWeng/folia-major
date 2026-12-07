@@ -99,6 +99,17 @@ describe('playback status labels', () => {
         expect(getPlaybackStatus(song('netease', {}, { privilege: { st: -200 } }))).toBe('unavailable');
     });
 
+    it('NetEase marks a membership song premium-required', () => {
+        expect(getPlaybackStatus(song('netease', {}, { fee: 1 }))).toBe('premium-required');
+        expect(getPlaybackStatus(song('netease', {}, { fee: 4 }))).toBe('premium-required');
+        expect(getPlaybackStatus(song('netease', {}, { fee: 8 }))).toBe('premium-required');
+        expect(getPlaybackStatus(song('netease', {}, { fee: 0 }))).toBe('free-full');
+    });
+
+    it('NetEase reads the membership fee from the privilege where the song has none', () => {
+        expect(getPlaybackStatus(song('netease', {}, { privilege: { st: 0, fee: 1 } }))).toBe('premium-required');
+    });
+
     it('QQ plays full tracks free', () => {
         expect(getPlaybackStatus(song('qq'))).toBe('free-full');
     });
@@ -107,8 +118,17 @@ describe('playback status labels', () => {
         expect(getPlaybackStatus(song('qq', { takenDown: true }))).toBe('unavailable');
     });
 
+    it('QQ marks a membership song premium-required', () => {
+        expect(getPlaybackStatus(song('qq', { payPlay: true }))).toBe('premium-required');
+    });
+
     it('KuGou plays full tracks free', () => {
         expect(getPlaybackStatus(song('kugou'))).toBe('free-full');
+    });
+
+    it('KuGou marks a membership song premium-required', () => {
+        expect(getPlaybackStatus(song('kugou', { privilege: 10 }))).toBe('premium-required');
+        expect(getPlaybackStatus(song('kugou', { privilege: 5 }))).toBe('free-full');
     });
 
     it('Spotify Web needs Premium for full tracks', () => {
@@ -121,6 +141,16 @@ describe('playback status labels', () => {
     });
 
     it('fnmusic plays full tracks free from the listener’s own server', () => {
+        expect(getPlaybackStatus(song('fnmusic'))).toBe('free-full');
+    });
+
+    it('fnmusic is unavailable on the web, where the desktop bridge is missing', () => {
+        vi.stubGlobal('window', {});
+        expect(getPlaybackStatus(song('fnmusic'))).toBe('unavailable');
+    });
+
+    it('fnmusic plays full tracks free on the desktop bridge', () => {
+        vi.stubGlobal('window', { electron: { fnmusicRequest: vi.fn() } });
         expect(getPlaybackStatus(song('fnmusic'))).toBe('free-full');
     });
 

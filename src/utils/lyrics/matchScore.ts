@@ -90,6 +90,15 @@ function normalizeTitleForMatch(value: string): string {
 // stripped, so "Artist - Title" keeps its title and a part number keeps its identity.
 const DASH_NOTE_WORDS = ['from', 'theme', '主题曲', '插曲', '片头曲', '片尾曲', 'ost', '原声', '电影', '电视剧'];
 
+// A note word only counts as a word of its own: 'ost' inside 'Ghost', 'Lost', 'Almost'
+// or 'Cost' is part of the song's title, not a note. CJK note words (主题曲, 原声 …)
+// have no word boundaries, so they still match as substrings.
+const matchesDashNoteWord = (lowerNote: string, word: string): boolean => (
+    /^[a-z]+$/u.test(word)
+        ? new RegExp(`\\b${word}\\b`, 'u').test(lowerNote)
+        : lowerNote.includes(word)
+);
+
 export function stripTitleTrailingDashNote(value: string): string {
     let stripped = value;
     let dashIndex = stripped.lastIndexOf(' - ');
@@ -97,7 +106,7 @@ export function stripTitleTrailingDashNote(value: string): string {
         const note = stripped.slice(dashIndex + 3);
         if (!note.trim() || VERSION_MARKER_PATTERN.test(note)) break;
         const lowerNote = note.toLowerCase();
-        if (!DASH_NOTE_WORDS.some(word => lowerNote.includes(word))) break;
+        if (!DASH_NOTE_WORDS.some(word => matchesDashNoteWord(lowerNote, word))) break;
         stripped = stripped.slice(0, dashIndex).trimEnd();
         dashIndex = stripped.lastIndexOf(' - ');
     }

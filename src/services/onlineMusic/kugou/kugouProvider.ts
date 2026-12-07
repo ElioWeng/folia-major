@@ -258,6 +258,17 @@ export const normalizeKugouSong = (raw: unknown): UnifiedSong => {
         ?? valueOf(base, 'MixSongID', 'mixsongid', 'mixSongId');
     const albumAudioId = valueOf(item, 'album_audio_id', 'albumAudioId')
         ?? valueOf(base, 'album_audio_id', 'albumAudioId');
+    // 上游条目带的 `Privilege`：10 是会员歌，没会员只能听试听。缓存水合照记下的读。
+    const keptSourceRef = (item as SongResult | null | undefined)?.sourceRef;
+    const keptPrivilege = keptSourceRef?.kind === 'online' && keptSourceRef.providerId === 'kugou'
+        ? keptSourceRef.providerData?.privilege
+        : undefined;
+    const privilegeValue = Number(
+        valueOf(item, 'Privilege', 'privilege')
+        ?? keptPrivilege
+        ?? valueOf(base, 'Privilege', 'privilege'),
+    );
+    const privilege = Number.isFinite(privilegeValue) ? privilegeValue : undefined;
     const providerData = jsonData([
         ['hash', hash],
         ['mixSongId', mixSongId],
@@ -265,6 +276,7 @@ export const normalizeKugouSong = (raw: unknown): UnifiedSong => {
         ['catalogLookupId', albumAudioId ?? mixSongId],
         ['albumId', albumId],
         ['fileId', valueOf(item, 'FileID', 'fileid', 'file_id')],
+        ['privilege', privilege],
     ]);
     const rawTitle = String(valueOf(
         item,
@@ -1167,9 +1179,11 @@ export const kugouProvider: OnlineMusicProvider = {
         playlistSubscription: true, playlistTrackMutations: true, likes: true, userAlbums: true,
         crossSourceAudioPriority: 3,
     },
-    // Full tracks for free and entitled songs, in Folia: the audio address the backend
-    // hands out is the whole song, and only a trial clip is marked `preview` at playback
-    // time. A membership or region limit the runtime alone can tell is not guessed here.
+    // Full tracks for free songs, in Folia: the audio address the backend hands out is
+    // the whole song, and only a trial clip is marked `preview` at playback time. A
+    // membership song (`Privilege` 10) reports 'premium-required' through the per-song
+    // check below, and any other membership or region limit the runtime alone can tell
+    // is not guessed here.
     playbackStatus: 'free-full',
     normalizeSong: normalizeKugouSong,
     normalizeUser,
@@ -1449,6 +1463,12 @@ export const kugouProvider: OnlineMusicProvider = {
             console.warn('[KuGouProvider] playback:unavailable', { hash, requestedQuality: quality, attemptedQualities: qualities });
             if (noUrlSeen || firstFailure === undefined) throw kugouNoUrlError(noUrlSeen, !hasKugouAuthenticatedSearchSession());
             throw firstFailure;
+        },
+        getPlaybackStatus(song) {
+            // 正规化时从上游条目 `Privilege` 存下的会员标记：10 是会员歌，没会员只能听试听
+            // 片段，行上标「需会员」。别的数照旧当免费整首；没存下就不猜。
+            const sourceRef = song.sourceRef?.kind === 'online' && song.sourceRef.providerId === 'kugou' ? song.sourceRef : undefined;
+            return sourceRef?.providerData?.privilege === 10 ? 'premium-required' : null;
         },
     },
     lyrics: {

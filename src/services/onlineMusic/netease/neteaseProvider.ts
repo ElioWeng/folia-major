@@ -406,11 +406,12 @@ export const neteaseProvider: OnlineMusicProvider = {
         explore: true,
         crossSourceAudioPriority: 1,
     },
-    // Full tracks for free and entitled songs, in Folia: the audio address the backend
-    // hands out is the whole song, and only a trial clip is marked `preview` at playback
-    // time. A song the provider's own availability marks taken down reports 'unavailable'
-    // through the shared check; a membership or region limit the runtime alone can tell
-    // is not guessed here.
+    // Full tracks for free songs, in Folia: the audio address the backend hands out is
+    // the whole song, and only a trial clip is marked `preview` at playback time. A song
+    // the provider's own availability marks taken down reports 'unavailable' through the
+    // shared check; a membership song (fee 1/4/8) reports 'premium-required' through the
+    // per-song check below, and any other membership or region limit the runtime alone
+    // can tell is not guessed here.
     playbackStatus: 'free-full',
     normalizeSong: normalizeNeteaseSong,
     normalizeUser,
@@ -494,6 +495,13 @@ export const neteaseProvider: OnlineMusicProvider = {
         },
         getAvailability(song): ProviderSongAvailability {
             return resolveNeteaseSongAvailability(song);
+        },
+        getPlaybackStatus(song) {
+            // 歌自带的 `fee` 是整首要不要付费（neteaseFailure.ts：1 要会员，4 要购买，8 也没有
+            // 整首权限）：会员歌没会员只能听 freeTrialInfo 那一段试听，行上标「需会员」。fee 没给
+            // 就不知道，不猜，落回默认。
+            const fee = song.fee ?? song.privilege?.fee;
+            return fee === 1 || fee === 4 || fee === 8 ? 'premium-required' : null;
         },
         async getReplacement(song): Promise<ProviderSongReplacement | null> {
             const replacement = await neteaseApi.getUnavailableSongReplacement(song);

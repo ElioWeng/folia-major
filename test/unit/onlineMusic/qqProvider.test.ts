@@ -368,6 +368,16 @@ describe('qqProvider', () => {
         });
     });
 
+    // 上游条目 `pay.pay_play`（1 = 播放要会员）：正规化时存进 providerData，行标签据此标「需会员」。
+    it('keeps the membership flag from the pay field across a normalize round trip', () => {
+        const song = normalizeQqSong({ ...SEARCH_ITEM, pay: { pay_play: 1 } });
+
+        expect(song.sourceRef).toMatchObject({ providerData: { payPlay: true } });
+        expect(normalizeQqSong(song)).toEqual(song);
+        expect(normalizeQqSong({ ...SEARCH_ITEM, pay: { pay_play: 0 } }).sourceRef)
+            .not.toHaveProperty('providerData.payPlay');
+    });
+
     it('offers no alias when the title is already the original name', async () => {
         const song = normalizeQqSong({ ...SEARCH_ITEM, name: '海阔天空' });
 

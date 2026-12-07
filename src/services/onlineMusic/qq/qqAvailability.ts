@@ -1,12 +1,14 @@
 import type { SongResult, UnifiedSong } from '../../../types';
-import type { ProviderSongAvailability, ProviderSongReplacement } from '../../../types/onlineMusic';
+import type { PlaybackStatus, ProviderSongAvailability, ProviderSongReplacement } from '../../../types/onlineMusic';
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import { normalizeQqSong, qqSongMidOf } from './qqNormalize';
 import { hasUsableQqSession, requestQq } from './qqTransport';
 
 // src/services/onlineMusic/qq/qqAvailability.ts
 // QQ 歌曲的静态可用性（playback.getAvailability）与下架歌的替代版本（playback.getReplacement）。会员、地区这些限制
-// 照旧在播放时才知道，这里一律 unknown；一次播放失败也不回写到这里。
+// 照旧在播放时才知道，这里一律 unknown；一次播放失败也不回写到这里。唯一的例外是行标签的会员标记
+// （playback.getPlaybackStatus）：上游条目自带的 `pay.pay_play`（1 = 播放要会员）是歌本身的属性，
+// 正规化时就存下了，所以这里能直接说；没存下就不猜。
 
 const fieldOf = (value: unknown, key: string): unknown => (
     value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined
@@ -25,6 +27,15 @@ const qqSongAvailabilityOf = (): ((song: SongResult) => ProviderSongAvailability
 };
 
 export const qqSongAvailability = qqSongAvailabilityOf();
+
+/**
+ * 这首歌要不要会员才能听整首，从正规化时存下的 `pay.pay_play` 标记读：1 = 播放要会员，没
+ * 会员只能听试听片段，行上标「需会员」。没存下就不知道（null，落回默认），不猜。
+ */
+export const getQqSongPlaybackStatus = (song: SongResult): PlaybackStatus | null => (
+    song.sourceRef?.kind === 'online' && song.sourceRef.providerId === 'qq'
+    && song.sourceRef.providerData?.payPlay === true ? 'premium-required' : null
+);
 
 const MID_PATTERN = /^[A-Za-z0-9]{1,64}$/;
 

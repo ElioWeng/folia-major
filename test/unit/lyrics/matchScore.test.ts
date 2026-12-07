@@ -316,5 +316,19 @@ describe('stripTitleTrailingDashNote', () => {
         expect(stripTitleTrailingDashNote('Ed Sheeran - Shape of You')).toBe('Ed Sheeran - Shape of You');
         expect(stripTitleTrailingDashNote('Shape of You')).toBe('Shape of You');
     });
+
+    it('keeps a song title that only contains a note word inside another word', () => {
+        expect(stripTitleTrailingDashNote('Test Song - Ghost')).toBe('Test Song - Ghost');
+        expect(stripTitleTrailingDashNote('Test Song - Lost in Translation')).toBe('Test Song - Lost in Translation');
+        expect(stripTitleTrailingDashNote('Test Song - Almost Home')).toBe('Test Song - Almost Home');
+        expect(stripTitleTrailingDashNote('Test Song - Cost of Love')).toBe('Test Song - Cost of Love');
+        expect(stripTitleTrailingDashNote('Test Song - Fromage')).toBe('Test Song - Fromage');
+    });
+
+    it('still strips a real OST note and a whole-word theme note', () => {
+        expect(stripTitleTrailingDashNote('Test Song - OST')).toBe('Test Song');
+        expect(stripTitleTrailingDashNote('Test Song - Theme Song')).toBe('Test Song');
+        expect(stripTitleTrailingDashNote('Test Song - Original Soundtrack OST')).toBe('Test Song');
+    });
 });
 

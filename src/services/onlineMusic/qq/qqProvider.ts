@@ -36,7 +36,7 @@ import { qqExplore } from './qqExplore';
 import { getQqListeningRankCollections, getQqListeningRankTracks } from './qqListeningRank';
 import { areQqSongsLiked, resetQqVipMemory, withQqVipType } from './qqAccount';
 import { requestQqPreviewSource } from './qqPreview';
-import { getQqSongReplacement, qqSongAvailability } from './qqAvailability';
+import { getQqSongPlaybackStatus, getQqSongReplacement, qqSongAvailability } from './qqAvailability';
 import { noteQqBackendDeclaration, qqBackendSessionMode, resetQqBackendDeclaration } from './qqBackendDeclaration';
 import { keepQqSessionFresh, resetQqSessionRefresh, stopQqSessionRefresh } from './qqSessionRefresh';
 import { OnlineRequestTimeout } from '../failure/onlineRequestLimit';
@@ -1110,11 +1110,12 @@ export const qqProvider: OnlineMusicProvider = {
         recommendationPreferences: true,
         crossSourceAudioPriority: 2,
     },
-    // Full tracks for free and entitled songs, in Folia: the audio address the backend
-    // hands out is the whole song, and only a trial clip is marked `preview` at playback
-    // time. A song the provider's own availability marks taken down reports 'unavailable'
-    // through the shared check; a membership or region limit the runtime alone can tell
-    // is not guessed here.
+    // Full tracks for free songs, in Folia: the audio address the backend hands out is
+    // the whole song, and only a trial clip is marked `preview` at playback time. A song
+    // the provider's own availability marks taken down reports 'unavailable' through the
+    // shared check; a membership song (`pay.pay_play` 1) reports 'premium-required'
+    // through the per-song check in qqAvailability, and any other membership or region
+    // limit the runtime alone can tell is not guessed here.
     playbackStatus: 'free-full',
     normalizeSong: normalizeQqSong,
     normalizeUser: normalizeQqUser,
@@ -1135,7 +1136,7 @@ export const qqProvider: OnlineMusicProvider = {
         searchAlbums: (query, limit, offset) => searchQqCollections('album', query, limit, offset),
         searchPlaylists: (query, limit, offset) => searchQqCollections('playlist', query, limit, offset),
     },
-    playback: { getSongDetail: getQqSongDetailById, getSongDetails: getQqSongDetails, songDetailsPerRequest: QQ_SONG_DETAILS_PER_REQUEST, getAudioSource, getAvailability: qqSongAvailability, getReplacement: getQqSongReplacement },
+    playback: { getSongDetail: getQqSongDetailById, getSongDetails: getQqSongDetails, songDetailsPerRequest: QQ_SONG_DETAILS_PER_REQUEST, getAudioSource, getAvailability: qqSongAvailability, getPlaybackStatus: getQqSongPlaybackStatus, getReplacement: getQqSongReplacement },
     lyrics: { getLyrics, getSearchAlias: getQqLyricSearchAlias, prefersOwnWordByWord: true },
     auth: {
         getLoginTexts: () => ({
