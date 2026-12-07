@@ -319,5 +319,9 @@ describe('the Soda tab order', () => {
         });
         expect(unifiedInput()!.value).toBe('');
         expect(place.textContent).not.toContain(i18n.t('qishui.shareNotFound'));
+        // And the box is usable again: a fresh keyword search goes through.
+        await typeInto(unifiedInput()!, '起风了');
+        await submitInput(unifiedInput()!);
+        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '起风了', { limit: 20, offset: 0 });
     });
 });

@@ -40,11 +40,13 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
     const [shareError, setShareError] = useState('');
     const [scrollTop, setScrollTop] = useState(0);
     // 连着搜两次时，先发的慢请求不许盖掉后一次的结果：只有最新一次搜索能写 state。
-    const requestIdRef = useRef(0);
+    // 搜索与解析各用各的号码：两者互不作废，忙标志才不会被对方的过期 return 卡死。
+    const searchRequestIdRef = useRef(0);
+    const resolveRequestIdRef = useRef(0);
 
     const runSearch = useCallback(async (keyword: string) => {
         const q = keyword.trim();
-        const requestId = ++requestIdRef.current;
+        const requestId = ++searchRequestIdRef.current;
         setSubmitted(q);
         // 一次新的关键词提交，盖掉上一条粘贴解析的报错。
         setShareError('');
@@ -59,7 +61,7 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
         try {
             // 汽水先答，答不上来由另一家能搜的平台顶上；谁答的写谁，不把别家的歌说成汽水的。
             const { page, providerId: answeredId, primaryError, fallbackError } = await omni.searchProviderSongsWithFallback('qishui', q, { limit: 20, offset: 0 });
-            if (requestId !== requestIdRef.current) return;
+            if (requestId !== searchRequestIdRef.current) return;
             setResults(page.items);
             setSource(answeredId);
             // 凭证过期时先说过期：这是唯一可行的指引（去设置里重新绑定），别让它淹没在通用失败里。
@@ -70,43 +72,51 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
                 setError(primaryError !== undefined || fallbackError !== undefined ? 'failed' : '');
             }
         } catch {
-            if (requestId !== requestIdRef.current) return;
+            if (requestId !== searchRequestIdRef.current) return;
             setResults([]);
             setSource(null);
             setError('failed');
         } finally {
-            if (requestId === requestIdRef.current) setIsSearching(false);
+            if (requestId === searchRequestIdRef.current) setIsSearching(false);
         }
     }, []);
 
     // 原来粘贴框的提交逻辑：解析出曲目就直接播；解析失败只报粘贴的错。
     const resolveShare = useCallback(async (value: string) => {
-        // 跟 runSearch 一样的防旧号码：解析回来时人可能已经切走标签或关了
-        // 搜索，reset() 会把号码作废，过期的解析不许再播歌、也不许再写报错。
-        const requestId = ++requestIdRef.current;
+        // 防旧号码：解析回来时人可能已经切走标签或关了搜索，reset() 会把
+        // 号码作废，过期的解析不许再播歌、也不许再写报错。
+        const requestId = ++resolveRequestIdRef.current;
         setIsResolving(true);
         setShareError('');
         setError('');
-        const resolution = await resolveTrackShare(value);
-        if (requestId !== requestIdRef.current) return;
-        setIsResolving(false);
-        if (resolution.kind === 'track') {
-            const song = trackPlayPayloadToSongResult(resolution.payload);
-            if (song) {
-                // 输入框和下面的结果有意不动：跟原来粘贴框播完后的样子一致，
-                // 输入里还留着刚解析的链接。
-                onPlayTrack(song);
+        try {
+            const resolution = await resolveTrackShare(value);
+            if (requestId !== resolveRequestIdRef.current) return;
+            if (resolution.kind === 'track') {
+                const song = trackPlayPayloadToSongResult(resolution.payload);
+                if (song) {
+                    // 输入框和下面的结果有意不动：跟原来粘贴框播完后的样子一致，
+                    // 输入里还留着刚解析的链接。
+                    onPlayTrack(song);
+                    return;
+                }
+                setShareError(t('qishui.shareUnreachable'));
                 return;
             }
+            if (resolution.kind === 'video') {
+                // 视频分享没有可播的曲目：说清楚，不编一首出来。
+                setShareError(t('qishui.shareVideoNoTrack'));
+                return;
+            }
+            setShareError(t(reasonKey(resolution.reason)));
+        } catch {
+            // 解析本身极少抛错（取数全 catch，只有损坏缓存行一类极端情况）；
+            // 抛了也别让按钮永久卡死，按解析失败报。
+            if (requestId !== resolveRequestIdRef.current) return;
             setShareError(t('qishui.shareUnreachable'));
-            return;
+        } finally {
+            if (requestId === resolveRequestIdRef.current) setIsResolving(false);
         }
-        if (resolution.kind === 'video') {
-            // 视频分享没有可播的曲目：说清楚，不编一首出来。
-            setShareError(t('qishui.shareVideoNoTrack'));
-            return;
-        }
-        setShareError(t(reasonKey(resolution.reason)));
     }, [onPlayTrack, t]);
 
     /**
@@ -116,8 +126,8 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
      * 的纯数字曲目 ID，都没有才算歌名。
      */
     const submit = useCallback(() => {
-        // 忙时按钮本来就是禁用的，这里是防重叠提交的第二道：后一次提交
-        // 开始后，先一次解析回来的结果由号码守卫丢掉，这里直接不接新单。
+        // 忙时不接新单：按钮本来就是禁用的，这里是第二道防线；万一有重叠
+        // 提交，先一次的结果由号码守卫丢掉。
         if (isSearching || isResolving) return;
         const value = query.trim();
         if (!value) return;
@@ -131,7 +141,8 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
     // 离开汽水标签页（或关掉搜索页）就清掉：以前这份状态活在标签页体内，
     // 切走标签页时跟着卸载；状态抬到搜索页后，靠这里复现同一次清空。
     const reset = useCallback(() => {
-        requestIdRef.current += 1;
+        searchRequestIdRef.current += 1;
+        resolveRequestIdRef.current += 1;
         setQuery('');
         setSubmitted('');
         setResults([]);

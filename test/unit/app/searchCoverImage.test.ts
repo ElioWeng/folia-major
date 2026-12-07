@@ -69,14 +69,14 @@ describe('SearchCoverImage', () => {
         expect(place.querySelector('[data-testid="cover-fallback"]')).not.toBeNull();
     });
 
-    it('gives the proxy stage its own 8s budget instead of the 3s direct timeout', () => {
+    it('gives the proxy stage its own 9s budget instead of the 3s direct timeout', () => {
         draw(COVER);
         act(() => {
             img()!.dispatchEvent(new Event('error'));
         });
         expect(img()?.getAttribute('src')).toBe(PROXY);
         act(() => {
-            vi.advanceTimersByTime(7999);
+            vi.advanceTimersByTime(8999);
         });
         expect(img()?.getAttribute('src')).toBe(PROXY);
         act(() => {

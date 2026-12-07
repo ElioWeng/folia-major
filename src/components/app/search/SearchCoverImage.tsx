@@ -14,11 +14,12 @@ import { getCoverProxyUrl, getSizedCoverUrl } from '../../../utils/coverUrl';
  * 实测（2026-12-07）：上游 CDN 直连的首字节在网络好的机器上也要 0.7–2.8 秒，
  * 大陆经 VPN 访问时直连还会挂住不出错；10 秒才切代理，一整屏封面就灰 10 秒
  * 以上。直连 3 秒留住了绝大多数能通的直连，又把挂住时切代理的等待砍掉 7 秒。
- * 代理阶段单独给 8 秒：服务端代理自己的总预算就是 8 秒，代理图超过 3 秒
- * 才回来是常事，不能跟直连共用一个超时，否则慢网络下代理图永远等不到。
+ * 代理阶段单独给 9 秒：服务端代理自己的总预算就是 8 秒，代理图超过 3 秒
+ * 才回来是常事，不能跟直连共用一个超时，否则慢网络下代理图永远等不到；
+ * 多给 1 秒是留给服务端已取到图、响应还在回程路上的余量。
  */
 const DIRECT_COVER_LOAD_TIMEOUT_MS = 3000;
-const PROXY_COVER_LOAD_TIMEOUT_MS = 8000;
+const PROXY_COVER_LOAD_TIMEOUT_MS = 9000;
 
 type SearchCoverImageProps = {
     /** 封面原地址（metadata.coverUrl）；没有时直接显示占位。 */
