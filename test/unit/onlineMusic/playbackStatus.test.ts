@@ -168,6 +168,21 @@ describe('playback status labels', () => {
         expect(getSongTag(flagged, { unavailable: 'U', video: 'MV', playbackStatus: labels })).toBe('status.playbackPremiumRequired');
     });
 
+    it('F4: a fee:1 original with st:-100/pl:0 shows no label on a fresh search; the label comes only from its audio answer', () => {
+        // The 周深《起风了》 shape from the probe: fee 1, privilege st -100, pl 0. On a
+        // fresh search — no audio resolved for it yet in this session — the row shows
+        // no tag: the fee and the privilege are the catalogue's attributes, not this
+        // session's permission. The tag appears only once this session's audio answer
+        // for it is known (a trial clip noted here), which is the single path to the
+        // label: no fee-based labelling path exists for a NetEase search row.
+        const original = distinctSong('netease', 'f4-original', {}, { fee: 1, privilege: { st: -100, pl: 0 } });
+        expect(getPlaybackStatus(original)).toBe('free-full');
+        expect(getSongTag(original, { unavailable: 'U', video: 'MV', playbackStatus: labels })).toBe('');
+        noteConfirmedPlaybackStatus(original, 'premium-required');
+        expect(getPlaybackStatus(original)).toBe('premium-required');
+        expect(getSongTag(original, { unavailable: 'U', video: 'MV', playbackStatus: labels })).toBe('status.playbackPremiumRequired');
+    });
+
     it('a flagged song with no audio for this session stays premium-required, and only for itself', () => {
         const premium = distinctSong('netease', 'genuinely-premium', {}, { fee: 1 });
         const other = distinctSong('netease', 'other-flagged', {}, { fee: 1 });
