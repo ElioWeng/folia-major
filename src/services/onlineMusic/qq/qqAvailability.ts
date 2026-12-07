@@ -6,9 +6,10 @@ import { hasUsableQqSession, requestQq } from './qqTransport';
 
 // src/services/onlineMusic/qq/qqAvailability.ts
 // QQ 歌曲的静态可用性（playback.getAvailability）与下架歌的替代版本（playback.getReplacement）。会员、地区这些限制
-// 照旧在播放时才知道，这里一律 unknown；一次播放失败也不回写到这里。唯一的例外是行标签的会员标记
-// （playback.getPlaybackStatus）：上游条目自带的 `pay.pay_play`（1 = 播放要会员）是歌本身的属性，
-// 正规化时就存下了，所以这里能直接说；没存下就不猜。
+// 照旧在播放时才知道，这里一律 unknown；一次播放失败也不回写到这里。行标签的会员标记
+// （playback.getPlaybackStatus）也不凭上游条目自带的 `pay.pay_play`（1 = 播放要会员）说：那是歌本身的属性，
+// 不是这个账号这一次能不能放整首，后端也会给标记歌发整首地址；整首还是试听、没地址是不是因为会员，只在真正
+// 要到音频时才知道，由 getAudioSource 记下，共享的解析器再读回来。
 
 const fieldOf = (value: unknown, key: string): unknown => (
     value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined
@@ -29,13 +30,13 @@ const qqSongAvailabilityOf = (): ((song: SongResult) => ProviderSongAvailability
 export const qqSongAvailability = qqSongAvailabilityOf();
 
 /**
- * 这首歌要不要会员才能听整首，从正规化时存下的 `pay.pay_play` 标记读：1 = 播放要会员，没
- * 会员只能听试听片段，行上标「需会员」。没存下就不知道（null，落回默认），不猜。
+ * 这首歌要不要会员才能听整首，搜索时从正规化时存下的 `pay.pay_play` 标记读不出来：1 = 播放
+ * 要会员只是歌本身的属性，不是这个账号这一次能不能放整首——后端也会给标记歌发整首地址。
+ * 所以这里不凭标记说 'premium-required'（null，落回默认，不猜）；整首还是试听、没地址是不是
+ * 因为会员，只在真正要到音频时才知道，由 getAudioSource 在 qqProvider 里记下，共享的解析器
+ * 再读回来。没存下标记同样不知道，也是 null。
  */
-export const getQqSongPlaybackStatus = (song: SongResult): PlaybackStatus | null => (
-    song.sourceRef?.kind === 'online' && song.sourceRef.providerId === 'qq'
-    && song.sourceRef.providerData?.payPlay === true ? 'premium-required' : null
-);
+export const getQqSongPlaybackStatus = (): PlaybackStatus | null => null;
 
 const MID_PATTERN = /^[A-Za-z0-9]{1,64}$/;
 

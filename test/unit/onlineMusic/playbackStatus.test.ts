@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/services/onlineMusic/providerRegistry';
 import { getPlaybackStatus, getPlaybackStatusLabels, getSongTag } from '@/services/onlineMusic/songAvailability';
+import { clearConfirmedPlaybackStatuses, noteConfirmedPlaybackStatus } from '@/services/onlineMusic/confirmedPlaybackStatus';
 import type { UnifiedSong } from '@/types';
 import type { JsonValue } from '@/types/onlineMusic';
 
@@ -23,10 +24,28 @@ const song = (
     ...extra,
 });
 
+// A song with its own media id, so a session verdict noted for it never leaks into
+// another song of the same provider in the same test run.
+const distinctSong = (
+    providerId: string,
+    mediaId: string,
+    providerData: Record<string, JsonValue> = {},
+    extra: Partial<UnifiedSong> = {},
+): UnifiedSong => ({
+    id: `${providerId}-${mediaId}`,
+    name: 'Test Song',
+    artists: [{ id: 'a1', name: 'Artist' }],
+    album: { id: 'al1', name: 'Album' },
+    durationMs: 200_000,
+    sourceRef: { kind: 'online', providerId, mediaId, providerData },
+    ...extra,
+});
+
 const labels = getPlaybackStatusLabels((key: string) => key);
 
 describe('playback status labels', () => {
     beforeEach(() => {
+        clearConfirmedPlaybackStatuses();
         vi.stubEnv('VITE_DEEZER_API_BASE', '/api/deezer');
         vi.stubEnv('VITE_KKBOX_API_BASE', '/api/kkbox');
         vi.stubEnv('VITE_QQ_API_BASE', '/api/qq');
@@ -99,15 +118,17 @@ describe('playback status labels', () => {
         expect(getPlaybackStatus(song('netease', {}, { privilege: { st: -200 } }))).toBe('unavailable');
     });
 
-    it('NetEase marks a membership song premium-required', () => {
-        expect(getPlaybackStatus(song('netease', {}, { fee: 1 }))).toBe('premium-required');
-        expect(getPlaybackStatus(song('netease', {}, { fee: 4 }))).toBe('premium-required');
-        expect(getPlaybackStatus(song('netease', {}, { fee: 8 }))).toBe('premium-required');
+    it('NetEase does not label a membership-flagged song premium-required before any audio is resolved', () => {
+        // The flag is the song's own attribute, not this session's permission: the backend
+        // hands out whole addresses for flagged songs, so the flag alone never labels the row.
+        expect(getPlaybackStatus(song('netease', {}, { fee: 1 }))).toBe('free-full');
+        expect(getPlaybackStatus(song('netease', {}, { fee: 4 }))).toBe('free-full');
+        expect(getPlaybackStatus(song('netease', {}, { fee: 8 }))).toBe('free-full');
         expect(getPlaybackStatus(song('netease', {}, { fee: 0 }))).toBe('free-full');
     });
 
-    it('NetEase reads the membership fee from the privilege where the song has none', () => {
-        expect(getPlaybackStatus(song('netease', {}, { privilege: { st: 0, fee: 1 } }))).toBe('premium-required');
+    it('NetEase does not read the membership fee from the privilege as a label either', () => {
+        expect(getPlaybackStatus(song('netease', {}, { privilege: { st: 0, fee: 1 } }))).toBe('free-full');
     });
 
     it('QQ plays full tracks free', () => {
@@ -118,17 +139,57 @@ describe('playback status labels', () => {
         expect(getPlaybackStatus(song('qq', { takenDown: true }))).toBe('unavailable');
     });
 
-    it('QQ marks a membership song premium-required', () => {
-        expect(getPlaybackStatus(song('qq', { payPlay: true }))).toBe('premium-required');
+    it('QQ does not label a membership song premium-required before any audio is resolved', () => {
+        expect(getPlaybackStatus(song('qq', { payPlay: true }))).toBe('free-full');
     });
 
     it('KuGou plays full tracks free', () => {
         expect(getPlaybackStatus(song('kugou'))).toBe('free-full');
     });
 
-    it('KuGou marks a membership song premium-required', () => {
-        expect(getPlaybackStatus(song('kugou', { privilege: 10 }))).toBe('premium-required');
+    it('KuGou does not label a membership song premium-required before any audio is resolved', () => {
+        expect(getPlaybackStatus(song('kugou', { privilege: 10 }))).toBe('free-full');
         expect(getPlaybackStatus(song('kugou', { privilege: 5 }))).toBe('free-full');
+    });
+
+    it('a flagged song this session got a whole address for plays free', () => {
+        // The 起风了 case: a membership flag on the song, a whole address for this session.
+        const flagged = distinctSong('netease', 'flagged-whole', {}, { fee: 1 });
+        noteConfirmedPlaybackStatus(flagged, 'free-full');
+        expect(getPlaybackStatus(flagged)).toBe('free-full');
+        expect(getSongTag(flagged, { unavailable: 'U', video: 'MV', playbackStatus: labels })).toBe('');
+    });
+
+    it('a flagged song this session only got a trial clip of needs a membership', () => {
+        const flagged = distinctSong('netease', 'flagged-trial', {}, { fee: 1 });
+        noteConfirmedPlaybackStatus(flagged, 'premium-required');
+        expect(getPlaybackStatus(flagged)).toBe('premium-required');
+        expect(getSongTag(flagged, { unavailable: 'U', video: 'MV', playbackStatus: labels })).toBe('status.playbackPremiumRequired');
+    });
+
+    it('a flagged song with no audio for this session stays premium-required, and only for itself', () => {
+        const premium = distinctSong('netease', 'genuinely-premium', {}, { fee: 1 });
+        const other = distinctSong('netease', 'other-flagged', {}, { fee: 1 });
+        noteConfirmedPlaybackStatus(premium, 'premium-required');
+        expect(getPlaybackStatus(premium)).toBe('premium-required');
+        expect(getPlaybackStatus(other)).toBe('free-full');
+        // A fresh session starts without a verdict: the record is not a property of the song.
+        clearConfirmedPlaybackStatuses();
+        expect(getPlaybackStatus(premium)).toBe('free-full');
+    });
+
+    it('the session verdict is a record, not a property written back onto the song', () => {
+        const flagged = distinctSong('netease', 'not-written-back', {}, { fee: 1 });
+        noteConfirmedPlaybackStatus(flagged, 'premium-required');
+        expect(flagged.fee).toBe(1);
+        expect(flagged.sourceRef.kind === 'online' ? flagged.sourceRef.playbackStatus : undefined).toBeUndefined();
+    });
+
+    it('a status stamped on the song itself wins over the session verdict', () => {
+        const stamped = distinctSong('kkbox', 'stamped');
+        if (stamped.sourceRef.kind === 'online') stamped.sourceRef.playbackStatus = 'free-full';
+        noteConfirmedPlaybackStatus(stamped, 'premium-required');
+        expect(getPlaybackStatus(stamped)).toBe('free-full');
     });
 
     it('Spotify Web needs Premium for full tracks', () => {

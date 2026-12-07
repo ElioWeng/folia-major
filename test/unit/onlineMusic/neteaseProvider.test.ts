@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NeteaseLoginHttpError, neteaseApi } from '@/services/onlineMusic/netease/netease';
 import { describeNeteaseFailure } from '@/services/onlineMusic/netease/neteaseFailure';
 import { NETEASE_SONG_DETAIL_BATCH, neteaseProvider } from '@/services/onlineMusic/netease/neteaseProvider';
+import { clearConfirmedPlaybackStatuses, confirmedPlaybackStatusOf } from '@/services/onlineMusic/confirmedPlaybackStatus';
 import type { UnifiedSong } from '@/types';
 import { OnlineProviderError } from '@/types/onlineMusic';
 import { parseLyricsAsync } from '@/utils/lyrics/workerClient';
@@ -840,5 +841,51 @@ describe('neteaseProvider listening ranking', () => {
 
         await expect(neteaseProvider.catalog!.getListeningRankTracks!('all', 2, 0, { ...entry, creator: undefined }))
             .rejects.toMatchObject({ code: 'invalid-response' });
+    });
+});
+
+describe('neteaseProvider confirmed playback status', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        clearConfirmedPlaybackStatuses();
+    });
+
+    // A flagged song, anonymously: no login is stubbed anywhere in this file.
+    const flaggedSong: UnifiedSong = { ...song, fee: 1 };
+
+    it('notes a whole address for a flagged song as free-full', async () => {
+        vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({ data: [{ url: 'http://music.test/song.mp3' }] } as any);
+
+        const source = await neteaseProvider.playback!.getAudioSource(flaggedSong, 'standard');
+
+        expect(source?.preview).toBeUndefined();
+        expect(confirmedPlaybackStatusOf(flaggedSong)).toBe('free-full');
+    });
+
+    it('notes a trial clip for a flagged song as premium-required', async () => {
+        vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({
+            data: [{ url: 'http://music.test/song.mp3', freeTrialInfo: { start: 0, end: 30000 } }],
+        } as any);
+
+        const source = await neteaseProvider.playback!.getAudioSource(flaggedSong, 'standard');
+
+        expect(source?.preview).toBe(true);
+        expect(confirmedPlaybackStatusOf(flaggedSong)).toBe('premium-required');
+    });
+
+    it('notes no address for want of a membership as premium-required', async () => {
+        vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({ data: [{ url: null, code: -110, fee: 1 }] } as any);
+
+        await expect(neteaseProvider.playback!.getAudioSource(flaggedSong, 'standard'))
+            .rejects.toMatchObject({ code: 'not-playable' });
+        expect(confirmedPlaybackStatusOf(flaggedSong)).toBe('premium-required');
+    });
+
+    it('notes nothing where no address came back for no stated permission reason', async () => {
+        vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({ data: [{ url: null, code: -460, fee: 0 }] } as any);
+
+        await expect(neteaseProvider.playback!.getAudioSource(flaggedSong, 'standard'))
+            .rejects.toMatchObject({ code: 'not-playable' });
+        expect(confirmedPlaybackStatusOf(flaggedSong)).toBeNull();
     });
 });

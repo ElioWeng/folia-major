@@ -64,6 +64,7 @@ import { useOnlineProviderAccountStore } from '../../stores/useOnlineProviderAcc
 import { getPlaybackSourceRef } from '../../utils/appPlaybackGuards';
 import { toSafePlaybackUrl } from '../../utils/appPlaybackHelpers';
 import { saveSongReplayGain } from './resourceCache';
+import { noteConfirmedPlaybackStatus } from './confirmedPlaybackStatus';
 import {
     canPlaySongExternally,
     getOnlineMusicProvider,
@@ -1341,6 +1342,11 @@ export const omni = {
                     ? { clipStartMs: source.clipStartMs } : {}),
             });
         }
+        // A whole address is the whole track for this session, whatever the song's own
+        // membership flag said — the session record the shared status resolver reads
+        // back. A trial clip notes nothing here: whether its whole track needs a
+        // membership is the provider's own call, noted in its getAudioSource.
+        if (source?.url && !source.preview) noteConfirmedPlaybackStatus(song, 'free-full');
         // Extension layers (Folium omni hooks) may swap the URL; the ReplayGain above stays the provider's.
         return applyOmniAudioHook(song, source);
     },

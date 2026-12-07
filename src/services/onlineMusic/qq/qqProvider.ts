@@ -37,6 +37,7 @@ import { getQqListeningRankCollections, getQqListeningRankTracks } from './qqLis
 import { areQqSongsLiked, resetQqVipMemory, withQqVipType } from './qqAccount';
 import { requestQqPreviewSource } from './qqPreview';
 import { getQqSongPlaybackStatus, getQqSongReplacement, qqSongAvailability } from './qqAvailability';
+import { noteConfirmedPlaybackStatus } from '../confirmedPlaybackStatus';
 import { noteQqBackendDeclaration, qqBackendSessionMode, resetQqBackendDeclaration } from './qqBackendDeclaration';
 import { keepQqSessionFresh, resetQqSessionRefresh, stopQqSessionRefresh } from './qqSessionRefresh';
 import { OnlineRequestTimeout } from '../failure/onlineRequestLimit';
@@ -434,6 +435,10 @@ const getAudioSource = async (song: SongResult, quality: AudioQualityPreference)
             const entryUrl = entry && typeof entry === 'object' ? (entry as { url?: unknown }).url : undefined;
             const url = toSafePlaybackUrl(typeof entryUrl === 'string' ? entryUrl : '');
             if (url) {
+                // A whole address is the whole track for this session, whatever the song's
+                // membership flag said. Noted for this session only; the next audio answer
+                // re-notes it, and a fresh session starts over.
+                noteConfirmedPlaybackStatus(song, 'free-full');
                 return {
                     url,
                     fetchedAt: Date.now(),
@@ -493,9 +498,19 @@ const getAudioSource = async (song: SongResult, quality: AudioQualityPreference)
     // （hasUsableQqSession）。
     if (sawEmptyPlayLink && hasUsableQqSession()) {
         const preview = await requestQqPreviewSource(songmid, mediaId);
-        if (preview) return preview;
+        if (preview) {
+            // Only a trial clip came back for this session: the whole track needs a
+            // membership here. A link the backend did not mark as a preview is the
+            // whole track. Noted for this session only.
+            noteConfirmedPlaybackStatus(song, preview.preview === true ? 'premium-required' : 'free-full');
+            return preview;
+        }
     }
     // 没有会话、而后端只是没给链接：登录后可能能放（只是可能，不能当成登录失效）。形态坏掉的回答不是没给链接。
+    // The standard tier hinted this is a membership song: no whole track for this session
+    // without one. Any other no-link answer (region, sign-in, unknown) says nothing
+    // certain enough to label, so nothing is noted.
+    if (likelyCause === 'subscription') noteConfirmedPlaybackStatus(song, 'premium-required');
     throw new OnlineProviderError('not-playable', 'QQMusicApi gave no play link for this song', 'qq', {
         likelyCause: likelyCause ?? (sawEmptyPlayLink && !hasUsableQqSession() ? 'sign-in' : undefined),
     });
@@ -1113,9 +1128,11 @@ export const qqProvider: OnlineMusicProvider = {
     // Full tracks for free songs, in Folia: the audio address the backend hands out is
     // the whole song, and only a trial clip is marked `preview` at playback time. A song
     // the provider's own availability marks taken down reports 'unavailable' through the
-    // shared check; a membership song (`pay.pay_play` 1) reports 'premium-required'
-    // through the per-song check in qqAvailability, and any other membership or region
-    // limit the runtime alone can tell is not guessed here.
+    // shared check; a membership flag (`pay.pay_play` 1) is the song's own attribute, not
+    // this session's permission, so it never labels the row on its own — only the audio
+    // this session actually got says 'premium-required' (getAudioSource notes it, the
+    // shared resolver reads it back). Any other membership or region limit the runtime
+    // alone can tell is not guessed here.
     playbackStatus: 'free-full',
     normalizeSong: normalizeQqSong,
     normalizeUser: normalizeQqUser,

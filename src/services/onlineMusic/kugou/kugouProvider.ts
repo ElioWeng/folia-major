@@ -26,6 +26,7 @@ import {
     normalizeSongTitleForLyricSearch,
 } from '../../../utils/lyrics/searchQuery';
 import { removeProviderSessionValue, readProviderSessionValue } from '../providerStorage';
+import { noteConfirmedPlaybackStatus } from '../confirmedPlaybackStatus';
 import i18n from '../../../i18n/config';
 import {
     getKugouTransportAvailability,
@@ -1181,8 +1182,10 @@ export const kugouProvider: OnlineMusicProvider = {
     },
     // Full tracks for free songs, in Folia: the audio address the backend hands out is
     // the whole song, and only a trial clip is marked `preview` at playback time. A
-    // membership song (`Privilege` 10) reports 'premium-required' through the per-song
-    // check below, and any other membership or region limit the runtime alone can tell
+    // membership flag (`Privilege` 10) is the song's own attribute, not this session's
+    // permission, so it never labels the row on its own — only the audio this session
+    // actually got says 'premium-required' (getAudioSource notes it, the shared resolver
+    // reads it back). Any other membership or region limit the runtime alone can tell
     // is not guessed here.
     playbackStatus: 'free-full',
     normalizeSong: normalizeKugouSong,
@@ -1361,13 +1364,20 @@ export const kugouProvider: OnlineMusicProvider = {
                             const result = { url, fetchedAt: Date.now(), quality: actualQuality, ...(isTrial ? { preview: true } : {}), ...(replayGain ? { replayGain } : {}) };
                             if (!bestSource || kugouQualityRank[actualQuality] > kugouQualityRank[bestSource.quality]) bestSource = result;
                             if (kugouQualityRank[actualQuality] < kugouQualityRank[candidateQuality]) continue;
-                            if (kugouQualityRank[bestSource.quality] > kugouQualityRank[actualQuality]) return bestSource;
+                            if (kugouQualityRank[bestSource.quality] > kugouQualityRank[actualQuality]) {
+                                // What this session actually got is the verdict, noted for this
+                                // session only: a trial clip means the whole track needs a
+                                // membership here, a whole address is the whole track here.
+                                noteConfirmedPlaybackStatus(song, bestSource.preview === true ? 'premium-required' : 'free-full');
+                                return bestSource;
+                            }
                             console.info('[KuGouProvider] playback:url-resolved', {
                                 hash,
                                 requestedQuality: quality,
                                 resolvedQuality: actualQuality,
                                 requestVariant: requestVariant.name,
                             });
+                            noteConfirmedPlaybackStatus(song, result.preview === true ? 'premium-required' : 'free-full');
                             return result;
                         }
                         noUrlSeen = {
@@ -1464,11 +1474,12 @@ export const kugouProvider: OnlineMusicProvider = {
             if (noUrlSeen || firstFailure === undefined) throw kugouNoUrlError(noUrlSeen, !hasKugouAuthenticatedSearchSession());
             throw firstFailure;
         },
-        getPlaybackStatus(song) {
-            // 正规化时从上游条目 `Privilege` 存下的会员标记：10 是会员歌，没会员只能听试听
-            // 片段，行上标「需会员」。别的数照旧当免费整首；没存下就不猜。
-            const sourceRef = song.sourceRef?.kind === 'online' && song.sourceRef.providerId === 'kugou' ? song.sourceRef : undefined;
-            return sourceRef?.providerData?.privilege === 10 ? 'premium-required' : null;
+        getPlaybackStatus() {
+            // 正规化时从上游条目 `Privilege` 存下的会员标记：10 是会员歌，只是歌本身的属性，
+            // 不是这个账号这一次能不能放整首——后端也会给标记歌发整首地址。所以这里不凭标记说
+            // 'premium-required'；整首还是试听只在真正要到音频时才知道，由 getAudioSource 记下，
+            // 共享的解析器再读回来。没存下标记同样不知道，落回默认，不猜。
+            return null;
         },
     },
     lyrics: {

@@ -39,6 +39,7 @@ vi.mock('@/services/onlineMusic/qq/qqLyricProvider', () => ({
 }));
 
 import { getQqGuessYouLikeCard, getQqGuessYouLikeCatalog, getQqGuessYouLikeBatch } from '@/services/onlineMusic/qq/qqGuessYouLike';
+import { clearConfirmedPlaybackStatuses, confirmedPlaybackStatusOf } from '@/services/onlineMusic/confirmedPlaybackStatus';
 import { qqProvider, resetQqProviderRuntimeCache } from '@/services/onlineMusic/qq/qqProvider';
 import { normalizeQqCollection, normalizeQqSong, normalizeQqUser } from '@/services/onlineMusic/qq/qqNormalize';
 import { describeQqFailure } from '@/services/onlineMusic/qq/qqFailure';
@@ -1142,6 +1143,7 @@ describe('qqProvider', () => {
 
         beforeEach(() => {
             vi.spyOn(console, 'warn').mockImplementation(() => { });
+            clearConfirmedPlaybackStatuses();
         });
 
         afterEach(() => {
@@ -1170,6 +1172,50 @@ describe('qqProvider', () => {
                 quality: 'standard',
                 preview: true,
             });
+        });
+
+        it('notes a whole address as free-full, even for a membership-flagged song', async () => {
+            const flagged = normalizeQqSong({ ...SEARCH_ITEM, pay: { pay_play: 1 } });
+            requestMock.mockResolvedValue(PLAYABLE);
+
+            const source = await qqProvider.playback!.getAudioSource(flagged, 'lossless');
+
+            expect(source?.preview).toBeUndefined();
+            expect(confirmedPlaybackStatusOf(flagged)).toBe('free-full');
+        });
+
+        it('notes a trial clip as premium-required', async () => {
+            requestMock
+                .mockResolvedValueOnce(EMPTY_PLAY_LINK)
+                .mockResolvedValueOnce(EMPTY_PLAY_LINK)
+                .mockResolvedValueOnce(EMPTY_PLAY_LINK)
+                .mockResolvedValueOnce({ data: { playUrl: { '003rJSwm3TechU': { url: 'https://audio.example.test/clip.mp3', preview: true } } } });
+
+            const source = await qqProvider.playback!.getAudioSource(SONG, 'lossless');
+
+            expect(source?.preview).toBe(true);
+            expect(confirmedPlaybackStatusOf(SONG)).toBe('premium-required');
+        });
+
+        it('notes empty links with a membership hint as premium-required', async () => {
+            const membershipEmpty = { data: { playUrl: { '003rJSwm3TechU': { url: '', restriction: { hint: { key: 'playback.maybe-membership' }, codes: { result: 1 } } } } } };
+            requestMock
+                .mockResolvedValueOnce(membershipEmpty)
+                .mockResolvedValueOnce(membershipEmpty)
+                .mockResolvedValueOnce(membershipEmpty)
+                .mockResolvedValueOnce({ data: { playUrl: { '003rJSwm3TechU': { url: '' } } } });
+
+            await expect(qqProvider.playback!.getAudioSource(SONG, 'lossless'))
+                .rejects.toMatchObject({ code: 'not-playable' });
+            expect(confirmedPlaybackStatusOf(SONG)).toBe('premium-required');
+        });
+
+        it('notes nothing where empty links carry no membership hint', async () => {
+            requestMock.mockResolvedValue(EMPTY_PLAY_LINK);
+
+            await expect(qqProvider.playback!.getAudioSource(SONG, 'lossless'))
+                .rejects.toMatchObject({ code: 'not-playable' });
+            expect(confirmedPlaybackStatusOf(SONG)).toBeNull();
         });
 
         // 后端没在这一条上标 `preview`：那是整首的链接，不当成试听。
