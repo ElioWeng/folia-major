@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { List, useListRef } from 'react-window';
 import type { UnifiedSong } from '../../../types';
 import type { MediaId, OmniCollection } from '../../../types/onlineMusic';
+import { subscribeConfirmedPlaybackStatus } from '../../../services/onlineMusic/confirmedPlaybackStatus';
 import SearchResultRow from './SearchResultRow';
 import SearchCollectionRow from './SearchCollectionRow';
 
@@ -63,6 +64,11 @@ const SearchResultsList: React.FC<SearchResultsListProps> = ({
     const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     // 入场放完的是哪一组结果：换组的那一次渲染里就不相等，行从第一帧起带着动画。
     const [enteredKey, setEnteredKey] = useState<string | null>(null);
+    // A verdict recorded for a song re-renders the rows: a mounted row computed its tag
+    // before the verdict existed, and without this it keeps that tag until a fresh search
+    // re-mounts it. The version itself is only a memo dependency below.
+    const [verdictVersion, setVerdictVersion] = useState(0);
+    useEffect(() => subscribeConfirmedPlaybackStatus(() => setVerdictVersion(version => version + 1)), []);
     const isCollectionList = Boolean(collections);
     const rowCount = collections ? collections.length : tracks?.length ?? 0;
     const songRowProps = useMemo<SongRowProps>(() => ({
@@ -75,7 +81,8 @@ const SearchResultsList: React.FC<SearchResultsListProps> = ({
         onSaveTrackToPlaylist,
         onOpenArtist,
         onOpenAlbum,
-    }), [canSaveTrackToPlaylist, onAddTrackToQueue, onCollectTrack, onOpenAlbum, onOpenArtist, onPlayTrack, onSaveTrackToPlaylist, tracks]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- verdictVersion only busts this memo: a new verdict must rebuild the props so mounted rows recompute their tag
+    }), [canSaveTrackToPlaylist, onAddTrackToQueue, onCollectTrack, onOpenAlbum, onOpenArtist, onPlayTrack, onSaveTrackToPlaylist, tracks, verdictVersion]);
     const collectionRowProps = useMemo<CollectionRowProps>(() => ({
         collections: collections ?? [],
         onOpenCollection,

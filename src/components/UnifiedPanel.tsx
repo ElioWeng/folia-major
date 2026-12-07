@@ -15,6 +15,7 @@ import SyncedLyrics from './app/playback/SyncedLyrics';
 import { EmptyState } from './panelTab/shell/EmptyState';
 import PanelHandle from './panelTab/shell/PanelHandle';
 import PanelShell from './panelTab/shell/PanelShell';
+import { RescuedAudioLabel, useRescuedAudioProviderId } from './floating-player/PreviewNotice';
 import SongActions from './panelTab/shell/SongActions';
 import SongCredits from './panelTab/shell/SongCredits';
 import SongHeader from './panelTab/shell/SongHeader';
@@ -309,6 +310,11 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
         onOpenSettings?.();
     };
 
+    // The rescue label's own condition, read here so the wrapper (and its
+    // margin) only exists when the label does: an empty wrapper would leave a
+    // 4px gap under the header on every tab.
+    const rescuedAudioProviderId = useRescuedAudioProviderId();
+
     return (
         <PanelShell
             isOpen={isOpen}
@@ -318,13 +324,14 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
             theme={theme}
             isDaylight={isDaylight}
             header={(
-                <SongHeader
-                    isBig={isCover}
-                    currentSong={currentSong}
-                    coverUrl={coverUrl}
-                    like={like}
-                    onShowCover={() => onTabChange('cover')}
-                >
+                <>
+                    <SongHeader
+                        isBig={isCover}
+                        currentSong={currentSong}
+                        coverUrl={coverUrl}
+                        like={like}
+                        onShowCover={() => onTabChange('cover')}
+                    >
                     <SongCredits
                         currentSong={currentSong}
                         onAlbumSelect={(song, album) => {
@@ -359,7 +366,17 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                         onNavigateHome={handleNavigateHome}
                         onOpenSettings={onOpenSettings ? handleOpenSettings : undefined}
                     />
-                </SongHeader>
+                    </SongHeader>
+                    {/* Where the audio now sounding came from, when it is not the song's own
+                    provider (the trial-to-full rescue): the header is on every tab of this
+                    panel, so one line here covers the cover card, the quality tab and the
+                    rest. Nothing renders where the audio is the song's own provider's. */}
+                    {rescuedAudioProviderId ? (
+                        <div className="mt-1 flex justify-center">
+                            <RescuedAudioLabel />
+                        </div>
+                    ) : null}
+                </>
             )}
             dock={<TabDock tabs={tabs} currentTab={currentTab} onTabChange={onTabChange} />}
             handle={(

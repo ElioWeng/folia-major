@@ -239,6 +239,7 @@ describe('trial-to-full rescue', () => {
     });
 
     it('plays the rescued whole copy when the provider returns only a trial clip', async () => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
         sourceMock.mockResolvedValue(trialSource);
         rescueMock.mockResolvedValue(rescuedMatch);
 
@@ -256,15 +257,23 @@ describe('trial-to-full rescue', () => {
         // Only the rescued URL is written to the prefetch cache: the trial URL never is.
         expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledTimes(1);
         expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 });
+        // The rescue is on the record, so a rescued play is distinguishable afterwards.
+        expect(log.mock.calls.some(call => String(call[0]).includes('Trial-to-full rescue playing a whole copy') && String(call[0]).includes('qq'))).toBe(true);
+        log.mockRestore();
     });
 
     it('plays the trial when no free whole copy exists', async () => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
         sourceMock.mockResolvedValue(trialSource);
 
         const result = await loadOnlineSongAudioSource(song, 'high', null);
 
         expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
         expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, trialUrl, 'high', undefined);
+        // The attempt is on the record: a trial that plays after this line is a rescue
+        // that ran and found nothing, not a rescue that never ran.
+        expect(log.mock.calls.some(call => String(call[0]).includes('Trial-to-full rescue found no free whole copy') && String(call[0]).includes('Song'))).toBe(true);
+        log.mockRestore();
     });
 
     it('does not attempt a rescue for a whole track', async () => {

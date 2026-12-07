@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/services/onlineMusic/providerRegistry';
 import { getPlaybackStatus, getPlaybackStatusLabels, getSongTag } from '@/services/onlineMusic/songAvailability';
-import { clearConfirmedPlaybackStatuses, noteConfirmedPlaybackStatus } from '@/services/onlineMusic/confirmedPlaybackStatus';
+import { clearConfirmedPlaybackStatuses, noteConfirmedPlaybackStatus, subscribeConfirmedPlaybackStatus } from '@/services/onlineMusic/confirmedPlaybackStatus';
 import { useOnlineProviderAccountStore } from '@/stores/useOnlineProviderAccountStore';
 import type { UnifiedSong } from '@/types';
 import type { JsonValue } from '@/types/onlineMusic';
@@ -315,5 +315,71 @@ describe('playback status labels', () => {
 
     it('shows no status tag where the row passes no status labels', () => {
         expect(getSongTag(song('deezer'), { unavailable: 'U', video: 'MV' })).toBe('');
+    });
+});
+
+describe('confirmed playback status subscription', () => {
+    // A mounted search row computes its tag once at render: it only learns a verdict was
+    // recorded for its song when a listener tells it, so the subscription is what makes
+    // the row's tag appear without a fresh search.
+    beforeEach(() => {
+        clearConfirmedPlaybackStatuses();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('tells listeners when a verdict is recorded, and stops after unsubscribe', () => {
+        const listener = vi.fn();
+        const unsubscribe = subscribeConfirmedPlaybackStatus(listener);
+        noteConfirmedPlaybackStatus(distinctSong('netease', 'sub-1'), 'premium-required');
+        expect(listener).toHaveBeenCalledTimes(1);
+        unsubscribe();
+        noteConfirmedPlaybackStatus(distinctSong('netease', 'sub-2'), 'free-full');
+        expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not tell listeners when the verdict does not change', () => {
+        const listener = vi.fn();
+        const unsubscribe = subscribeConfirmedPlaybackStatus(listener);
+        const testSong = distinctSong('netease', 'sub-3');
+        noteConfirmedPlaybackStatus(testSong, 'premium-required');
+        expect(listener).toHaveBeenCalledTimes(1);
+        noteConfirmedPlaybackStatus(testSong, 'premium-required');
+        expect(listener).toHaveBeenCalledTimes(1);
+        unsubscribe();
+    });
+
+    it('tells listeners when the record is cleared', () => {
+        const listener = vi.fn();
+        const unsubscribe = subscribeConfirmedPlaybackStatus(listener);
+        noteConfirmedPlaybackStatus(distinctSong('netease', 'sub-4'), 'free-full');
+        expect(listener).toHaveBeenCalledTimes(1);
+        clearConfirmedPlaybackStatuses();
+        expect(listener).toHaveBeenCalledTimes(2);
+        unsubscribe();
+    });
+
+    it('does not tell listeners when clearing an already empty record', () => {
+        const listener = vi.fn();
+        const unsubscribe = subscribeConfirmedPlaybackStatus(listener);
+        clearConfirmedPlaybackStatuses();
+        expect(listener).not.toHaveBeenCalled();
+        unsubscribe();
+    });
+
+    it('still tells the other listeners when one listener throws', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const throwing = vi.fn(() => { throw new Error('listener broke'); });
+        const healthy = vi.fn();
+        const unsubscribeThrowing = subscribeConfirmedPlaybackStatus(throwing);
+        const unsubscribeHealthy = subscribeConfirmedPlaybackStatus(healthy);
+        expect(() => noteConfirmedPlaybackStatus(distinctSong('netease', 'sub-5'), 'premium-required')).not.toThrow();
+        expect(throwing).toHaveBeenCalledTimes(1);
+        expect(healthy).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalled();
+        unsubscribeThrowing();
+        unsubscribeHealthy();
     });
 });

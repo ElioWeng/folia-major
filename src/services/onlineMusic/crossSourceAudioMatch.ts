@@ -213,9 +213,13 @@ export const findCrossSourceFullTrack = async (
                             ...(probed.replayGain ? { replayGain: probed.replayGain } : {}),
                         };
                     }
-                    if (probed === BUDGET_EXCEEDED) return null;
+                    if (probed === BUDGET_EXCEEDED) {
+                        console.log(`[CrossSourceAudio] Search budget exhausted while re-probing the remembered copy of "${wanted.title}" by ${wanted.artist}`);
+                        return null;
+                    }
                 }
             } else if (song === BUDGET_EXCEEDED) {
+                console.log(`[CrossSourceAudio] Search budget exhausted while re-reading the remembered copy of "${wanted.title}" by ${wanted.artist}`);
                 return null;
             }
             // The remembered copy is gone, only a clip now, or another song under the
@@ -226,10 +230,15 @@ export const findCrossSourceFullTrack = async (
         console.warn('[CrossSourceAudio] Cached match unreadable; matching live instead', error);
     }
     const providers = options.providers ?? omni.getCrossSourceAudioProviders();
+    const triedProviders: OmniProviderId[] = [];
     for (const providerId of providers) {
         if (providerId === input.sourceProviderId) continue;
+        triedProviders.push(providerId);
         const match = await raceWithBudget(findFullTrackOnProvider(providerId, wanted, quality), deadlineMs);
-        if (match === BUDGET_EXCEEDED) return null;
+        if (match === BUDGET_EXCEEDED) {
+            console.log(`[CrossSourceAudio] Search budget exhausted for "${wanted.title}" by ${wanted.artist} (tried: ${triedProviders.join(', ')})`);
+            return null;
+        }
         if (!match) continue;
         try {
             await writeCachedCrossSourceAudioMatch({
@@ -245,6 +254,9 @@ export const findCrossSourceFullTrack = async (
         }
         return match;
     }
+    // No provider had a free whole copy of the same song: the caller plays the trial.
+    // Logged, so a trial that plays is distinguishable from a rescue that never ran.
+    console.log(`[CrossSourceAudio] No free whole copy found for "${wanted.title}" by ${wanted.artist} (tried: ${triedProviders.join(', ') || 'none'})`);
     return null;
 };
 

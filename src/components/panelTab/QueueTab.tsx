@@ -7,6 +7,7 @@ import TextInputDialog from '../shared/TextInputDialog';
 import { Button } from '../modal/settings/kit';
 import { useKitReducedMotion } from '../modal/settings/kit/motion';
 import { getPlaybackStatusLabels, getSongTag, isSongUnavailable, type SongTagLabels } from '../../services/onlineMusic/songAvailability';
+import { subscribeConfirmedPlaybackStatus } from '../../services/onlineMusic/confirmedPlaybackStatus';
 import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { queueIndexOfKey } from '../../utils/playbackNeighbors';
@@ -159,6 +160,11 @@ const QueueTab: React.FC<QueueTabProps> = ({
     const wasOpenRef = React.useRef(false);
     const [isSaveDialogOpen, setIsSaveDialogOpen] = React.useState(false);
     const [hasMoreBelow, setHasMoreBelow] = React.useState(false);
+    // A verdict recorded for a song re-renders the rows: a mounted row computed its tag
+    // before the verdict existed, and without this it keeps that tag until the queue
+    // (or the current song) changes. The version itself is only a memo dependency below.
+    const [verdictVersion, setVerdictVersion] = React.useState(0);
+    React.useEffect(() => subscribeConfirmedPlaybackStatus(() => setVerdictVersion(version => version + 1)), []);
     const rowProps = React.useMemo<QueueRowProps>(() => ({
         playQueue,
         currentSongKey,
@@ -174,6 +180,7 @@ const QueueTab: React.FC<QueueTabProps> = ({
             moveToEnd: t('queue.moveToEnd'),
             remove: t('queue.remove'),
         },
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- verdictVersion only busts this memo: a new verdict must rebuild the props so mounted rows recompute their tag
     }), [
         currentSongKey,
         onMoveSongToEnd,
@@ -182,6 +189,7 @@ const QueueTab: React.FC<QueueTabProps> = ({
         onRemoveSong,
         playQueue,
         t,
+        verdictVersion,
     ]);
 
     // Whether rows follow under what the list shows: read before the first frame is drawn, and

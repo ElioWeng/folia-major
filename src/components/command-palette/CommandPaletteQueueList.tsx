@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { SongResult } from '../../types';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { getPlaybackStatusLabels } from '../../services/onlineMusic/songAvailability';
+import { subscribeConfirmedPlaybackStatus } from '../../services/onlineMusic/confirmedPlaybackStatus';
 import type { CommandPaletteMatch } from './types';
 import CommandPaletteQueueRow, { type CommandPaletteQueueRowProps } from './CommandPaletteQueueRow';
 
@@ -101,6 +102,12 @@ const CommandPaletteQueueList: React.FC<CommandPaletteQueueListProps> = ({
         listRef.current?.scrollToRow({ index: activeIndex, align: 'smart', behavior: 'auto' });
     }, [activeIndex, currentMatchIndex, listRef, matches.length, query]);
 
+    // A verdict recorded for a song re-renders the rows: a mounted row computed its tag
+    // before the verdict existed, and without this it keeps that tag until the queue
+    // (or the current song) changes. The version itself is only a memo dependency below.
+    const [verdictVersion, setVerdictVersion] = React.useState(0);
+    React.useEffect(() => subscribeConfirmedPlaybackStatus(() => setVerdictVersion(version => version + 1)), []);
+
     const rowProps = React.useMemo<CommandPaletteQueueRowProps>(() => ({
         activeIndex,
         currentSongKey,
@@ -122,6 +129,7 @@ const CommandPaletteQueueList: React.FC<CommandPaletteQueueListProps> = ({
         onMoveSongToEnd,
         onMoveSongToNext,
         onRemoveSong,
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- verdictVersion only busts this memo: a new verdict must rebuild the props so mounted rows recompute their tag
     }), [
         activeIndex,
         currentSongKey,
@@ -134,6 +142,7 @@ const CommandPaletteQueueList: React.FC<CommandPaletteQueueListProps> = ({
         onMoveSongToNext,
         onRemoveSong,
         t,
+        verdictVersion,
     ]);
 
     return (

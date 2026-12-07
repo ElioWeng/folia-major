@@ -115,9 +115,14 @@ describe('findCrossSourceFullTrack', () => {
     });
 
     it('returns null when no provider has a reliable candidate, and caches nothing', async () => {
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
         const match = await findCrossSourceFullTrack(wanted);
         expect(match).toBeNull();
         expect(repoMock.writeCachedCrossSourceAudioMatch).not.toHaveBeenCalled();
+        // The attempt is on the record: which providers were tried, so a miss is
+        // distinguishable from a search that never ran.
+        expect(log.mock.calls.some(call => String(call[0]).includes('No free whole copy found for "Shape of You" by Ed Sheeran') && String(call[0]).includes('first, second'))).toBe(true);
+        log.mockRestore();
     });
 
     it('never asks the source provider for its own copy', async () => {

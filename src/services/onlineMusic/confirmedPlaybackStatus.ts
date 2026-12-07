@@ -48,7 +48,33 @@ export const noteConfirmedPlaybackStatus = (song: SongResult, status: PlaybackSt
         const oldest = confirmedPlaybackStatuses.keys().next().value;
         if (oldest !== undefined) confirmedPlaybackStatuses.delete(oldest);
     }
+    if (confirmedPlaybackStatuses.get(key) === status) return;
     confirmedPlaybackStatuses.set(key, status);
+    notifyConfirmedPlaybackStatusListeners();
+};
+
+// Listeners are told whenever a verdict is recorded (or the record is cleared), so a
+// mounted row can re-read the tag it shows: the record is a plain Map with no store
+// behind it, and without this a row keeps the tag it computed before the verdict
+// existed until a fresh search re-mounts it.
+const confirmedPlaybackStatusListeners = new Set<() => void>();
+
+const notifyConfirmedPlaybackStatusListeners = (): void => {
+    // One listener throwing must not silence the rest, nor throw back into the
+    // provider audio path that recorded the verdict: each is told on its own.
+    confirmedPlaybackStatusListeners.forEach(listener => {
+        try {
+            listener();
+        } catch (error) {
+            console.warn('[PlaybackStatus] A playback-status listener failed', error);
+        }
+    });
+};
+
+/** Calls `listener` whenever a verdict is recorded or the record is cleared. Returns an unsubscribe function. */
+export const subscribeConfirmedPlaybackStatus = (listener: () => void): (() => void) => {
+    confirmedPlaybackStatusListeners.add(listener);
+    return () => { confirmedPlaybackStatusListeners.delete(listener); };
 };
 
 // What this session's audio answer said for `song` under the account signed in now, or
@@ -61,5 +87,7 @@ export const confirmedPlaybackStatusOf = (song: SongResult): PlaybackStatus | nu
 // Empties the session record. Tests use it to start each case without a verdict; a fresh
 // app session starts empty the same way.
 export const clearConfirmedPlaybackStatuses = (): void => {
+    if (confirmedPlaybackStatuses.size === 0) return;
     confirmedPlaybackStatuses.clear();
+    notifyConfirmedPlaybackStatusListeners();
 };

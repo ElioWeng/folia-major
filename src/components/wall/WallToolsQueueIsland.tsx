@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { selectDisplaySong, usePlaybackStore } from '../../stores/usePlaybackStore';
 import { getSongArtistLabel } from '../../services/onlineMusic/songMetadata';
 import { getPlaybackStatusLabels } from '../../services/onlineMusic/songAvailability';
+import { subscribeConfirmedPlaybackStatus } from '../../services/onlineMusic/confirmedPlaybackStatus';
 import { getPlaybackSongKey } from '../../utils/appPlaybackGuards';
 import { isTextEntryTarget } from '../../utils/keyboardTargets';
 import { canSaveQueueAsLocalPlaylist } from '../../utils/queueReorder';
@@ -228,19 +229,45 @@ export function WallToolsQueueIsland({ id, host, trailsPanel = false, onClosePan
         },
     }), [beginDrag, handleRowKeyDown, isPlayingRow]);
 
-    const labels = useMemo<QueueIslandRowProps['labels']>(() => ({
-        unavailable: t('status.songUnavailableTag'),
-        video: t('status.songVideoTag'),
-        playbackStatus: getPlaybackStatusLabels(t),
-        playNext: t('queue.playNext'),
-        moveToEnd: t('queue.moveToEnd'),
-        remove: t('queue.remove'),
-        dragHandle: t('wallTools.queueDragHandle'),
-    }), [t]);
+    // A verdict recorded for a song re-renders the rows: a mounted row computed its tag
+    // before the verdict existed, and without this it keeps that tag until the queue
+    // (or the current song) changes. The version itself is only a memo dependency below.
+    // The labels literal lives inside this memo (not a separate stable one): the bust
+    // only reaches the rows if the rebuilt props carry a genuinely new identity.
+    const [verdictVersion, setVerdictVersion] = useState(0);
+    useEffect(() => subscribeConfirmedPlaybackStatus(() => setVerdictVersion(version => version + 1)), []);
 
     const rowProps = useMemo<QueueIslandRowProps>(
-        () => ({ playQueue, matches, currentSongKey, playingSongKey, readOnly, drag, actions, labels }),
-        [actions, currentSongKey, drag, labels, matches, playQueue, playingSongKey, readOnly],
+        () => ({
+            playQueue,
+            matches,
+            currentSongKey,
+            playingSongKey,
+            readOnly,
+            drag,
+            actions,
+            labels: {
+                unavailable: t('status.songUnavailableTag'),
+                video: t('status.songVideoTag'),
+                playbackStatus: getPlaybackStatusLabels(t),
+                playNext: t('queue.playNext'),
+                moveToEnd: t('queue.moveToEnd'),
+                remove: t('queue.remove'),
+                dragHandle: t('wallTools.queueDragHandle'),
+            },
+        }),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- verdictVersion only busts this memo: a new verdict must rebuild the props so mounted rows recompute their tag
+        [
+            actions,
+            currentSongKey,
+            drag,
+            matches,
+            playQueue,
+            playingSongKey,
+            readOnly,
+            t,
+            verdictVersion,
+        ],
     );
 
     useLayoutEffect(() => {

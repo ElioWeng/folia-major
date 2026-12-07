@@ -146,8 +146,15 @@ export async function loadOnlineSongAudioSource(
             console.warn('[OnlinePlayback] Trial-to-full rescue failed; playing the trial instead', error);
             return null;
         }
-        if (!match) return null;
+        if (!match) {
+            // No free whole copy anywhere: the trial plays as before — but the attempt is
+            // on the record now, so a trial that plays is distinguishable from a rescue
+            // that never ran (the runtime log shows this line only where the rescue ran).
+            console.log(`[OnlinePlayback] Trial-to-full rescue found no free whole copy for "${song.name}"; playing the trial instead`);
+            return null;
+        }
         if (options.isCurrent && !options.isCurrent()) return null;
+        console.log(`[OnlinePlayback] Trial-to-full rescue playing a whole copy of "${song.name}" from ${match.providerId} (score ${match.score})`);
         updatePrefetchedAudioUrl(song, match.audioUrl, audioQuality, match.replayGain);
         return {
             kind: 'ok',

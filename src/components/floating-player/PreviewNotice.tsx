@@ -40,7 +40,7 @@ export const PreviewBadge: React.FC = () => {
  * whole track never shows it. The song itself stays the original; only its audio
  * came from elsewhere.
  */
-const useRescuedAudioProviderId = (): string | null => {
+export const useRescuedAudioProviderId = (): string | null => {
     const sourceProviderId = usePlaybackStore(state => state.currentAudioSourceProviderId);
     const currentSong = usePlaybackStore(state => state.currentSong);
     // A rescue label belongs to an online song only: a local, Navidrome or Stage
