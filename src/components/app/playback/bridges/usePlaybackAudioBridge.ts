@@ -22,6 +22,9 @@ import { setPlayerState, setReplayGainAppliedDb, setReplayGainEstimated } from '
 import { useTranslation } from 'react-i18next';
 import { usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { resolveHeardAudioEqualizerSettings } from '../../../../utils/audioEqualizerModCurve';
+import { getOnlineProviderIdForSong } from '../../../../utils/appPlaybackGuards';
+import { onlineFailureOf } from '../../../../services/onlineMusic/failure/onlineFailureCase';
+import { onlineFailureToast } from '../source/onlineFailureToast';
 
 // src/components/app/playback/bridges/usePlaybackAudioBridge.ts
 
@@ -186,6 +189,12 @@ export function usePlaybackAudioBridge({
             const AudioContextClass = window.AudioContext || (window as Window & typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
             const ctx = new AudioContextClass();
             audioContextRef.current = ctx;
+            // iOS Safari makes a context outside a user gesture suspended, and this runs after
+            // play() resolves, long after the tap: a suspended context sounds nothing the deck
+            // routes through it. Resume it now; where the browser still refuses, the play goes
+            // on and the next press of play resumes it while awaiting (see
+            // usePlaybackTransportController).
+            void ctx.resume().catch((error: unknown) => console.warn('[AudioContext] Could not resume the audio context', error));
             void applySavedAudioOutputToContext(ctx, useAudioSettingsStore.getState().audioOutputDeviceId);
 
             const analyser = ctx.createAnalyser();
@@ -392,6 +401,13 @@ export function usePlaybackAudioBridge({
                 }
 
                 syncOutputGain(getTargetPlaybackVolume(), 0);
+                // The graph's context may be sitting suspended (made outside a user gesture on
+                // iOS Safari): give it a chance to sound before the deck starts, rather than
+                // playing into a dead graph. Best effort only, and never awaited: a resume that
+                // cannot happen must not hold up the play.
+                if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+                    void audioContextRef.current.resume().catch((error: unknown) => console.warn('[AudioContext] Could not resume the audio context', error));
+                }
                 const playPromise = audioRef.current.play();
                 if (playPromise !== undefined) {
                     playPromise
@@ -418,6 +434,24 @@ export function usePlaybackAudioBridge({
 
                             if (error.name === 'NotAllowedError') {
                                 setStatusMsg({ type: 'info', text: t('status.clickToPlay') });
+                                setPlayerState(PlayerState.PAUSED);
+                                return;
+                            }
+
+                            // Anything else the deck refused (NotSupportedError for a source this
+                            // browser will not play, and the kinds iOS Safari reports for one):
+                            // the media `error` event owns the cases where the element itself
+                            // failed — its recovery says why — so this only speaks where the
+                            // element carries no error of its own. The song stays shown and the
+                            // queue is untouched; the loading mark goes away with the state. The
+                            // song is the one this effect started playing, not whichever song the
+                            // store shows by the time the rejection lands.
+                            if (!audioRef.current?.error && currentSong) {
+                                const providerId = getOnlineProviderIdForSong(currentSong) ?? undefined;
+                                setStatusMsg(onlineFailureToast(
+                                    onlineFailureOf({ operation: 'audio', providerId }, { detail: { case: 'audio-unplayable' } }),
+                                    t,
+                                ));
                                 setPlayerState(PlayerState.PAUSED);
                             }
                         });

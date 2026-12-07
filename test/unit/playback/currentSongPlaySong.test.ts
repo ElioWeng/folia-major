@@ -30,6 +30,8 @@ const env = vi.hoisted(() => ({
     replacementFor: new Map<string, unknown>(),
     prefetchedFor: new Map<string, unknown>(),
     coverFor: new Map<string, string>(),
+    /** Song ids whose cached cover read throws. */
+    coverThrows: new Set<string>(),
     /** Song ids whose lyric load is held until the promise resolves. */
     lyricsGate: new Map<string, Promise<unknown>>(),
     /** How often a load that ended without lyrics asked a mod for some. */
@@ -79,7 +81,11 @@ vi.mock('@/services/onlineMusic/externalPlayback', async importOriginal => ({
 vi.mock('@/services/onlineMusic/songAvailability', () => ({ askPlayedSong: () => null, isSongUnavailable: () => false }));
 vi.mock('@/services/onlineMusic/resourceCache', () => ({
     hasCachedSongAudio: async () => null,
-    getCachedSongCoverUrl: async (song: { id: string }) => { env.note(`wait cover ${song.id}`); return env.coverFor.get(song.id) ?? null; },
+    getCachedSongCoverUrl: async (song: { id: string }) => {
+        env.note(`wait cover ${song.id}`);
+        if (env.coverThrows.has(song.id)) throw new Error('cover unreadable');
+        return env.coverFor.get(song.id) ?? null;
+    },
 }));
 vi.mock('@/services/prefetchService', () => ({
     getPrefetchedData: (song: { id: string }) => env.prefetchedFor.get(song.id) ?? null,
@@ -123,7 +129,7 @@ const { usePlaybackStore } = await import('@/stores/usePlaybackStore');
 const { currentTime } = await import('@/stores/motionSignals');
 const { useStatusMessageStore } = await import('@/stores/useStatusMessageStore');
 const { retireBlobUrl } = await import('@/services/playbackBlobUrls');
-const { makeSongCurrent } = await import('@/components/app/playback/currentSong');
+const { makeSongCurrent, startOfAskedSong } = await import('@/components/app/playback/currentSong');
 const { dropProviderSongs } = await import('@/library/app/createLibraryAccountPort');
 const { removeFromCache } = await import('@/services/db');
 const { resetPlaybackStore, watchCurrentSong } = await import('./currentSongWatch');
@@ -170,6 +176,7 @@ beforeEach(() => {
     env.replacementFor.clear();
     env.prefetchedFor.clear();
     env.coverFor.clear();
+    env.coverThrows.clear();
     useStatusMessageStore.setState({ message: null });
 });
 afterEach(() => {
@@ -487,6 +494,70 @@ describe('playSong and the current song (online)', () => {
         emptyThePlayer(refs);
         expect(vi.mocked(removeFromCache).mock.calls.map(([key]) => key).sort()).toEqual(['last_queue', 'last_song']);
     });
+
+    it('a failure after the song landed keeps the failed song and its queue, and says why', async () => {
+        const { queue } = mount();
+        await queue.playSong(songA, [songA, songB]);
+
+        // The hook reads the shown song and queue when it is called: mount it again now that
+        // the song has landed, or the failure below would see the empty player of mount time.
+        const live = mount().queue;
+        const failure = onlineFailureOf({ operation: 'audio', providerId: 'bodian' }, { detail: { case: 'audio-unplayable' } });
+        live.skipAfterPlaybackFailure(failure, { failedSongKey: keyA, failedStart: startOfAskedSong() });
+
+        // The failed song stays visible with an error state; nothing is cleared or skipped yet.
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ id: '1' });
+        expect(usePlaybackStore.getState().playQueue.map(song => song.id)).toEqual(['1', '2']);
+        expect(useStatusMessageStore.getState().message).toMatchObject({
+            type: 'error', text: 'failure.audioUnplayable', persistent: true,
+            countdown: { text: 'failure.skipCountdown', seconds: 5, totalMs: 5000 },
+        });
+    });
+
+    it('a tap whose play throws says playback failed instead of going quiet', async () => {
+        const { watch, queue } = mount();
+        let rejectState!: (error: unknown) => void;
+        const statePromise = new Promise<OnlineLyricsState | null>((_resolve, reject) => { rejectState = reject; });
+        env.lyricsStateFor.set('1', statePromise);
+
+        // The search row's tap: no awaited caller, so an uncaught throw in the play would
+        // otherwise die as an unhandled rejection with nothing shown and nothing landed.
+        queue.handleSearchResultPlay(songA, [songA, songB]);
+        await vi.waitFor(() => expect(watch.log.at(-1)).toContain('wait lyrics state 1'));
+
+        rejectState(new Error('lyrics state unreadable'));
+        await vi.waitFor(() => expect(useStatusMessageStore.getState().message).toMatchObject({
+            type: 'error', text: 'status.playbackError',
+        }));
+        // The song never landed — but the failure is said, not silent.
+        expect(usePlaybackStore.getState().currentSong).toBeNull();
+    });
+
+    it('a cached cover it cannot read does not leave the song shown with no address', async () => {
+        const { queue } = mount();
+        env.coverThrows.add('1');
+
+        await queue.playSong(songA, [songA, songB]);
+
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ id: '1' });
+        expect(usePlaybackStore.getState().audioSrc).toBe('https://audio.test/1');
+        expect(useStatusMessageStore.getState().message?.type).not.toBe('error');
+    });
+
+    it('keeps a DJ version its own song through the play: it is not replaced by the original', async () => {
+        const { refs, queue } = mount();
+        const djSong: UnifiedSong = {
+            id: '3445535362', name: '光年之外 (DJ版)', artists: [], album: { id: '', name: '' }, durationMs: 229000,
+            sourceRef: { kind: 'online', providerId: 'netease', mediaId: '3445535362' },
+        };
+
+        await queue.playSong(djSong, [djSong]);
+
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ id: '3445535362', name: '光年之外 (DJ版)' });
+        expect(usePlaybackStore.getState().playQueue).toHaveLength(1);
+        expect(usePlaybackStore.getState().playQueue[0]).toMatchObject({ id: '3445535362', name: '光年之外 (DJ版)' });
+        expect(refs.currentSongRef.current).toBe('online:netease:3445535362');
+    });
 });
 
 describe('playSong and the audio address (online)', () => {
@@ -743,5 +814,32 @@ describe('playSong and the audio address (online)', () => {
         expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
         expect(currentTime.get()).toBe(0);
         expect(usePlaybackStore.getState().duration).toBe(30);
+    });
+
+    it('a KKBOX song with no free copy says so with the same toast a direct load would: the match wait is shown first', async () => {
+        const { queue } = mount({ address: true });
+        const kkSong: UnifiedSong = {
+            id: 'kk1', name: '半句再見', artists: [], album: { id: '', name: '' }, durationMs: 240000,
+            sourceRef: { kind: 'online', providerId: 'kkbox', mediaId: 'kk1' },
+        };
+        env.blockedIds.add('kk1');
+        env.audioResultFor.set('kk1', {
+            kind: 'unavailable',
+            failure: onlineFailureOf({ operation: 'audio', providerId: 'kkbox' }, { detail: { case: 'no-audio' } }),
+        });
+        const messages: unknown[] = [];
+        const unsubscribe = useStatusMessageStore.subscribe(state => { messages.push(state.message); });
+
+        await queue.playSong(kkSong, [kkSong]);
+
+        // The tap is acknowledged while the cross-source match runs, on a slow network as
+        // on a fast one — and the failure that follows is the same toast the direct load
+        // reports, not a silent empty player.
+        expect(messages).toContainEqual(expect.objectContaining({ type: 'info', text: 'status.loadingSong', persistent: true }));
+        expect(status()).toMatchObject({ type: 'error', text: 'failure.noAudio', providerId: 'kkbox', durationMs: 6000 });
+        // Nothing plays, and nothing is faked as playing.
+        expect(usePlaybackStore.getState().currentSong).toBeNull();
+        expect(usePlaybackStore.getState().audioSrc).toBeNull();
+        unsubscribe();
     });
 });
