@@ -156,13 +156,32 @@ describe('YouTube embed player', () => {
         expect(box?.style.display).toBe('none');
         await youtubeExternalPlayback.resume();
         expect(box?.style.display).toBe('');
-        // Seeking while paused still shows it: the listener is looking at it.
+        // Seeking while paused leaves it hidden: the video stays paused, so
+        // the window follows the player's actual state, not the seek call.
         await youtubeExternalPlayback.pause();
+        playerOf().emitState(2);
         await youtubeExternalPlayback.seek(90);
+        expect(box?.style.display).toBe('none');
+        // Seeking while playing still shows it.
+        playerOf().emitState(1);
+        await youtubeExternalPlayback.seek(95);
         expect(box?.style.display).toBe('');
         // The player refusing the video hides it at once.
         playerOf().emitError(101);
         expect(box?.style.display).toBe('none');
+    });
+
+    it('hides the floating video window when the player reports paused from its own controls', async () => {
+        await youtubeExternalPlayback.play(song, 0);
+        const box = document.getElementById('folia-youtube-player');
+        expect(box?.style.display).toBe('');
+        // Pausing inside YouTube's own controls: no Folia pause() call, only
+        // the player's state change — the window must still hide.
+        playerOf().emitState(2);
+        expect(box?.style.display).toBe('none');
+        // Resuming inside the player's own controls brings it back.
+        playerOf().emitState(1);
+        expect(box?.style.display).toBe('');
     });
 
     it('hides the floating video window when the video ends', async () => {

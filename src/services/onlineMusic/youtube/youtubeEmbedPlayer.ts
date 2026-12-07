@@ -43,6 +43,7 @@ const PLAYER_WIDTH_PX = 320;
 const PLAYER_STATE_UNSTARTED = -1;
 const PLAYER_STATE_ENDED = 0;
 const PLAYER_STATE_PLAYING = 1;
+const PLAYER_STATE_PAUSED = 2;
 const PLAYER_STATE_BUFFERING = 3;
 
 // The smallest part of the IFrame Player API this file uses.
@@ -203,9 +204,17 @@ const ensurePlayer = async (): Promise<YoutubePlayer> => {
             onReady: () => { clearTimeout(readyTimeout); resolveReady(); },
             onStateChange: event => {
                 playerState = event.data;
-                // The video sounds again: a stale error from before no longer
-                // describes it, so a replay after a transient error recovers.
-                if (event.data === PLAYER_STATE_PLAYING) lastError = null;
+                // The window follows the player's actual state, not just
+                // Folia's own calls: pausing inside YouTube's own controls
+                // hides it, and resuming there brings it back.
+                if (event.data === PLAYER_STATE_PLAYING) {
+                    // The video sounds again: a stale error from before no longer
+                    // describes it, so a replay after a transient error recovers.
+                    lastError = null;
+                    showContainer();
+                } else if (event.data === PLAYER_STATE_PAUSED) {
+                    hideContainer();
+                }
             },
             onError: event => { lastError = event.data; hideContainer(); },
         },
@@ -289,7 +298,10 @@ export const youtubeExternalPlayback: OnlineExternalPlaybackProvider = {
     },
 
     seek(seconds) {
-        showContainer();
+        // A paused seek leaves the track paused (the caller resumes only
+        // when it asks for it), so the window stays hidden: only a seek
+        // while the video is actually playing shows it.
+        if (playerState === PLAYER_STATE_PLAYING) showContainer();
         player?.seekTo(Math.max(0, seconds), true);
         return Promise.resolve();
     },
