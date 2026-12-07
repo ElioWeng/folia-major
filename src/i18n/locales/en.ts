@@ -50,7 +50,8 @@ export default {
     "retry": "Retry",
     "none": "No lyrics for this song.",
     "pureMusic": "Instrumental — no lyrics.",
-    "noSong": "Nothing is playing."
+    "noSong": "Nothing is playing.",
+    "source": "Lyrics from {{source}}"
   },
   "appleMusicPreview": {
     "modeButton": "Preview + Folia lyrics",

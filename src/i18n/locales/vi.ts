@@ -50,7 +50,8 @@ export default {
     "retry": "Thử lại",
     "none": "Bài hát này không có lời.",
     "pureMusic": "Nhạc không lời.",
-    "noSong": "Không có bài hát nào đang phát."
+    "noSong": "Không có bài hát nào đang phát.",
+    "source": "Lời bài hát từ {{source}}"
   },
   "appleMusicPreview": {
     "modeButton": "Nghe thử + lời Folia",

@@ -11548,9 +11548,6 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
-    },
-    "no-useless-escape": {
-      "count": 9
     }
   },
   "src/utils/lyrics/navidromeStructuredLyrics.ts": {

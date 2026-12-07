@@ -72,23 +72,47 @@ export function isStructuralVersionTitle(title: string): boolean {
     return kind !== null && STRUCTURAL_VERSION_KINDS.has(kind);
 }
 
+// A parenthetical or bracketed note names where the recording is from, not the song itself
+// ("(Official Video)", "[Official Audio]"): it is stripped, unless it carries a version
+// marker (a DJ cut, a remix), which is part of the song and stays.
+export function stripTitleNonVersionNotes(value: string): string {
+    return value.replace(/[([（【]([^)\]）】]+)[)\]）】]/gu, (match, content: string) => {
+        return VERSION_MARKER_PATTERN.test(content) ? match : '';
+    });
+}
+
+// A video note in parentheses or brackets ("(Official Video)", "[Official Audio]",
+// "（官方视频）") names the video, not the song: only that note is stripped. Anything else
+// in parentheses stays: a featured artist or a version marker is part of the song, and the
+// search query keeps it.
+const VIDEO_NOTE_PATTERN = /(official\s+(music\s+)?video|official\s+audio|official\s+lyric(s)?\s+video|lyric(s)?\s+video|official\s+mv|\bmv\b|官方视频|官方mv)/iu;
+
+export function stripTitleVideoNotes(value: string): string {
+    return value.replace(/[([（【]([^)\]）】]+)[)\]）】]/gu, (match, content: string) => {
+        return VIDEO_NOTE_PATTERN.test(content) ? '' : match;
+    });
+}
+
 function normalizeTitleForMatch(value: string): string {
     return normalizeLyricMatchText(
-        stripTitleTrailingDashNote(value)
-            .replace(/[\(\[（【]\s*(feat|featuring|ft)\.?\s+[^\)\]）】]+[\)\]）】]/giu, '')
-            .replace(/\b(feat|featuring|ft)\.?\s+.+$/iu, '')
-            .replace(/[\(\[（【]([^\)\]）】]+)[\)\]）】]/gu, (match, content: string) => {
-                return VERSION_MARKER_PATTERN.test(content) ? match : '';
-            })
+        stripTitleNonVersionNotes(
+            stripTitleTrailingDashNote(value)
+                .replace(/[([（【]\s*(feat|featuring|ft)\.?\s+[^)\]）】]+[)\]）】]/giu, '')
+                .replace(/\b(feat|featuring|ft)\.?\s+.+$/iu, '')
+        )
     );
 }
 
 // A trailing " - <note>" after a dash names where the song is from, not the song itself
 // (a film theme, a series credit): "半句再見 - From "At Café 6" / Main Theme Song" is the
-// song 半句再見. A version marker after the dash (Live, DJ, remix...) is part of the song
-// and stays, as a parenthetical version marker stays above. Only a note-like suffix is
-// stripped, so "Artist - Title" keeps its title and a part number keeps its identity.
-const DASH_NOTE_WORDS = ['from', 'theme', '主题曲', '插曲', '片头曲', '片尾曲', 'ost', '原声', '电影', '电视剧'];
+// song 半句再見. A video note ("Official Video", "Official Audio") is the same kind of note:
+// a video title's trailing " - Official Video" is not part of the song. A version marker after
+// the dash (Live, DJ, remix...) is part of the song and stays, as a parenthetical version
+// marker stays above. Only a note-like suffix is stripped, so "Artist - Title" keeps its title
+// and a part number keeps its identity.
+const DASH_NOTE_WORDS = ['from', 'theme', '主题曲', '插曲', '片头曲', '片尾曲', 'ost', '原声', '电影', '电视剧',
+    'official video', 'official music video', 'music video', 'official audio', 'lyric video', 'lyrics video',
+    'official lyric video', 'mv', 'official mv', '官方视频', '官方mv'];
 
 // A note word only counts as a word of its own: 'ost' inside 'Ghost', 'Lost', 'Almost'
 // or 'Cost' is part of the song's title, not a note. CJK note words (主题曲, 原声 …)
@@ -173,7 +197,7 @@ function calculateDurationScore(targetDurationMs: number, searchDurationMs: numb
  */
 function splitArtistsForMatch(artistText: string): string[] {
     return artistText
-        .split(/[,&、\/]|feat\.?|ft\.?|featuring|与/i)
+        .split(/[,&、/]|feat\.?|ft\.?|featuring|与/i)
         .map(a => normalizeLyricMatchText(a))
         .filter(a => a.length > 0);
 }

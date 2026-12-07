@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { autoMatchBestLyric } from '@/utils/lyrics/autoMatchBestLyric';
+import { fetchLrclibLyrics } from '@/utils/lyrics/providers/lrclibProvider';
 import { neteaseApi } from '@/services/onlineMusic/netease/netease';
 import { processNeteaseLyrics } from '@/utils/lyrics/neteaseProcessing';
 import { searchQQLyrics, fetchQQLyrics } from '@/services/onlineMusic/qq/qqLyricProvider';
@@ -1231,6 +1232,59 @@ describe('autoMatchBestLyric', () => {
             expect(result).not.toBeNull();
             expect(result.source).toBe('netease');
             expect(result.id).toBe(3445535362);
+        });
+    });
+
+    describe('a video title with no duration of its own', () => {
+        const fetchLrclibLyricsMock = vi.mocked(fetchLrclibLyrics);
+
+        // Every platform source is pinned empty: with no duration none of them can accept a
+        // match, so only the title-and-artist source below can answer.
+        const pinOtherSourcesEmpty = () => {
+            searchQQLyricsMock.mockResolvedValue([]);
+            cloudSearchMock.mockResolvedValue({ result: { songs: [], songCount: 0 } });
+            return vi.spyOn(getOnlineMusicProvider('kugou')!.search!, 'searchSongs')
+                .mockResolvedValue({ items: [], hasMore: false, nextOffset: 0 });
+        };
+
+        it('finds the song by its cleaned title and artist, labelled with the source that supplied it', async () => {
+            const kugouSearch = pinOtherSourcesEmpty();
+            fetchLrclibLyricsMock.mockImplementation(async (target) => {
+                if (target.title === 'Never Gonna Give You Up' && target.artist === 'Rick Astley') {
+                    return { id: 123, lyrics: createLyrics(false) };
+                }
+                return null;
+            });
+
+            const result = await autoMatchBestLyric('Rick Astley - Never Gonna Give You Up (Official Video)', 'Rick Astley', 0);
+
+            expect(result).not.toBeNull();
+            expect(result).toMatchObject({ source: 'lrclib', id: 'lrclib:123' });
+            expect(fetchLrclibLyricsMock).toHaveBeenCalledWith(expect.objectContaining({
+                title: 'Never Gonna Give You Up',
+                artist: 'Rick Astley',
+            }));
+            kugouSearch.mockRestore();
+        });
+
+        it('keeps a DJ version marker in the title asked with, so the version is not matched to the original', async () => {
+            const kugouSearch = pinOtherSourcesEmpty();
+            fetchLrclibLyricsMock.mockImplementation(async (target) => {
+                // Only the version's own lyrics answer: the original's must never be served here.
+                if (target.title === 'Never Gonna Give You Up (DJ Mix)' && target.artist === 'Rick Astley') {
+                    return { id: 124, lyrics: createLyrics(true) };
+                }
+                return null;
+            });
+
+            const result = await autoMatchBestLyric('Rick Astley - Never Gonna Give You Up (DJ Mix) (Official Video)', 'Rick Astley', 0);
+
+            expect(fetchLrclibLyricsMock).toHaveBeenCalledWith(expect.objectContaining({
+                title: 'Never Gonna Give You Up (DJ Mix)',
+                artist: 'Rick Astley',
+            }));
+            expect(result).toMatchObject({ source: 'lrclib', id: 'lrclib:124' });
+            kugouSearch.mockRestore();
         });
     });
 });

@@ -7,7 +7,7 @@ import { applyChorusRangesByTime } from './chorusEffects';
 import type { ChorusRange } from './chorusEffects';
 import { normalizeLyricMatchDurationMs } from './duration';
 import { calculateMatchScoreDetails, getVersionKind, isStructuralVersionTitle } from './matchScore';
-import { buildLyricSearchQuery } from './searchQuery';
+import { buildLyricSearchQuery, normalizeSongTitleForLyricSearch } from './searchQuery';
 import { buildLyricSourceOrder } from './sourcePriority';
 import { resolveProviderLyricsChorus } from './chorusResolver';
 import { hasRenderableLyrics } from './validity';
@@ -196,6 +196,11 @@ async function matchUnderArtist(
     durationMs: number,
     options: AutoMatchBestLyricOptions
 ): Promise<AutoMatchBestLyricResult> {
+    // A video title ("Artist - Title (Official Video)") is cleaned once here, so every source
+    // in this run — the search query, the score target and the title-and-artist lookup — is
+    // asked for the song, not the video. A version marker (a DJ cut, a remix) survives the
+    // cleaning, so a version is still only ever matched to its own version.
+    title = normalizeSongTitleForLyricSearch(title, artist);
     const searchQuery = buildLyricSearchQuery(title, artist, options.album);
     const normalizedDurationMs = normalizeLyricMatchDurationMs(durationMs);
     console.log(`[autoMatchBestLyric] Initiating best lyric auto-match for "${searchQuery}" (Duration: ${normalizedDurationMs}ms)`);

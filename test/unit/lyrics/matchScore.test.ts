@@ -330,5 +330,13 @@ describe('stripTitleTrailingDashNote', () => {
         expect(stripTitleTrailingDashNote('Test Song - Theme Song')).toBe('Test Song');
         expect(stripTitleTrailingDashNote('Test Song - Original Soundtrack OST')).toBe('Test Song');
     });
+
+    it('strips a trailing video note but keeps a version marker after the dash', () => {
+        expect(stripTitleTrailingDashNote('Test Song - Official Video')).toBe('Test Song');
+        expect(stripTitleTrailingDashNote('Test Song - Official Music Video')).toBe('Test Song');
+        expect(stripTitleTrailingDashNote('Test Song - Official Audio')).toBe('Test Song');
+        expect(stripTitleTrailingDashNote('Test Song - MV')).toBe('Test Song');
+        expect(stripTitleTrailingDashNote('Test Song - DJ Mix')).toBe('Test Song - DJ Mix');
+    });
 });
 

@@ -99,7 +99,9 @@ describe('D113 lyrics architecture', () => {
 
         for (const file of callers) {
             const content = await readRepoFile(file);
-            expect(content, file).toMatch(/alternateArtist: \(\) => omni\.getAlternateArtistName\(/);
+            // The callback asks the provider first; a caller may fall back to the artist a
+            // "Artist - Title" video title names when the provider has no other name.
+            expect(content, file).toMatch(/alternateArtist: [^\n]*omni\.getAlternateArtistName\(/);
             expect(content, file).toMatch(/searchAlias: \(\) => omni\.getLyricSearchAlias\(/);
         }
     });
