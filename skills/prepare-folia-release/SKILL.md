@@ -37,14 +37,13 @@ Determine the target desktop version before writing. It must be a stable `A.B.C`
 Use the desktop target version consistently:
 
 1. In `src/components/modal/newFeaturesRelease.ts`:
-   - set `i18nKey` to `releaseNotes.vA_B_C`;
-   - replace the feature cards with the selected release items;
-   - reuse suitable `lucide-react` icons and remove only imports made unused by this edit;
-   - for a major (codenamed) update the user names, set `majorUpdate: { codename: '<Name>' }` so the intro shows the "<Name> Update · major update" label (text in `help.majorUpdateLabel`, codename untranslated), and also name the update in each locale's `intro` (precedent: 0.7.1 Pleiades, 0.7.17 Spica); otherwise remove `majorUpdate`.
+   - prepend a new entry to `RELEASE_HISTORY` (newest first) with `version: 'A.B.C'`, `i18nKey: 'releaseNotes.vA_B_C'`, and the selected release items as feature cards; do NOT delete or reorder the historical entries — the dialog lists the whole history, all sections expanded;
+   - the current release is always `RELEASE_HISTORY[0]`; prepending a new entry moves it automatically. Give the new entry its own suitable `lucide-react` icons, and remove only imports made unused by this edit — historical rows all use the default `Sparkles` icon, do not touch them;
+   - for a major (codenamed) update the user names, set `majorUpdate: { codename: '<Name>' }` on the new entry so the intro shows the "<Name> Update · major update" label (text in `help.majorUpdateLabel`, codename untranslated), and also name the update in each locale's `intro` (precedent: 0.7.1 Pleiades, 0.7.17 Spica); otherwise omit `majorUpdate`.
 2. In every locale returned by `rg -l '"releaseNotes"' src/i18n/locales`:
    - add a new `vA_B_C` object without deleting historical releases;
    - add `intro` plus matching `title` and `description` keys for every card ID;
-   - write in that locale's existing language and tone. The current locales are `en.ts`, `in.ts`, and `zh-CN.ts`.
+   - write in that locale's existing language and tone. The current locales are `en.ts`, `in.ts`, `zh-CN.ts`, and `vi.ts`.
 3. Set `USER_GUIDE_AUTO_OPEN_VERSION` in `src/components/modal/userGuideContent.ts` to `A.B.C`.
 
 Keep card IDs identical across the release definition and all locales. Preserve comments, especially `@note` comments.
@@ -67,7 +66,7 @@ The eventual release commit's complete message must be exactly `release: vA.B.C`
 
 1. Confirm every edited version is plain SemVer and increases from its own previous value.
 2. Confirm `package.json`, both root lockfile version fields, and `realeco-release` match.
-3. Confirm every feature card has text in every locale and `USER_GUIDE_AUTO_OPEN_VERSION` matches the desktop version.
+3. Confirm every history entry's feature card has text in every locale and `USER_GUIDE_AUTO_OPEN_VERSION` matches the desktop version.
 4. Run:
 
 ```powershell
