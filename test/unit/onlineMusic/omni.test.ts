@@ -4,7 +4,7 @@ import { omni, PLAYLIST_ADD_BATCH } from '@/services/onlineMusic/omni';
 import { registerOnlineMusicProvider, unregisterOnlineMusicProvider } from '@/services/onlineMusic/providerRegistry';
 import { useOnlineProviderAccountStore } from '@/stores/useOnlineProviderAccountStore';
 import type { UnifiedSong } from '@/types';
-import type { OmniRequestRunner, OmniSongDetail, OnlineMusicProvider, ProviderCapabilities, ProviderCollection } from '@/types/onlineMusic';
+import type { AudioQualityPreference, OmniRequestRunner, OmniSongDetail, OnlineMusicProvider, ProviderCapabilities, ProviderCollection } from '@/types/onlineMusic';
 import { onlineFailureOf } from '@/services/onlineMusic/failure/onlineFailureCase';
 import { installOmniResultHooks } from '@/services/hostExtensionHooks';
 import { ARTIST_SONGS_CAP } from '@/services/onlineMusic/alignedPages';
@@ -724,6 +724,46 @@ describe('where a preview clip starts in its song', () => {
 
         expect(omni.previewClipStartMsOfAudioSource(`https://${providerId}/from-start`)).toBe(0);
         expect(omni.previewClipStartMsOfAudioSource('blob:http://localhost/0b8f')).toBe(0);
+    });
+});
+
+// A relay of a URL is the same audio under another address: the relayed address inherits the
+// original's recorded level, clip start and preview flag, so playback treats the relay exactly
+// as it treated the original.
+describe('a relayed audio URL', () => {
+    const relayProvider = (quality: AudioQualityPreference, preview: boolean, clipStartMs?: number): OnlineMusicProvider => ({
+        ...provider(providerId, { searchSongs: async () => ({ items: [], hasMore: false, nextOffset: 0 }) }),
+        playback: {
+            getSongDetail: async mediaId => song(providerId, String(mediaId)),
+            getAudioSource: async target => ({
+                url: `https://${providerId}/${target.sourceRef?.mediaId}`,
+                fetchedAt: 1,
+                quality,
+                preview,
+                ...(clipStartMs ? { clipStartMs } : {}),
+            }),
+        },
+    });
+
+    it('inherits the original URL\'s level, clip start and preview flag', async () => {
+        registerOnlineMusicProvider(relayProvider('high', true, 30000));
+
+        const original = await omni.getAudioSource(song(providerId, 'relay'), 'high');
+        const relayed = `https://relay.test/api/lyric-proxy?audioUrl=${encodeURIComponent(original!.url)}`;
+        omni.noteRelayedAudioSource(original!.url, relayed);
+
+        expect(omni.isPreviewAudioSource(relayed)).toBe(true);
+        expect(omni.levelOfAudioSource(relayed)).toBe('high');
+        expect(omni.previewClipStartMsOfAudioSource(relayed)).toBe(30000);
+    });
+
+    it('is still noted as a preview clip at the default level when the original is forgotten', () => {
+        const relayed = 'https://relay.test/api/lyric-proxy?audioUrl=https%3A%2F%2Fexample.test%2Fx.mp3';
+        omni.noteRelayedAudioSource('https://example.test/x.mp3', relayed);
+
+        expect(omni.isPreviewAudioSource(relayed)).toBe(true);
+        expect(omni.levelOfAudioSource(relayed)).toBe('standard');
+        expect(omni.previewClipStartMsOfAudioSource(relayed)).toBe(0);
     });
 });
 

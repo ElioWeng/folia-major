@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LocalSong, SongResult } from '@/types';
 import type { NavidromeSong } from '@/types/navidrome';
 
@@ -37,6 +37,7 @@ vi.mock('@/services/onlinePlayback', () => ({
 }));
 
 const { loadLocalSongAudio, loadLocalSongHifiSource, loadNavidromeSongAudio, loadOnlineSongAudio } = await import('@/components/app/playback/source/songAudioSource');
+const { omni } = await import('@/services/onlineMusic/omni');
 const { clearPlaybackRepresentationsForTests, registerPlaybackRepresentation } = await import('@/services/playbackRecovery/representationRegistry');
 
 const copy = (songKey: string, sourceRevision: string) => ({ songKey, sourceRevision, representationId: 'transcoded', url: `blob:copy-of-${songKey}` } as never);
@@ -54,6 +55,10 @@ beforeEach(() => {
     env.audioResult = null;
     clearPlaybackRepresentationsForTests();
     vi.spyOn(Date, 'now').mockReturnValue(5000);
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
 });
 
 describe('the audio of a local file', () => {
@@ -199,5 +204,71 @@ describe('the audio of an online song', () => {
         env.audioResult = { kind: 'ok', audioSrc: 'https://audio.test/asked-again' };
         expect(await loadOnlineSongAudio(onlineSong, 'high', prefetched)).toMatchObject({ fetchedAt: 5000 });
         expect(env.asked).toEqual(['audio source x1 high with what was prefetched', 'audio source x1 high with what was prefetched']);
+    });
+});
+
+describe('the audio of an online trial clip', () => {
+    const trialUrl = 'https://m802.music.126.net/abc/123.mp3?vuutv=token';
+
+    it('relays a trial clip from the audio CDN and notes the relayed address as a preview', async () => {
+        env.audioResult = { kind: 'ok', audioSrc: trialUrl, preview: true };
+
+        const audio = await loadOnlineSongAudio(onlineSong, 'high');
+        expect(audio.kind).toBe('ok');
+        if (audio.kind !== 'ok') return;
+        expect(audio.preview).toBe(true);
+        const relayed = new URL(audio.audioSrc, 'http://localhost');
+        expect(relayed.pathname).toBe('/api/lyric-proxy');
+        expect(relayed.searchParams.get('audioUrl')).toBe(trialUrl);
+        // The player reads the preview state off the address it holds, so the
+        // relayed address itself must be the one noted as a preview.
+        expect(omni.isPreviewAudioSource(audio.audioSrc)).toBe(true);
+        expect(audio.fetchedAt).toBe(5000);
+    });
+
+    it('leaves a whole track direct', async () => {
+        const fullUrl = 'https://m701.music.126.net/abc/456.mp3?vuutv=token';
+        env.audioResult = { kind: 'ok', audioSrc: fullUrl, preview: false };
+
+        const audio = await loadOnlineSongAudio(onlineSong, 'high');
+        expect(audio).toMatchObject({ kind: 'ok', audioSrc: fullUrl });
+        expect(omni.isPreviewAudioSource(fullUrl)).toBe(false);
+    });
+
+    it('leaves a trial from another host direct', async () => {
+        env.audioResult = { kind: 'ok', audioSrc: 'https://audio.test/trial', preview: true };
+
+        const audio = await loadOnlineSongAudio(onlineSong, 'high');
+        expect(audio).toMatchObject({ kind: 'ok', audioSrc: 'https://audio.test/trial' });
+    });
+
+    it('relays a prefetched trial and keeps the prefetch time', async () => {
+        const prefetched = { audioUrl: trialUrl, audioUrlFetchedAt: 1234 } as never;
+        env.audioResult = { kind: 'ok', audioSrc: trialUrl, preview: true };
+
+        const audio = await loadOnlineSongAudio(onlineSong, 'high', prefetched);
+        expect(audio.kind).toBe('ok');
+        if (audio.kind !== 'ok') return;
+        expect(new URL(audio.audioSrc, 'http://localhost').searchParams.get('audioUrl')).toBe(trialUrl);
+        expect(audio.fetchedAt).toBe(1234);
+    });
+
+    it('leaves a trial direct on the desktop, which has no /api/* route of its own', async () => {
+        vi.stubGlobal('window', { electron: {} });
+        env.audioResult = { kind: 'ok', audioSrc: trialUrl, preview: true };
+
+        const audio = await loadOnlineSongAudio(onlineSong, 'high');
+        expect(audio).toMatchObject({ kind: 'ok', audioSrc: trialUrl });
+    });
+
+    it('relays under the page origin on the web, so the player, the element and the registry hold one spelling', async () => {
+        vi.stubGlobal('window', { location: { origin: 'https://preview.test' } });
+        env.audioResult = { kind: 'ok', audioSrc: trialUrl, preview: true };
+
+        const audio = await loadOnlineSongAudio(onlineSong, 'high');
+        expect(audio.kind).toBe('ok');
+        if (audio.kind !== 'ok') return;
+        expect(audio.audioSrc).toBe(`https://preview.test/api/lyric-proxy?audioUrl=${encodeURIComponent(trialUrl)}`);
+        expect(omni.isPreviewAudioSource(audio.audioSrc)).toBe(true);
     });
 });

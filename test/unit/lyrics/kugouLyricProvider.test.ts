@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchKugouLyrics } from '@/services/onlineMusic/kugou/kugouLyricProvider';
+import { fetchKugouLyrics, searchKugouLyrics } from '@/services/onlineMusic/kugou/kugouLyricProvider';
 import type { SongResult } from '@/types';
 
 // test/unit/lyrics/kugouLyricProvider.test.ts
@@ -49,6 +49,9 @@ describe('Kugou lyric provider', () => {
         const searchUrl = getProxiedTarget(String(fetchMock.mock.calls[0][0]));
         expect(searchUrl.searchParams.get('album_audio_id')).toBe('500617606');
         expect(searchUrl.searchParams.get('hash')).toBe(song.kgHash);
+        // The web route goes through the app's own function, which is behind the
+        // deployment's protection: the request carries the session cookie.
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'same-origin' });
     });
 
     it('does not infer album_audio_id from a numeric song id', async () => {
@@ -74,5 +77,57 @@ describe('Kugou lyric provider', () => {
 
         const searchUrl = getProxiedTarget(String(fetchMock.mock.calls[0][0]));
         expect(searchUrl.searchParams.has('album_audio_id')).toBe(false);
+    });
+
+    it('sends the session cookie when the fallback search runs through the web relay', async () => {
+        const fetchMock = vi.fn()
+            .mockRejectedValueOnce(new Error('boom'))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ data: { info: [] } }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(searchKugouLyrics('光年之外')).resolves.toEqual([]);
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        // The web route goes through the app's own function, which is behind the
+        // deployment's protection: the request carries the session cookie.
+        expect(fetchMock.mock.calls[1][1]).toMatchObject({ credentials: 'same-origin' });
+    });
+
+    it('sends no credentials when the fallback search runs directly in Electron', async () => {
+        // isElectron is read when the module loads, so the module is re-imported
+        // after the desktop bridge is stubbed in.
+        vi.stubGlobal('window', { electron: {} });
+        const fetchMock = vi.fn()
+            .mockRejectedValueOnce(new Error('boom'))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ data: { info: [] } }), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            }));
+        vi.stubGlobal('fetch', fetchMock);
+        vi.resetModules();
+        const { searchKugouLyrics: desktopSearch } = await import('@/services/onlineMusic/kugou/kugouLyricProvider');
+
+        await expect(desktopSearch('光年之外')).resolves.toEqual([]);
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[1][1]).toMatchObject({ credentials: 'omit' });
+    });
+
+    it('sends no credentials when the lyric search runs directly in Electron', async () => {
+        vi.stubGlobal('window', { electron: {} });
+        const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+            error_code: 0,
+            data: { lists: [] },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        vi.stubGlobal('fetch', fetchMock);
+        vi.resetModules();
+        const { searchKugouLyrics: desktopSearch } = await import('@/services/onlineMusic/kugou/kugouLyricProvider');
+
+        await expect(desktopSearch('光年之外')).resolves.toEqual([]);
+
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'omit' });
     });
 });

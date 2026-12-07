@@ -128,6 +128,15 @@ function devLyricProxyPlugin() {
           return;
         }
 
+        // Audio branch: a request carrying ?audioUrl= runs the generated lyric-proxy
+        // entry (api/lyric-proxy.js), which routes it to the trial-audio relay. The
+        // hand-rolled fetch below only knows ?url=, so without this the audio branch
+        // would answer 400 'Missing url parameter' in dev.
+        if (requestUrl.searchParams.has('audioUrl')) {
+          void handleLyricProxyAudioDevRequest(req, res);
+          return;
+        }
+
         const targetUrlStr = requestUrl.searchParams.get('url');
         if (!targetUrlStr) {
           sendLyricProxyJson(res, 400, { error: 'Missing url parameter' });
@@ -173,6 +182,32 @@ function devLyricProxyPlugin() {
       });
     },
   };
+}
+
+// vite dev 下的 /api/lyric-proxy?audioUrl=：没有这层中间件，浏览器在开发环境里 GET
+// 同源地址会在手写歌词代理里报 400 'Missing url parameter'。与歌词裁判的 dev 中间件
+// 同款做法，直接跑 Vercel 用的生成入口（api/lyric-proxy.js），由它路由到试听音频
+// 分支。这个入口是 GET、无请求体，不用像裁判那样先读 body。
+async function handleLyricProxyAudioDevRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+): Promise<void> {
+    try {
+        // Dev runs the same generated entry Vercel runs (api/lyric-proxy.js): edit
+        // api-ts/lyric-proxy.ts, then run `npm run build:vercel-api` to refresh it. The
+        // specifier is computed at runtime so the config bundler does not try to
+        // bundle the wrapper.
+        const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'lyric-proxy.js')).href;
+        const { default: lyricProxyHandler } = await import(entryUrl) as {
+            default: (req: unknown, res: unknown) => Promise<void>;
+        };
+        await lyricProxyHandler(req, res);
+    } catch (error) {
+        console.error('Vite lyric proxy audio request failed:', error);
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ error: 'Lyric proxy audio request failed' }));
+    }
 }
 
 function devLyricsJudgePlugin() {

@@ -134,3 +134,141 @@ describe('the Cloudflare relay (worker/lyric-proxy.ts)', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 });
+
+// The Cloudflare relay's trial-audio branch: same rules as the Vercel relay's audio branch
+// (audio/mpeg answer, Range forwarded, 2 MB cap, no redirect following), in Worker shape.
+describe('the Cloudflare relay trial-audio branch (worker/lyric-proxy.ts)', () => {
+    const audioRequest = (target: string, range?: string) => new Request(
+        `https://folia.example/api/lyric-proxy?audioUrl=${encodeURIComponent(target)}`,
+        { method: 'GET', ...(range ? { headers: { Range: range } } : {}) },
+    );
+    const trialUrl = 'https://m702.music.126.net/abc/123.mp3?vuutv=token';
+    const mp3 = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00]);
+
+    const recordAudio = (body: Uint8Array, contentType = 'audio/mpeg', status = 200, extraHeaders: Record<string, string> = {}) => {
+        const requests: Recorded[] = [];
+        const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+            requests.push({ url: String(url), init: init ?? {} });
+            const bytes = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer;
+            return new Response(bytes, { status, headers: { 'content-type': contentType, ...extraHeaders } });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        return { requests, fetchMock };
+    };
+
+    it('proxies a trial clip as audio/mpeg, rewriting an octet-stream answer', async () => {
+        recordAudio(mp3, 'application/octet-stream');
+
+        const response = await handleLyricProxy(audioRequest(trialUrl));
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toBe('audio/mpeg');
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(response.headers.get('accept-ranges')).toBe('bytes');
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(mp3);
+    });
+
+    it('forwards Range and answers 206 with the upstream Content-Range', async () => {
+        const { requests } = recordAudio(mp3, 'audio/mpeg', 206, { 'content-range': 'bytes 0-5/481115' });
+
+        const response = await handleLyricProxy(audioRequest(trialUrl, 'bytes=0-5'));
+
+        expect(response.status).toBe(206);
+        expect(response.headers.get('content-range')).toBe('bytes 0-5/481115');
+        expect((requests[0].init.headers as { Range?: string }).Range).toBe('bytes=0-5');
+    });
+
+    it('refuses a host outside the audio allowlist, without fetching it', async () => {
+        const { fetchMock } = recordAudio(mp3);
+
+        const response = await handleLyricProxy(audioRequest('https://evil.example/x.mp3'));
+
+        expect(response.status).toBe(403);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 502 when the upstream does not answer audio', async () => {
+        recordAudio(new Uint8Array([1]), 'text/html', 200);
+
+        const response = await handleLyricProxy(audioRequest(trialUrl));
+
+        expect(response.status).toBe(502);
+        expect((await response.json() as { error: string }).error).toBe('upstream_not_audio');
+    });
+
+    it('answers the audio branch 400 for an empty ?audioUrl=', async () => {
+        recordAudio(mp3);
+
+        const response = await handleLyricProxy(new Request('https://folia.example/api/lyric-proxy?audioUrl=', { method: 'GET' }));
+
+        expect(response.status).toBe(400);
+        expect((await response.json() as { error: string }).error).toBe('invalid_request');
+    });
+
+    it('does not follow a redirect off the allowlisted host', async () => {
+        const { requests } = recordAudio(new Uint8Array([]), 'audio/mpeg', 302, { location: 'https://evil.example/x.mp3' });
+
+        const response = await handleLyricProxy(audioRequest(trialUrl));
+
+        expect(response.status).toBe(502);
+        expect(requests[0].init.redirect).toBe('manual');
+    });
+
+    it('answers 502 for a 206 without Content-Range', async () => {
+        recordAudio(mp3, 'audio/mpeg', 206);
+
+        const response = await handleLyricProxy(audioRequest(trialUrl, 'bytes=0-5'));
+
+        expect(response.status).toBe(502);
+    });
+
+    it('answers 502 from the header pre-check when the clip claims more than a trial', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: true,
+            status: 200,
+            headers: {
+                get: (name: string) => {
+                    const lower = name.toLowerCase();
+                    if (lower === 'content-type') return 'audio/mpeg';
+                    if (lower === 'content-length') return String(2 * 1024 * 1024 + 1);
+                    return null;
+                },
+            },
+            arrayBuffer: async () => mp3.buffer.slice(mp3.byteOffset, mp3.byteOffset + mp3.byteLength) as ArrayBuffer,
+        }));
+
+        const response = await handleLyricProxy(audioRequest(trialUrl));
+
+        expect(response.status).toBe(502);
+        expect((await response.json() as { error: string }).error).toBe('upstream_too_large');
+    });
+
+    it('answers 502 for audio that is not mpeg, instead of mislabelling it', async () => {
+        recordAudio(mp3, 'audio/flac', 200);
+
+        const response = await handleLyricProxy(audioRequest(trialUrl));
+
+        expect(response.status).toBe(502);
+        expect((await response.json() as { error: string }).error).toBe('upstream_not_audio');
+    });
+
+    it('answers 405 for a non-GET audio request', async () => {
+        recordAudio(mp3);
+
+        const response = await handleLyricProxy(new Request(
+            `https://folia.example/api/lyric-proxy?audioUrl=${encodeURIComponent(trialUrl)}`,
+            { method: 'POST' },
+        ));
+
+        expect(response.status).toBe(405);
+    });
+
+    it('answers 502 when the upstream cannot be reached at all', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('boom')));
+
+        const response = await handleLyricProxy(audioRequest(trialUrl));
+
+        expect(response.status).toBe(502);
+        expect((await response.json() as { error: string }).error).toBe('upstream_failed');
+    });
+});

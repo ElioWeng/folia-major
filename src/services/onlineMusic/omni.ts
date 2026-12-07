@@ -1377,6 +1377,20 @@ export const omni = {
         });
     },
 
+    // Notes a relay of a URL as the same audio: the relayed address inherits the
+    // original's recorded level, clip start and preview flag, so the player treats
+    // the relay exactly as it treated the original. Where the original was handed
+    // out too long ago to be remembered, the relay is still noted as a preview clip
+    // at the default level.
+    noteRelayedAudioSource(originalUrl: string, relayedUrl: string): void {
+        const recorded = audioSourceLevels.get(audioSourceLevelKey(originalUrl));
+        noteAudioSourceLevel(relayedUrl, {
+            level: recorded?.level ?? 'standard',
+            preview: recorded?.preview ?? true,
+            ...(recorded?.clipStartMs !== undefined ? { clipStartMs: recorded.clipStartMs } : {}),
+        });
+    },
+
     // The i18n key of the notice for a preview clip of a provider's song (`OnlinePlaybackProvider.previewNoticeKey`).
     previewNoticeKey(providerId: OmniProviderId): string {
         return getOnlineMusicProvider(providerId)?.playback?.previewNoticeKey ?? 'status.songPreviewOnly';

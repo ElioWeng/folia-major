@@ -1,7 +1,9 @@
 import { getLocalSong } from '../../../../services/db';
 import type { HifiTrackSource } from '../../../../services/hifi/hifiPlayback';
 import { ensureLocalSongCoverAsset, getAudioFromLocalSong, getFileFromLocalSong } from '../../../../services/localMusicService';
+import { isTrialAudioProxyHost, trialAudioProxyWebUrl } from '../../../../services/lyricProxy';
 import { getNavidromeConfig, navidromeApi } from '../../../../services/navidromeService';
+import { omni } from '../../../../services/onlineMusic/omni';
 import { loadOnlineSongAudioSource, type LoadOnlineAudioSourceOptions } from '../../../../services/onlinePlayback';
 import { getPlaybackRepresentationForRevision } from '../../../../services/playbackRecovery/representationRegistry';
 import { buildLocalSourceRevision, buildNavidromeSourceRevision } from '../../../../services/playbackRecovery/sourceRevision';
@@ -132,6 +134,21 @@ export const loadNavidromeSongAudio = (config: NavidromeConfig, navidromeSong: N
 };
 
 /**
+ * A trial clip from the audio CDN, relayed through the app's own function instead of
+ * played straight from the CDN: some clients cannot reach the CDN directly (the
+ * cover proxy exists for the same reason), and the CDN's Content-Type for a trial
+ * flips between audio/mpeg and application/octet-stream, which some browsers refuse
+ * to play as audio. The relayed address is noted as a preview clip, so the player
+ * still treats it as one (no loop, advance at the end, preview notice).
+ */
+const relayTrialAudio = (audioSrc: string, songName: string): string => {
+    const relayed = trialAudioProxyWebUrl(audioSrc);
+    omni.noteRelayedAudioSource(audioSrc, relayed);
+    console.log(`[OnlinePlayback] Trial audio proxied for "${songName}"`);
+    return relayed;
+};
+
+/**
  * An online song: what `loadOnlineSongAudioSource` answers, and with an address the moment it was
  * fetched. `fetchedAt` is the time of the prefetch when the prefetched address is the one answered,
  * now for an address that was just asked for, and null for a copy from the media cache, which
@@ -149,5 +166,14 @@ export const loadOnlineSongAudio = async (
     const fetchedAt = result.blobUrl
         ? null
         : prefetched?.audioUrl === result.audioSrc ? prefetched.audioUrlFetchedAt : Date.now();
-    return { ...result, fetchedAt };
+    // Only trial clips are relayed; whole tracks play direct, as before. The prefetch
+    // keeps the direct address: the next play relays it again. The desktop app loads
+    // from file:// and has no /api/* route of its own, so a relay address would
+    // resolve to file:///api/... and fail: the desktop keeps the direct address,
+    // like covers and the other providers' desktop routes.
+    const isDesktopBridge = typeof window !== 'undefined' && Boolean(window.electron);
+    const audioSrc = result.preview === true && !isDesktopBridge && isTrialAudioProxyHost(result.audioSrc)
+        ? relayTrialAudio(result.audioSrc, song.name)
+        : result.audioSrc;
+    return { ...result, audioSrc, fetchedAt };
 };

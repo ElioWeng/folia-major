@@ -24,6 +24,31 @@ export const lyricProxyWebUrl = (targetUrl: string): string => (
 );
 
 /**
+ * The trial-audio relay in the browser: one trial clip's address, served through
+ * the app's own function instead of straight from the audio CDN. Absolute where
+ * the page's origin is known, so the address the player holds, the element's
+ * currentSrc and the registry key for it are one spelling; relative elsewhere
+ * (tests, node).
+ */
+export const trialAudioProxyWebUrl = (targetUrl: string): string => {
+    const path = `/api/lyric-proxy?audioUrl=${encodeURIComponent(targetUrl)}`;
+    if (typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null') {
+        return `${window.location.origin}${path}`;
+    }
+    return path;
+};
+
+/** Whether a trial clip's address is one the relay can serve (the audio CDN only). */
+export const isTrialAudioProxyHost = (url: string): boolean => {
+    try {
+        const host = new URL(url).hostname.toLowerCase();
+        return host === 'music.126.net' || host.endsWith('.music.126.net');
+    } catch {
+        return false;
+    }
+};
+
+/**
  * Sends one request through the desktop bridge. Returns null, without sending anything, when
  * the bridge is not there (the web, or a desktop preload without it), so the caller can take
  * its other route.

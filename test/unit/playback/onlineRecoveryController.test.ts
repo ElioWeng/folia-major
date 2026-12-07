@@ -121,6 +121,19 @@ describe('online playback recovery bounds', () => {
         expect(getOnlineRecoveryKey(null)).toBeNull();
     });
 
+    it('keys a relayed trial on the audio inside it, so two trials do not share one key', () => {
+        const relayed = (inner: string) => `https://folia.example/api/lyric-proxy?audioUrl=${encodeURIComponent(inner)}`;
+        const firstTrial = 'https://m702.music.126.net/abc/111.mp3?vuutv=one';
+        const secondTrial = 'https://m802.music.126.net/abc/222.mp3?vuutv=two';
+
+        expect(getOnlineRecoveryKey(relayed(firstTrial))).not.toBe(getOnlineRecoveryKey(relayed(secondTrial)));
+        // The same trial re-fetched under a new signature still matches itself,
+        // and matches the direct address too.
+        expect(getOnlineRecoveryKey(relayed(firstTrial)))
+            .toBe(getOnlineRecoveryKey('https://m702.music.126.net/abc/111.mp3?vuutv=three'));
+        expect(getOnlineRecoveryKey(relayed(firstTrial))).toBe(getOnlineRecoveryKey(firstTrial));
+    });
+
     it('refuses a second recovery for the same media file after the refreshed URL also fails', async () => {
         const firstUrl = streamUrl('one');
         const { controller } = createController(firstUrl);

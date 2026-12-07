@@ -131,7 +131,10 @@ async function requestKugou(url: string, params: Record<string, any>, module: st
 
   const response = await fetch(requestUrl, {
     method: 'GET',
-    credentials: 'omit',
+    // The web route goes through the app's own function, which is behind the
+    // deployment's protection: it needs the session cookie, so same-origin.
+    // The desktop route fetches the host directly, where credentials are refused.
+    credentials: requestUrl === finalUrl ? 'omit' : 'same-origin',
     headers: finalHeaders,
   });
 
@@ -237,7 +240,10 @@ async function searchKugouLyricsOld(keyword: string, page = 1, pageSize = 20): P
   try {
     const response = await fetch(requestUrl, {
       method: 'GET',
-      credentials: 'omit',
+      // The web route goes through the app's own function, which is behind the
+      // deployment's protection: it needs the session cookie, so same-origin.
+      // The desktop route fetches the host directly, where credentials are refused.
+      credentials: requestUrl === finalUrl ? 'omit' : 'same-origin',
       headers: {
         'User-Agent': 'Android14-1070-11070-201-0-SearchSong-wifi',
       },

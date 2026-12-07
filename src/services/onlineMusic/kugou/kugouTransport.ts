@@ -295,7 +295,10 @@ export const requestKugouAnonymousSearch = async (
         : lyricProxyWebUrl(targetUrl.toString());
     const response = await fetch(requestUrl, {
         method: 'GET',
-        credentials: 'omit',
+        // The web route goes through the app's own function, which is behind the
+        // deployment's protection: it needs the session cookie, so same-origin.
+        // The desktop route fetches the host directly, where credentials are refused.
+        credentials: requestUrl === targetUrl.toString() ? 'omit' : 'same-origin',
         headers: {
             'User-Agent': 'Android14-1070-11070-201-0-SearchSong-wifi',
             'KG-Rec': '1',
@@ -380,7 +383,10 @@ export const requestKugouLegacyPlayInfo = async (hash: string): Promise<any> => 
         : lyricProxyWebUrl(targetUrlString);
     const response = await fetch(requestUrl, {
         method: 'GET',
-        credentials: 'omit',
+        // The web route goes through the app's own function, which is behind the
+        // deployment's protection: it needs the session cookie, so same-origin.
+        // The desktop route fetches the host directly, where credentials are refused.
+        credentials: requestUrl === targetUrlString ? 'omit' : 'same-origin',
         headers: {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36',
         },

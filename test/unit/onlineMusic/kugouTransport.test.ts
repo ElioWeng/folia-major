@@ -301,7 +301,9 @@ describe('KuGou Web transport', () => {
         expect(targetUrl.searchParams.get('pagesize')).toBe('50');
         expect(targetUrl.searchParams.get('token')).toBe('');
         expect(targetUrl.searchParams.get('signature')).toMatch(/^[a-f0-9]{32}$/);
-        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'omit' });
+        // The web route goes through the app's own function, which is behind the
+        // deployment's protection: the request carries the session cookie.
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'same-origin' });
     });
 
     it('uses the same anonymous signed search directly in Electron', async () => {
@@ -320,6 +322,8 @@ describe('KuGou Web transport', () => {
         expect(targetUrl.hostname).toBe('complexsearch.kugou.com');
         expect(targetUrl.searchParams.get('signature')).toMatch(/^[a-f0-9]{32}$/);
         expect(kugouRequest).not.toHaveBeenCalled();
+        // Direct to the host: no credentials, they would be refused.
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'omit' });
     });
 
     it('builds the legacy mobile playInfo request through the Web lyric proxy', async () => {
@@ -341,7 +345,9 @@ describe('KuGou Web transport', () => {
         expect(targetUrl.pathname).toBe('/app/i/getSongInfo.php');
         expect(targetUrl.searchParams.get('cmd')).toBe('playInfo');
         expect(targetUrl.searchParams.get('hash')).toBe('B18B946D9B510FC72AB848FA17D06AFB');
-        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'omit' });
+        // The web route goes through the app's own function, which is behind the
+        // deployment's protection: the request carries the session cookie.
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'same-origin' });
     });
 
     it('calls the legacy mobile playInfo directly in Electron', async () => {
@@ -359,6 +365,8 @@ describe('KuGou Web transport', () => {
         expect(targetUrl.hostname).toBe('m.kugou.com');
         expect(targetUrl.searchParams.get('cmd')).toBe('playInfo');
         expect(targetUrl.searchParams.get('hash')).toBe('HASH');
+        // Direct to the host: no credentials, they would be refused.
+        expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: 'omit' });
     });
 
     it('uses the Electron main-process proxy when the legacy mobile playInfo is fetched in desktop', async () => {

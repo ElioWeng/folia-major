@@ -77,6 +77,22 @@ export const getOnlineRecoveryKey = (src: string | null | undefined): string | n
         if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
             return src;
         }
+        // A relayed trial address carries the real audio address inside `?audioUrl=`:
+        // the key is the media itself, so two different trials do not share one key
+        // while the same trial re-fetched under a new signature still matches itself.
+        if (parsedUrl.pathname === '/api/lyric-proxy') {
+            const inner = parsedUrl.searchParams.get('audioUrl');
+            if (inner) {
+                try {
+                    const innerUrl = new URL(inner);
+                    if (innerUrl.protocol === 'http:' || innerUrl.protocol === 'https:') {
+                        return `${innerUrl.origin}${innerUrl.pathname}`;
+                    }
+                } catch {
+                    // Fall through to the relay address itself.
+                }
+            }
+        }
         return `${parsedUrl.origin}${parsedUrl.pathname}`;
     } catch {
         return src;
