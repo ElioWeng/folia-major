@@ -5050,6 +5050,7 @@ export default {
         'previewAutoAdvance': 'Đoạn nghe thử, hết đoạn sẽ tự chuyển bài tiếp theo',
         'previewBadge': 'Nghe thử',
   },
+        'playingFullTrackFrom': 'Bản đầy đủ · {{provider}}',
   "localMusic": {
     "foldersAndPlaylists": "Thư mục",
     "albums": "Album",

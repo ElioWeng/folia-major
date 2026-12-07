@@ -54,7 +54,7 @@ import { buildLocalSongLyricMatchContext, shouldRefreshLocalSongLyricsFromMetada
 import { getLocalLibraryCatalogSnapshot } from '../../../../services/localLibraryEntityRepository';
 import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMessageStore';
 import { useLyricSettingsStore } from '../../../../stores/useLyricSettingsStore';
-import { endLoadingToPlay, markLoadingToPlay, setActiveLocalLyricsSource, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setPlayerState, setPlayQueue, startLoadingToPlay } from '../../../../stores/usePlaybackStore';
+import { endLoadingToPlay, markLoadingToPlay, setActiveLocalLyricsSource, setAudioSrc, setCachedCoverUrl, setCurrentAudioSourceProviderId, setCurrentLineIndex, setCurrentSong, setPlayerState, setPlayQueue, startLoadingToPlay } from '../../../../stores/usePlaybackStore';
 import { askedSongKeyRef, askForSong, keepSongsOfProvidersStanding, playsDroppedSoFar, providerDropsSoFar, replaceShownSong, showSong, startPlay } from '../currentSong';
 import { resetProgressDisplayForSong, restoreProgressDisplayForCurrentSong } from './resetProgressDisplay';
 import { loadLocalSongAudio, loadLocalSongHifiSource, loadNavidromeSongAudio } from '../source/songAudioSource';
@@ -782,6 +782,9 @@ export function useLibraryPlaybackController({
 
         shouldAutoPlayRef.current = start.autoplay;
         askForSong(initialMeta.unifiedSong);
+        // A stale rescue label never survives a new play: a local song's audio came
+        // from nowhere else, and nothing here would clear the field otherwise.
+        setCurrentAudioSourceProviderId(null);
         // A new song starts at its beginning: a time to resume at was left for another song. A play
         // asked to start further in leaves its own for the deck's loadedmetadata; mpv loads there itself.
         pendingResumeTimeRef.current = start.startAtSec > 0 && !onHifi ? start.startAtSec : null;
@@ -1138,6 +1141,9 @@ export function useLibraryPlaybackController({
 
             shouldAutoPlayRef.current = start.autoplay;
             askForSong(unifiedSong);
+            // A stale rescue label never survives a new play: a Navidrome song's audio
+            // came from nowhere else, and nothing here would clear the field otherwise.
+            setCurrentAudioSourceProviderId(null);
             // A new song starts at its beginning: a time to resume at was left for another song. A play
             // asked to start further in leaves its own for the deck's loadedmetadata; mpv loads there itself.
             pendingResumeTimeRef.current = start.startAtSec > 0 && !onHifi ? start.startAtSec : null;

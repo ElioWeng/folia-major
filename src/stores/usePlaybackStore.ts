@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type React from 'react';
 import { PlayerState, type ActiveLocalLyricsSource, type LyricData, type PlaybackContext, type ReplayGainMode, type SongResult } from '../types';
+import type { OmniProviderId } from '../types/onlineMusic';
 import { createCoverUrlResolver } from '../components/app/playback/createCoverUrlResolver';
 import type { AutomixTransitionEnd } from '../services/automix/automixSession';
 import type { PlaybackRoute } from '../types/hifi';
@@ -98,6 +99,13 @@ type PlaybackStoreState = {
      * process. Not persisted: every start of a song decides it again.
      */
     playbackRoute: PlaybackRoute;
+    /**
+     * Where the current song's audio actually came from, when it is not the song's own
+     * provider: the trial-to-full rescue (F1) plays a free whole copy of the song from
+     * another provider, and the player labels that. Null where the audio is the song's
+     * own provider's. Transient, not persisted: every start of a song decides it again.
+     */
+    currentAudioSourceProviderId: OmniProviderId | null;
 
     setCurrentSong: SetState<SongResult | null>;
     setAudioSrc: SetState<string | null>;
@@ -123,6 +131,7 @@ type PlaybackStoreState = {
     setLyricTimelineOffsetMs: SetState<number>;
     setTransitionDisplay: SetState<TransitionDisplay | null>;
     setPlaybackRoute: SetState<PlaybackRoute>;
+    setCurrentAudioSourceProviderId: SetState<OmniProviderId | null>;
     /** Lets go of the frozen picture, saying how the blend ended - one update, so a subscriber sees both. */
     releaseTransitionDisplay: (end: AutomixTransitionEnd) => void;
     /** Puts a whole new queue in and sets Personal FM in the same update, so a subscriber sees both at once. */
@@ -162,6 +171,7 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
     transitionDisplay: null,
     transitionEnd: null,
     playbackRoute: 'web',
+    currentAudioSourceProviderId: null,
 
     setCurrentSong: (next) => set({ currentSong: resolve(next, get().currentSong) }),
     setAudioSrc: (next) => set({ audioSrc: resolve(next, get().audioSrc) }),
@@ -188,6 +198,7 @@ export const usePlaybackStore = create<PlaybackStoreState>((set, get) => ({
     setLyricTimelineOffsetMs: (next) => set({ lyricTimelineOffsetMs: resolve(next, get().lyricTimelineOffsetMs) }),
     setTransitionDisplay: (next) => set({ transitionDisplay: resolve(next, get().transitionDisplay) }),
     setPlaybackRoute: (next) => set({ playbackRoute: resolve(next, get().playbackRoute) }),
+    setCurrentAudioSourceProviderId: (next) => set({ currentAudioSourceProviderId: resolve(next, get().currentAudioSourceProviderId) }),
     releaseTransitionDisplay: (end) => set({ transitionDisplay: null, transitionEnd: end }),
     replacePlayQueue: (queue, isFmMode) => set({ playQueue: queue, isFmMode }),
 }));
@@ -221,6 +232,7 @@ export const setReplayGainEstimated: SetState<boolean> = (next) => usePlaybackSt
 export const setLyricTimelineOffsetMs: SetState<number> = (next) => usePlaybackStore.getState().setLyricTimelineOffsetMs(next);
 export const setTransitionDisplay: SetState<TransitionDisplay | null> = (next) => usePlaybackStore.getState().setTransitionDisplay(next);
 export const setPlaybackRoute: SetState<PlaybackRoute> = (next) => usePlaybackStore.getState().setPlaybackRoute(next);
+export const setCurrentAudioSourceProviderId: SetState<OmniProviderId | null> = (next) => usePlaybackStore.getState().setCurrentAudioSourceProviderId(next);
 export const replacePlayQueue = (queue: SongResult[], isFmMode: boolean) => usePlaybackStore.getState().replacePlayQueue(queue, isFmMode);
 
 // ---- derived: the cover, and the display layer ----

@@ -1,7 +1,7 @@
 import type { ReplayGainInfo, SongResult, UnifiedSong } from '../../types';
 import type { AudioQualityPreference, MediaId, OmniProviderId } from '../../types/onlineMusic';
 import { omni } from './omni';
-import { calculateMatchScoreDetails, stripTitleTrailingDashNote } from '../../utils/lyrics/matchScore';
+import { calculateMatchScoreDetails, getVersionKinds, stripTitleTrailingDashNote } from '../../utils/lyrics/matchScore';
 import { buildLyricSearchQuery } from '../../utils/lyrics/searchQuery';
 import { getOnlineProviderIdForSong, getPlaybackSourceRef } from '../../utils/appPlaybackGuards';
 import { toPlayableAudioUrl } from '../../utils/appPlaybackHelpers';
@@ -80,12 +80,28 @@ const raceWithBudget = async <T>(task: Promise<T>, deadlineMs: number): Promise<
     }
 };
 
+/** Whether two titles name the same set of version kinds. All markers count, not just the first: a word in the song's own name ("Cover Me", "Live") can mask the marker that matters, and a title can carry more than one ("Live (DJ Mix)" is a live DJ cut). */
+const sameVersionKinds = (a: string, b: string): boolean => {
+    const kindsA = getVersionKinds(a);
+    const kindsB = getVersionKinds(b);
+    return kindsA.length === kindsB.length && kindsA.every(kind => kindsB.includes(kind));
+};
+
 /** Whether a candidate clears the floor, on length, and on naming the song. */
-const isEligibleCrossSourceCandidate = (details: ReturnType<typeof calculateMatchScoreDetails>): boolean => (
+const isEligibleCrossSourceCandidate = (
+    details: ReturnType<typeof calculateMatchScoreDetails>,
+    wantedTitle: string,
+    candidateTitle: string,
+): boolean => (
     details.score >= CROSS_SOURCE_AUDIO_MIN_SCORE
     && details.durationMatched === true
     && details.titleMatched
     && (details.artistMatched || details.albumMatched === true)
+    // Strictly version-matched, on every marker: a DJ cut, remix, live take or cover of a song is another
+    // version of it, never the song itself — it must never stand in for the original,
+    // however high it scores (a same-duration DJ cut scores 89). Two originals share
+    // no kind (both empty sets); a version rescues only from the same set of kinds.
+    && sameVersionKinds(wantedTitle, candidateTitle)
 );
 
 // The search asks for a few answers so the best-scoring one wins, not just the first.
@@ -140,7 +156,7 @@ const findFullTrackOnProvider = async (
     }
     const eligible = page.items
         .map(song => ({ song, details: calculateMatchScoreDetails(wanted, song) }))
-        .filter(item => isEligibleCrossSourceCandidate(item.details))
+        .filter(item => isEligibleCrossSourceCandidate(item.details, wanted.title, item.song.name))
         .sort((a, b) => b.details.score - a.details.score);
     for (const candidate of eligible) {
         const probed = await probeFullTrackAudio(candidate.song, quality);
@@ -186,7 +202,7 @@ export const findCrossSourceFullTrack = async (
             );
             if (song !== BUDGET_EXCEEDED && song) {
                 const details = calculateMatchScoreDetails(wanted, song);
-                if (isEligibleCrossSourceCandidate(details)) {
+                if (isEligibleCrossSourceCandidate(details, wanted.title, song.name)) {
                     const probed = await raceWithBudget(probeFullTrackAudio(song, quality), deadlineMs);
                     if (probed !== BUDGET_EXCEEDED && probed) {
                         return {
@@ -267,4 +283,43 @@ export const decideCrossSourceAudioPlay = async (
     // all, the usual load reports the song has no audio.
     if (!omni.canPlayFullTrackExternally(song)) return { kind: 'no-full-track' };
     return { kind: 'external' };
+};
+
+/**
+ * What a play of `song` should do where its own provider hands out only a trial clip
+ * of it: before the clip plays, look for a free whole copy of the same song — same name,
+ * same artist, same version — on another provider, and play that instead. Only the
+ * trial-to-full rescue is allowed here: a provider that already hands out whole tracks
+ * (its `playback` capability) is the only kind this covers, and the existing
+ * `decideCrossSourceAudioPlay` path above is untouched. A song whose own provider gives
+ * it whole never reaches this; a song with no match anywhere plays its trial as before.
+ * The match itself is `findCrossSourceFullTrack`'s: the 80-point floor, the ±3 s duration
+ * guard, and the strict version-kind equality, with the trial probe refusing clips.
+ */
+export const decideTrialToFullRescue = async (
+    song: SongResult,
+    quality: AudioQualityPreference,
+): Promise<CrossSourceAudioMatch | null> => {
+    const providerId = getOnlineProviderIdForSong(song);
+    if (!providerId) return null;
+    const capabilities = omni.getProviderCapabilities(providerId);
+    // The inversion of the old gate, and the whole point: only a provider that plays
+    // its own songs can hand out a trial of one. A provider without `playback` fails
+    // here, so it can never double-run through the loader — it also never produces a
+    // trial, since it has no `playback` member for `omni.getAudioSource` to ask.
+    if (!capabilities.playback) return null;
+    const metadata = getProviderSongMetadata(song);
+    // With no length the duration guard can never pass (`calculateDurationScore` answers
+    // `matched: null`), so no search could match: fail fast without burning any.
+    if (metadata.durationMs <= 0) return null;
+    const sourceRef = getPlaybackSourceRef(song);
+    return findCrossSourceFullTrack({
+        title: song.name,
+        artist: metadata.artists.map(artist => artist.name).join(', '),
+        durationMs: metadata.durationMs,
+        album: metadata.album.name || undefined,
+        sourceProviderId: providerId,
+        sourceMediaId: sourceRef.kind === 'online' ? sourceRef.mediaId : song.id,
+        quality,
+    });
 };

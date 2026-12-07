@@ -57,6 +57,31 @@ export function getVersionKind(title: string): string | null {
     return match ? match[0].toLowerCase().replace(/\.$/, '') : null;
 }
 
+// Aliases that name the same kind of version under different words: "Ver. 2" is
+// the same version as "Version 2", "Inst" the same cut as "Instrumental".
+const VERSION_KIND_ALIASES: Record<string, string> = {
+    ver: 'version',
+    inst: 'instrumental',
+    remastered: 'remaster',
+};
+
+/**
+ * Every version kind a title names, not just the first: a title can carry more
+ * than one marker ("Live (DJ Mix)" is a live DJ cut, not just "live"), and a word
+ * in the song's own name ("Cover Me", "Live") can mask the marker that matters.
+ * A version comparison that reads only the first marker lets an original stand
+ * in for a DJ cut of the same name. Sorted, so two titles compare by set.
+ */
+export function getVersionKinds(title: string): string[] {
+    const pattern = new RegExp(VERSION_MARKER_PATTERN.source, 'giu');
+    const kinds = new Set<string>();
+    for (const match of title.matchAll(pattern)) {
+        const kind = match[0].toLowerCase().replace(/\.$/, '').replace(/\s+/g, ' ');
+        kinds.add(VERSION_KIND_ALIASES[kind] ?? kind);
+    }
+    return [...kinds].sort();
+}
+
 export function isVersionTrackTitle(title: string): boolean {
     return getVersionKind(title) !== null;
 }

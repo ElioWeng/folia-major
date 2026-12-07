@@ -5050,6 +5050,7 @@ export default {
         'previewAutoAdvance': '试听片段，播完自动切换下一首',
         'previewBadge': '试听',
   },
+        'playingFullTrackFrom': '完整版 · {{provider}}',
   "localMusic": {
     "foldersAndPlaylists": "文件夹",
     "albums": "专辑",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateMatchScore, calculateMatchScoreDetails, getVersionKind, isStructuralVersionTitle, isVersionTrackTitle, normalizeLyricMatchText, stripTitleTrailingDashNote } from '@/utils/lyrics/matchScore';
+import { calculateMatchScore, calculateMatchScoreDetails, getVersionKind, getVersionKinds, isStructuralVersionTitle, isVersionTrackTitle, normalizeLyricMatchText, stripTitleTrailingDashNote } from '@/utils/lyrics/matchScore';
 
 // test/unit/lyrics/matchScore.test.ts
 
@@ -306,6 +306,23 @@ describe('getVersionKind / isVersionTrackTitle', () => {
         expect(isStructuralVersionTitle('夜に駆ける (Live)')).toBe(false);
         expect(isStructuralVersionTitle('Song (Cover)')).toBe(false);
         expect(isStructuralVersionTitle('光年之外')).toBe(false);
+    });
+});
+
+describe('getVersionKinds', () => {
+    it('collects every marker, not just the first', () => {
+        expect(getVersionKinds('Live (DJ Mix)')).toEqual(['dj', 'live', 'mix']);
+        expect(getVersionKinds('Cover Me (DJ版)')).toEqual(['cover', 'dj']);
+        expect(getVersionKinds('Shape of You (DJ版) (Live)')).toEqual(['dj', 'live']);
+        expect(getVersionKinds('光年之外')).toEqual([]);
+    });
+
+    it('normalizes aliases to one kind', () => {
+        expect(getVersionKinds('Song (Version 2)')).toEqual(['version']);
+        expect(getVersionKinds('Song (Ver. 2)')).toEqual(['version']);
+        expect(getVersionKinds('Song (Inst)')).toEqual(['instrumental']);
+        expect(getVersionKinds('Song (Instrumental)')).toEqual(['instrumental']);
+        expect(getVersionKinds('Song (Remastered)')).toEqual(['remaster']);
     });
 });
 

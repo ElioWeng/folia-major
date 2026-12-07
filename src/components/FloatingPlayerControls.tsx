@@ -41,7 +41,7 @@ import {
     type CompactCapsuleInfo,
 } from './floating-player/compact/CompactCapsuleViews';
 import CompactCapsuleContent from './floating-player/compact/CompactCapsuleContent';
-import { PreviewNotice } from './floating-player/PreviewNotice';
+import { PreviewNotice, RescuedAudioLabel } from './floating-player/PreviewNotice';
 import { omni } from '../services/onlineMusic/omni';
 import { useNowPlayingCardVisibility } from './app/overlays/now-playing-toast/useNowPlayingCardVisibility';
 import { useTransitionBorderCue } from './app/overlays/now-playing-toast/useTransitionBorderCue';
@@ -1079,6 +1079,9 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
                         <PreviewNotice />
                     </div>
                 )}
+                <div className="mt-0.5" style={{ color: primaryColor }}>
+                    <RescuedAudioLabel />
+                </div>
             </div>
 
             {/* Row 3: Loop Button, Play Button, Lyrics Button */}
@@ -1161,6 +1164,9 @@ const CollapsedView: React.FC<CollapsedViewProps> = ({
                     <PreviewNotice />
                 </div>
             )}
+            <div style={{ color: primaryColor }}>
+                <RescuedAudioLabel />
+            </div>
             <div className="flex h-8 w-full items-center justify-center">
                 <ProgressBar
                     currentTime={currentTime}

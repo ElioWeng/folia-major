@@ -13,6 +13,7 @@ vi.mock('@/stores/usePlaybackStore', () => ({
     usePlaybackStore: { getState: () => playbackState },
     setAudioSrc: setAudioSrcMock,
     setCurrentSong: vi.fn(),
+    setCurrentAudioSourceProviderId: vi.fn(),
     setPlayQueue: setPlayQueueMock,
 }));
 
@@ -235,7 +236,7 @@ describe('online playback recovery results', () => {
         loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: streamUrl('two') });
 
         await controller.recoverOnlinePlaybackSource({ failedSrc: 'blob:folia/cached', autoplay: true, bypassMediaCache: true });
-        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: true, forceRefresh: false });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: true, forceRefresh: false, isCurrent: expect.any(Function) });
     });
 
     it('passes forceRefresh through to the loader on a media-error recovery', async () => {
@@ -243,7 +244,7 @@ describe('online playback recovery results', () => {
         loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: streamUrl('two') });
 
         await controller.recoverOnlinePlaybackSource({ failedSrc: streamUrl('one'), autoplay: true, forceRefresh: true });
-        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: false, forceRefresh: true });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: false, forceRefresh: true, isCurrent: expect.any(Function) });
     });
 
     it('hands on a loader failure as it was, touching neither queue nor cache', async () => {

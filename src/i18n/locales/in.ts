@@ -5048,7 +5048,8 @@ export default {
     "capsuleQuickActions": "Aksi cepat",
     "capsuleOpensPalette": "Klik untuk membuka palet perintah",
         'previewAutoAdvance': 'Cuplikan pratinjau, lagu berikutnya diputar otomatis setelah selesai',
-        'previewBadge': 'Pratinjau'
+        'previewBadge': 'Pratinjau',
+        'playingFullTrackFrom': 'Lagu lengkap · {{provider}}',
   },
   "localMusic": {
     "foldersAndPlaylists": "Folder",

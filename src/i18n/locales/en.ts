@@ -5050,6 +5050,7 @@ export default {
         'previewAutoAdvance': 'Preview clip — the next track plays when it ends',
         'previewBadge': 'Preview',
   },
+        'playingFullTrackFrom': 'Full track · {{provider}}',
   "localMusic": {
     "foldersAndPlaylists": "Folders",
     "albums": "Albums",

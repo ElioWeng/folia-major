@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 const cachedAudioMock = vi.hoisted(() => vi.fn());
 const songCacheMock = vi.hoisted(() => vi.fn());
@@ -10,6 +10,8 @@ const prefersOwnWordByWordMock = vi.hoisted(() => vi.fn(() => false));
 const loadLyricsStateMock = vi.hoisted(() => vi.fn());
 const saveLyricsStateMock = vi.hoisted(() => vi.fn());
 const isUrlValidMock = vi.hoisted(() => vi.fn(() => true));
+const isPreviewAudioSourceMock: Mock<(url: string) => boolean> = vi.hoisted(() => vi.fn(() => false));
+const rescueMock = vi.hoisted(() => vi.fn(async (): Promise<CrossSourceAudioMatch | null> => null));
 const updatePrefetchedAudioUrlMock = vi.hoisted(() => vi.fn());
 const lyricSettings = vi.hoisted(() => ({
     autoUseBestLyric: true,
@@ -29,9 +31,13 @@ vi.mock('@/services/onlineMusic/omni', () => ({
         getLyrics: lyricsMock,
         getAlternateArtistName: otherArtistNameMock,
         resolveAudioQuality: (_providerId: string, preference: string) => preference,
-        isPreviewAudioSource: () => false,
+        isPreviewAudioSource: isPreviewAudioSourceMock,
         prefersOwnWordByWordLyrics: prefersOwnWordByWordMock,
     },
+}));
+
+vi.mock('@/services/onlineMusic/crossSourceAudioMatch', () => ({
+    decideTrialToFullRescue: rescueMock,
 }));
 
 afterEach(() => {
@@ -73,6 +79,7 @@ vi.mock('@/utils/blobGuards', () => ({
 }));
 
 import { loadOnlineSongAudioSource, loadOnlineSongLyrics } from '@/services/onlinePlayback';
+import type { CrossSourceAudioMatch } from '@/services/onlineMusic/crossSourceAudioMatch';
 import { markOnlineLyricsPureMusic } from '@/utils/onlineLyricsState';
 import type { SongResult } from '@/types';
 import { OnlineProviderError } from '@/types/onlineMusic';
@@ -198,6 +205,155 @@ describe('online audio ReplayGain plumbing', () => {
             expect(result.replayGain).toBeUndefined();
         }
         expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, 'https://audio.test/song.mp3', 'high', undefined);
+    });
+});
+
+describe('trial-to-full rescue', () => {
+    const trialUrl = 'https://audio.test/trial.mp3';
+    const fullUrl = 'https://audio.test/full-rescued.mp3';
+    const trialSource = { url: trialUrl, fetchedAt: 1, quality: 'high' as const, preview: true as const };
+    const rescuedMatch: CrossSourceAudioMatch = {
+        providerId: 'qq',
+        song: {
+            id: 'qq-song',
+            name: 'Song',
+            durationMs: 1000,
+            artists: [],
+            album: { id: 'album', name: 'Album', coverUrl: '' },
+            sourceRef: { kind: 'online', providerId: 'qq', mediaId: 'qq-song' },
+        },
+        score: 95,
+        audioUrl: fullUrl,
+        replayGain: { trackGain: -5 },
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        cachedAudioMock.mockResolvedValue(null);
+        isUrlValidMock.mockReturnValue(true);
+        // The registry knows the trial URL as a clip and the rescued URL as a whole track.
+        isPreviewAudioSourceMock.mockImplementation((url: string) => url === trialUrl);
+        rescueMock.mockResolvedValue(null);
+        resetOnlineRequestCooldowns();
+        useOnlineProviderAccountStore.setState({ accounts: {} });
+    });
+
+    it('plays the rescued whole copy when the provider returns only a trial clip', async () => {
+        sourceMock.mockResolvedValue(trialSource);
+        rescueMock.mockResolvedValue(rescuedMatch);
+
+        const result = await loadOnlineSongAudioSource(song, 'high', null);
+
+        expect(result).toEqual({
+            kind: 'ok',
+            audioSrc: fullUrl,
+            replayGain: { trackGain: -5 },
+            preview: false,
+            rescuedFrom: { providerId: 'qq', matchedSongId: 'qq-song', score: 95 },
+        });
+        expect(sourceMock).toHaveBeenCalledTimes(1);
+        expect(rescueMock).toHaveBeenCalledWith(song, 'high');
+        // Only the rescued URL is written to the prefetch cache: the trial URL never is.
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledTimes(1);
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 });
+    });
+
+    it('plays the trial when no free whole copy exists', async () => {
+        sourceMock.mockResolvedValue(trialSource);
+
+        const result = await loadOnlineSongAudioSource(song, 'high', null);
+
+        expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, trialUrl, 'high', undefined);
+    });
+
+    it('does not attempt a rescue for a whole track', async () => {
+        sourceMock.mockResolvedValue({ url: fullUrl, fetchedAt: 1, quality: 'high' as const });
+
+        const result = await loadOnlineSongAudioSource(song, 'high', null);
+
+        expect(result).toMatchObject({ kind: 'ok', audioSrc: fullUrl });
+        expect(rescueMock).not.toHaveBeenCalled();
+    });
+
+    it('does not attempt a rescue when the caller opts out', async () => {
+        sourceMock.mockResolvedValue(trialSource);
+
+        const result = await loadOnlineSongAudioSource(song, 'high', null, { allowCrossSourceRescue: false });
+
+        expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
+        expect(rescueMock).not.toHaveBeenCalled();
+    });
+
+    it('does not attempt a rescue for a superseded play', async () => {
+        sourceMock.mockResolvedValue(trialSource);
+
+        const result = await loadOnlineSongAudioSource(song, 'high', null, { isCurrent: () => false });
+
+        expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
+        expect(rescueMock).not.toHaveBeenCalled();
+    });
+
+    it('plays the trial when the play is superseded while the rescue runs, and writes no rescued URL', async () => {
+        sourceMock.mockResolvedValue(trialSource);
+        let current = true;
+        rescueMock.mockImplementation(async () => {
+            current = false;
+            return rescuedMatch;
+        });
+
+        const result = await loadOnlineSongAudioSource(song, 'high', null, { isCurrent: () => current });
+
+        expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledTimes(1);
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, trialUrl, 'high', undefined);
+    });
+
+    it('plays the trial when the rescue throws', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        sourceMock.mockResolvedValue(trialSource);
+        rescueMock.mockRejectedValue(new Error('network down'));
+
+        const result = await loadOnlineSongAudioSource(song, 'high', null);
+
+        expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
+        expect(warn).toHaveBeenCalledOnce();
+        warn.mockRestore();
+    });
+
+    it('rescues a prefetched trial clip without asking the provider again', async () => {
+        const prefetched = { audioUrl: trialUrl, audioUrlFetchedAt: Date.now() } as any;
+        rescueMock.mockResolvedValue(rescuedMatch);
+
+        const result = await loadOnlineSongAudioSource(song, 'high', prefetched);
+
+        expect(result).toEqual({
+            kind: 'ok',
+            audioSrc: fullUrl,
+            replayGain: { trackGain: -5 },
+            preview: false,
+            rescuedFrom: { providerId: 'qq', matchedSongId: 'qq-song', score: 95 },
+        });
+        expect(sourceMock).not.toHaveBeenCalled();
+    });
+
+    it('plays the prefetched trial when no free whole copy exists', async () => {
+        const prefetched = { audioUrl: trialUrl, audioUrlFetchedAt: Date.now() } as any;
+
+        const result = await loadOnlineSongAudioSource(song, 'high', prefetched);
+
+        expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
+        expect(sourceMock).not.toHaveBeenCalled();
+    });
+
+    it('does not attempt a rescue for a prefetched whole track', async () => {
+        const prefetched = { audioUrl: fullUrl, audioUrlFetchedAt: Date.now() } as any;
+
+        const result = await loadOnlineSongAudioSource(song, 'high', prefetched);
+
+        expect(result).toMatchObject({ kind: 'ok', audioSrc: fullUrl });
+        expect(rescueMock).not.toHaveBeenCalled();
+        expect(sourceMock).not.toHaveBeenCalled();
     });
 });
 

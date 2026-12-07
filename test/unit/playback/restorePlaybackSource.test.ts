@@ -22,6 +22,7 @@ vi.mock('@/stores/usePlaybackStore', () => ({
     usePlaybackStore: { getState: () => playbackState },
     setAudioSrc: setAudioSrcMock,
     setCurrentSong: setCurrentSongMock,
+    setCurrentAudioSourceProviderId: vi.fn(),
     setCachedCoverUrl: vi.fn(),
     setActiveLocalLyricsSource: vi.fn(),
 }));
@@ -155,6 +156,7 @@ describe('restorePlaybackSourceForSong (online)', () => {
         const { result } = restore();
         await expect(result).resolves.toBe('restored');
         expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, {
+            isCurrent: expect.any(Function),
             retry: { isCurrent: expect.any(Function) },
         });
         const { isCurrent } = loadAudioSourceMock.mock.calls[0][3].retry;
@@ -178,7 +180,7 @@ describe('restorePlaybackSourceForSong (online)', () => {
             hasFallbackSource: true,
         });
         await expect(result).resolves.toBe('failed');
-        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, {});
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { isCurrent: expect.any(Function) });
         expect(setStatusMsgMock).not.toHaveBeenCalled();
         expect(setAudioSrcMock).not.toHaveBeenCalled();
     });

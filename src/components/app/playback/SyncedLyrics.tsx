@@ -18,7 +18,7 @@ import type { Line, Theme } from '../../../types';
 import { lyricCurrentTime } from '../../../stores/motionSignals';
 import { selectDisplayLyrics, selectDisplaySong, usePlaybackStore } from '../../../stores/usePlaybackStore';
 import { omni } from '../../../services/onlineMusic/omni';
-import { PreviewNotice } from '../../floating-player/PreviewNotice';
+import { PreviewNotice, RescuedAudioLabel } from '../../floating-player/PreviewNotice';
 import { isPureMusicLyricLines } from '../../../utils/lyrics/pureMusic';
 import { getDisplayedLyricSourceLabel } from '../../../utils/lyrics/lyricSourceLabels';
 import { resolveThemeFontWeight } from '../../../utils/fontStacks';
@@ -222,6 +222,9 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
                     <PreviewNotice className="justify-start" />
                 </div>
             )}
+            <div className="shrink-0 px-4 pb-1 text-zinc-500">
+                <RescuedAudioLabel className="justify-start" />
+            </div>
             <div
                 className="flex-1 overflow-y-auto px-4 pb-24 pt-2"
                 onWheel={handleManualScroll}

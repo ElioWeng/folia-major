@@ -55,7 +55,7 @@ import { dispatchSearchTrackAction } from '../../search/searchTrackActions';
 import { playbackFade } from '../../../../services/playbackFade';
 import { getProviderSongMetadata } from '../../../../services/onlineMusic/songMetadata';
 import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMessageStore';
-import { endLoadingToPlay, markLoadingToPlay, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setCurrentSong, setDuration, setIsFmMode, setLyricsLoadFailed, setPlayQueue, setPlayerState, startLoadingToPlay, usePlaybackStore } from '../../../../stores/usePlaybackStore';
+import { endLoadingToPlay, markLoadingToPlay, setAudioSrc, setCachedCoverUrl, setCurrentAudioSourceProviderId, setCurrentLineIndex, setCurrentSong, setDuration, setIsFmMode, setLyricsLoadFailed, setPlayQueue, setPlayerState, startLoadingToPlay, usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { resetProgressDisplayForSong, restoreProgressDisplayForCurrentSong } from './resetProgressDisplay';
 import { askedSongKeyRef, askForSong, keepSongsOfProvidersStanding, playsDroppedSoFar, providerDropsSoFar, providerPlaysDroppedSoFar, showSong, startOfAskedSong, startPlay, withdrawAsk } from '../currentSong';
 import { personalFmEndingsSoFar } from '../personalFmEndings';
@@ -985,7 +985,11 @@ export function usePlaybackQueueController({
         const hasImmediatePrefetchedAudio = Boolean(
             !isExternal &&
             prefetched?.audioUrl &&
-            prefetched.audioUrl !== 'CACHED_IN_DB'
+            prefetched.audioUrl !== 'CACHED_IN_DB' &&
+            // A prefetched trial clip is not immediate audio: the rescue runs first
+            // (up to its whole budget), and without this the loading line below is
+            // suppressed while it runs, so the tap looks dead.
+            !omni.isPreviewAudioSource(prefetched.audioUrl)
         );
         const hasCachedAudioBlob = isExternal || hasImmediatePrefetchedAudio
             ? null
@@ -1038,6 +1042,11 @@ export function usePlaybackQueueController({
                 });
             }
             if (!isLatestPlaybackRequest()) {
+                    // The rescue (trial-to-full) is checked against this too: a play
+                    // superseded mid-rescue never writes its rescued URL in.
+                    isCurrent: isLatestPlaybackRequest,
+                    // An automix advance plays what the blend readied, not a rescue.
+                    allowCrossSourceRescue: !options.isAutomixAdvance,
                 giveBackUnusedCopy();
                 isLatestPlaybackRequest.abandon();
                 return;
@@ -1078,6 +1087,9 @@ export function usePlaybackQueueController({
             giveBackUnusedCopy();
             isLatestPlaybackRequest.abandon();
             return;
+        // A stale rescue label never survives a new play: cleared here, set again below
+        // only where this play's audio actually came from another provider.
+        setCurrentAudioSourceProviderId(null);
         }
         // The song before may have failed while this one loaded (its countdown, its toast that stays):
         // that is no longer about what plays, as at the start of this play.
@@ -1122,6 +1134,12 @@ export function usePlaybackQueueController({
 
         if (isLatestPlaybackRequest() && playSongCallIdRef.current === playSongCallId) {
             if (usePlaybackStore.getState().isFmMode && !queueRewritten()) onFmLanding?.();
+        // The audio for this song came from another provider (the trial-to-full rescue):
+        // label it in the player. The song itself stays the original; only its audio
+        // came from elsewhere.
+        if (preloadedOnlineAudioResult?.kind === 'ok' && preloadedOnlineAudioResult.rescuedFrom) {
+            setCurrentAudioSourceProviderId(preloadedOnlineAudioResult.rescuedFrom.providerId);
+        }
             else if (fmModeToRestore && !usePlaybackStore.getState().isFmMode) usePersonalFmModeStore.getState().resetStationSelections();
         }
 

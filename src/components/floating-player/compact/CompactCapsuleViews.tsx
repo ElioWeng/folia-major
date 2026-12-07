@@ -4,7 +4,7 @@ import { Crosshair, Music } from 'lucide-react';
 import type { Theme } from '../../../types';
 import type { NowPlayingToastSong, StageTrackPillMode } from '../../app/overlays/NowPlayingToast';
 import type { TransitionBorderCue } from '../../app/overlays/now-playing-toast/useTransitionBorderCue';
-import { PreviewBadge } from '../PreviewNotice';
+import { PreviewBadge, RescuedAudioBadge } from '../PreviewNotice';
 import type { WallLocateAction } from '../../../stores/useBottomDockStore';
 
 // src/components/floating-player/compact/CompactCapsuleViews.tsx
@@ -149,6 +149,7 @@ export const CompactCollapsedView: React.FC<CompactCollapsedViewProps> = ({ info
                             )}
                             <div className="flex min-w-0 items-baseline gap-1.5 select-none" style={{ color: primaryColor }}>
                                 {info.isPreview && <PreviewBadge />}
+                                <RescuedAudioBadge />
                                 <span className="max-w-[70%] shrink-0 truncate text-[13px] font-semibold leading-4">{info.title}</span>
                                 {info.artist && <span className="min-w-0 truncate text-xs leading-4 opacity-60">{info.artist}</span>}
                             </div>

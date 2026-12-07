@@ -29,7 +29,8 @@ const repoMock = vi.hoisted(() => ({
 
 vi.mock('@/services/repositories/crossSourceAudioMatchRepository', () => repoMock);
 
-import { CROSS_SOURCE_AUDIO_TOTAL_BUDGET_MS, findCrossSourceFullTrack, decideCrossSourceAudioPlay } from '@/services/onlineMusic/crossSourceAudioMatch';
+import { CROSS_SOURCE_AUDIO_TOTAL_BUDGET_MS, findCrossSourceFullTrack, decideCrossSourceAudioPlay, decideTrialToFullRescue } from '@/services/onlineMusic/crossSourceAudioMatch';
+import { calculateMatchScoreDetails } from '@/utils/lyrics/matchScore';
 
 const song = (overrides: Partial<UnifiedSong> = {}): UnifiedSong => ({
     id: 'm1',
@@ -293,6 +294,75 @@ describe('findCrossSourceFullTrack', () => {
         expect(repoMock.deleteCachedCrossSourceAudioMatch).toHaveBeenCalledWith('source', 's1', 233000);
     });
 
+    it('refuses a same-duration DJ cut that clears the 80 floor, because the version kind differs', async () => {
+        // The guard is what refuses it, not the score: the DJ cut scores above the floor
+        // (same name, artist, album and length), and would be played as the original without it.
+        const djCut = song({ name: 'Shape of You (DJ版)' });
+        const details = calculateMatchScoreDetails(
+            { title: wanted.title, artist: wanted.artist, durationMs: wanted.durationMs, album: wanted.album },
+            djCut,
+        );
+        expect(details.score).toBeGreaterThanOrEqual(80);
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([djCut]));
+        omniMock.getAudioSource.mockResolvedValue(fullAudio());
+        expect(await findCrossSourceFullTrack(wanted)).toBeNull();
+        expect(omniMock.getAudioSource).not.toHaveBeenCalled();
+    });
+
+    it('accepts a DJ cut when the wanted song is itself that DJ cut', async () => {
+        const djWanted = { ...wanted, title: 'Shape of You (DJ版)' };
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([song({ name: 'Shape of You (DJ版)' })]));
+        omniMock.getAudioSource.mockResolvedValue(fullAudio());
+        const match = await findCrossSourceFullTrack(djWanted);
+        expect(match).toMatchObject({ providerId: 'first', score: 100, audioUrl: 'https://audio.example/full.mp3' });
+    });
+
+    it.each([
+        ['a word in the song name masks the DJ marker', 'Cover Me (DJ版)', 'Cover Me'],
+        ['a live take masks the DJ marker', 'Shape of You (Live) (DJ Mix)', 'Shape of You (Live)'],
+        ['a multi-marker cut is not its DJ cut alone', 'Shape of You (DJ版)', 'Shape of You (DJ版) (Live)'],
+    ])('refuses a same-duration original %s, because the version kinds differ', async (_label, wantedTitle, candidateName) => {
+        // The guard is what refuses it, not the score: the candidate scores above the
+        // floor (same artist, album and length), and the first marker alone would pass it.
+        const candidate = song({ name: candidateName });
+        const details = calculateMatchScoreDetails(
+            { title: wantedTitle, artist: wanted.artist, durationMs: wanted.durationMs, album: wanted.album },
+            candidate,
+        );
+        expect(details.score).toBeGreaterThanOrEqual(80);
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([candidate]));
+        omniMock.getAudioSource.mockResolvedValue(fullAudio());
+        expect(await findCrossSourceFullTrack({ ...wanted, title: wantedTitle })).toBeNull();
+        expect(omniMock.getAudioSource).not.toHaveBeenCalled();
+    });
+
+    it('accepts the same version under an alias spelling', async () => {
+        const versionWanted = { ...wanted, title: 'Song (Version 2)' };
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([song({ name: 'Song (Ver. 2)' })]));
+        omniMock.getAudioSource.mockResolvedValue(fullAudio());
+        const match = await findCrossSourceFullTrack(versionWanted);
+        expect(match).toMatchObject({ providerId: 'first', audioUrl: 'https://audio.example/full.mp3' });
+    });
+
+    it('forgets a cached match whose re-resolved song is a different version kind, and matches live instead', async () => {
+        repoMock.readCachedCrossSourceAudioMatch.mockResolvedValue({
+            key: 'source:s1:233000',
+            sourceProviderId: 'source',
+            sourceTrackId: 's1',
+            sourceDurationMs: 233000,
+            matchedProviderId: 'first',
+            matchedTrackId: 'm1',
+            score: 95,
+            fetchedAt: Date.now(),
+        });
+        omniMock.getSongDetail.mockResolvedValue(song({ name: 'Shape of You (DJ版)' }));
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([]));
+        expect(await findCrossSourceFullTrack(wanted)).toBeNull();
+        expect(repoMock.deleteCachedCrossSourceAudioMatch).toHaveBeenCalledWith('source', 's1', 233000);
+        expect(omniMock.searchProviderSongs).toHaveBeenCalled();
+        expect(omniMock.getAudioSource).not.toHaveBeenCalled();
+    });
+
     it('writes a live match to the cache, with the source song and the score', async () => {
         omniMock.searchProviderSongs.mockResolvedValue(pageOf([song()]));
         omniMock.getAudioSource.mockResolvedValue(fullAudio());
@@ -371,5 +441,54 @@ describe('decideCrossSourceAudioPlay', () => {
     it('keeps the external route when nothing matches but the player may still sound the song', async () => {
         omniMock.canPlayFullTrackExternally.mockReturnValue(true);
         expect(await decideCrossSourceAudioPlay(sourceSong(), 'standard')).toEqual({ kind: 'external' });
+    });
+});
+
+describe('decideTrialToFullRescue', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        repoMock.readCachedCrossSourceAudioMatch.mockResolvedValue(null);
+        repoMock.writeCachedCrossSourceAudioMatch.mockResolvedValue(undefined);
+        repoMock.deleteCachedCrossSourceAudioMatch.mockResolvedValue(undefined);
+        omniMock.getCrossSourceAudioProviders.mockReturnValue(['first', 'second']);
+        omniMock.getProviderCapabilities.mockReturnValue({ playback: true });
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([]));
+        omniMock.getAudioSource.mockResolvedValue(null);
+        omniMock.getSongDetail.mockResolvedValue(null);
+        omniMock.isPreviewAudioSource.mockReturnValue(false);
+    });
+
+    it('does not consider a song whose provider cannot hand audio for it', async () => {
+        // KKBOX (`playback: false`) can never double-run through the loader: it has no
+        // `playback` member for `omni.getAudioSource` to ask, so it never produces a trial.
+        omniMock.getProviderCapabilities.mockReturnValue({ crossSourceAudioFirst: true, playback: false });
+        expect(await decideTrialToFullRescue(sourceSong(), 'standard')).toBeNull();
+        expect(omniMock.searchProviderSongs).not.toHaveBeenCalled();
+    });
+
+    it('does not consider a song with no length', async () => {
+        expect(await decideTrialToFullRescue(sourceSong({ durationMs: 0 }), 'standard')).toBeNull();
+        expect(omniMock.searchProviderSongs).not.toHaveBeenCalled();
+    });
+
+    it('does not consider a local song', async () => {
+        // With no online source, `getOnlineProviderIdForSong` answers null: there is no
+        // provider whose trial could be rescued.
+        const local = { id: 'local-1', name: 'Shape of You', isLocal: true, localRef: { songId: 'local-1' } };
+        expect(await decideTrialToFullRescue(local as unknown as UnifiedSong, 'standard')).toBeNull();
+        expect(omniMock.searchProviderSongs).not.toHaveBeenCalled();
+    });
+
+    it('returns the free whole copy when one is found', async () => {
+        omniMock.searchProviderSongs.mockResolvedValue(pageOf([song()]));
+        omniMock.getAudioSource.mockResolvedValue(fullAudio());
+        const match = await decideTrialToFullRescue(sourceSong(), 'standard');
+        expect(match).toMatchObject({ providerId: 'first', score: 100, audioUrl: 'https://audio.example/full.mp3' });
+        expect(match?.song.id).toBe('m1');
+    });
+
+    it('returns null when no provider has a free whole copy', async () => {
+        expect(await decideTrialToFullRescue(sourceSong(), 'standard')).toBeNull();
+        expect(repoMock.writeCachedCrossSourceAudioMatch).not.toHaveBeenCalled();
     });
 });

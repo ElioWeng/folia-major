@@ -39,7 +39,7 @@ import type {
     WindowPlaybackHandoff,
 } from '../../../types/appPlayback';
 import { setStatusMessage as setStatusMsg } from '../../../stores/useStatusMessageStore';
-import { setActivePlaybackContext, setAudioSrc, setCachedCoverUrl, setCurrentLineIndex, setDuration, setIsFmMode, setPlayQueue, setPlayerState } from '../../../stores/usePlaybackStore';
+import { setActivePlaybackContext, setAudioSrc, setCachedCoverUrl, setCurrentAudioSourceProviderId, setCurrentLineIndex, setDuration, setIsFmMode, setPlayQueue, setPlayerState } from '../../../stores/usePlaybackStore';
 import { useStableActionSurface } from '../../../hooks/useStableCallbacks';
 import { useTranslation } from 'react-i18next';
 import { usePlaybackStore } from '../../../stores/usePlaybackStore';
@@ -619,6 +619,9 @@ export function useStagePlaybackController({
         resetStageLyricsClock();
         const stageSong = buildStagePlaybackSong(session);
         askForSong(stageSong);
+        // A stale rescue label never survives a new play: a Stage song's audio came
+        // from nowhere else, and nothing here would clear the field otherwise.
+        setCurrentAudioSourceProviderId(null);
         setIsLyricsLoading(false);
         let parsedLyrics: LyricData | null = null;
         if (session.lyricsText?.trim()) {

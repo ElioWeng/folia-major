@@ -35,7 +35,7 @@ import { getCachedSongCoverUrl, getSongCacheWithLegacyMigration } from '../../..
 import { getSongCoverUrl } from '../../../../services/onlineMusic/songMetadata';
 import { useOnlineProviderAccountStore } from '../../../../stores/useOnlineProviderAccountStore';
 import { setStatusMessage as setStatusMsg, useStatusMessageStore } from '../../../../stores/useStatusMessageStore';
-import { setActiveLocalLyricsSource, setAudioSrc, setCachedCoverUrl, setCurrentSong, setDuration, usePlaybackStore } from '../../../../stores/usePlaybackStore';
+import { setActiveLocalLyricsSource, setAudioSrc, setCachedCoverUrl, setCurrentAudioSourceProviderId, setCurrentSong, setDuration, usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { askedSongKeyRef, keepSongsOfProvidersStanding, providerDropsSoFar, replaceShownSong } from '../currentSong';
 import { onlineFailureToast } from '../source/onlineFailureToast';
 import { loadLocalSongAudio, loadLocalSongHifiSource, loadNavidromeSongAudio, loadOnlineSongAudio } from '../source/songAudioSource';
@@ -406,9 +406,12 @@ const restoreSourceForSong = async (
 
     // Where the platform could not be reached the load asks again by itself while the restore is wanted,
     // unless the caller has a source to fall back on.
-    const audioResult = await loadOnlineSongAudio(song, audioQuality, null, hasFallbackSource
-        ? {}
-        : { retry: { isCurrent: () => !overtaken() } });
+    const audioResult = await loadOnlineSongAudio(song, audioQuality, null, {
+        // The rescue (trial-to-full) is checked against this too: a restore superseded
+        // mid-rescue never writes its rescued URL in.
+        isCurrent: () => !overtaken(),
+        ...(hasFallbackSource ? {} : { retry: { isCurrent: () => !overtaken() } }),
+    });
     if (overtaken()) {
         // Never played: nothing holds this URL.
         if (audioResult.kind === 'ok' && audioResult.blobUrl) URL.revokeObjectURL(audioResult.blobUrl);
@@ -424,6 +427,9 @@ const restoreSourceForSong = async (
     }
     currentOnlineAudioUrlFetchedAtRef.current = audioResult.fetchedAt;
     setAudioSrc(audioResult.audioSrc);
+    // The audio for this song came from another provider (the trial-to-full rescue):
+    // label it in the player. Null where the audio is the song's own provider's.
+    setCurrentAudioSourceProviderId(audioResult.rescuedFrom ? audioResult.rescuedFrom.providerId : null);
 
     const restoredSong = applyOnlineAudioSourceMetadata(song, audioResult.replayGain);
     if (restoredSong.replayGain) {

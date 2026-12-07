@@ -11,7 +11,7 @@ import {
     isStagePlaybackSong,
     replacePlaybackSongWhereQueued,
 } from '../../../../utils/appPlaybackGuards';
-import { setAudioSrc, setCurrentSong, setPlayQueue, usePlaybackStore } from '../../../../stores/usePlaybackStore';
+import { setAudioSrc, setCurrentAudioSourceProviderId, setCurrentSong, setPlayQueue, usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { askedSongKeyRef, startOfAskedSong } from '../currentSong';
 import { loadOnlineSongAudio } from '../source/songAudioSource';
 import { onlineFailureOf, type OnlineFailure } from '../../../../services/onlineMusic/failure/onlineFailureCase';
@@ -159,7 +159,13 @@ export const createOnlineRecoveryController = ({
             }
 
             try {
-                const audioResult = await loadOnlineSongAudio(song, audioQuality, null, { bypassMediaCache, forceRefresh });
+                const audioResult = await loadOnlineSongAudio(song, audioQuality, null, {
+                    bypassMediaCache,
+                    forceRefresh,
+                    // The rescue (trial-to-full) is checked against this too: a recovery
+                    // superseded mid-rescue never writes its rescued URL in.
+                    isCurrent: () => askedSongKeyRef.current === songKey && startOfAskedSong() === start && Boolean(audioRef.current),
+                });
                 if (askedSongKeyRef.current !== songKey || startOfAskedSong() !== start || !audioRef.current) {
                     if (audioResult.kind === 'ok' && audioResult.blobUrl) {
                         URL.revokeObjectURL(audioResult.blobUrl);
@@ -204,6 +210,10 @@ export const createOnlineRecoveryController = ({
                 // A fresh address must not undo a pause pressed while it was asked for.
                 shouldAutoPlayRef.current = autoplay && (shouldAutoplay?.() ?? true);
                 currentOnlineAudioUrlFetchedAtRef.current = audioResult.fetchedAt;
+                // The audio for this song came from another provider (the trial-to-full
+                // rescue): label it in the player. Null where the audio is the song's
+                // own provider's.
+                setCurrentAudioSourceProviderId(audioResult.rescuedFrom ? audioResult.rescuedFrom.providerId : null);
                 // The address just recovered is itself already refreshed: a media error on it is the
                 // same failure again, not a new file to ask for — even where the provider mints a new
                 // path per request (a per-request signature in the path), so the origin+path key

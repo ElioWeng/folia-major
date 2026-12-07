@@ -9,7 +9,8 @@ import { isStructuralVersionTitle } from '../utils/lyrics/matchScore';
 import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
 import { settlesOnOwnWordTiming } from '../utils/lyrics/ownWordTiming';
 import { createSafeObjectUrl } from '../utils/blobGuards';
-import type { AudioQualityPreference, MediaId, ProviderAudioSource } from '../types/onlineMusic';
+import type { AudioQualityPreference, MediaId, OmniProviderId, ProviderAudioSource } from '../types/onlineMusic';
+import { decideTrialToFullRescue, type CrossSourceAudioMatch } from './onlineMusic/crossSourceAudioMatch';
 import { OnlineProviderError } from '../types/onlineMusic';
 import { getTitlePrefixArtist } from '../utils/lyrics/searchQuery';
 import { omni } from './onlineMusic/omni';
@@ -33,7 +34,10 @@ const COPY_CHECK_CEILING_MS = 300;
 
 export type OnlineAudioSourceResult =
     // `preview`: the URL plays a preview clip of the song, as its provider said (omni notes it).
-    | { kind: 'ok'; audioSrc: string; blobUrl?: string; replayGain?: ReplayGainInfo; preview?: boolean }
+    // `rescuedFrom`: the URL is a free whole copy of the song from another provider (the
+    // trial-to-full rescue): the song itself is unchanged, only its audio came from
+    // elsewhere — the player labels it, the row does not.
+    | { kind: 'ok'; audioSrc: string; blobUrl?: string; replayGain?: ReplayGainInfo; preview?: boolean; rescuedFrom?: { providerId: OmniProviderId; matchedSongId: MediaId; score: number } }
     | { kind: 'unavailable'; failure: OnlineFailure };
 
 export interface LoadOnlineAudioSourceOptions {
@@ -50,6 +54,13 @@ export interface LoadOnlineAudioSourceOptions {
         onRetrying?: (shown: OnlineFailure, attempt: number) => void;
         sleep?: (ms: number) => Promise<void>;
     };
+    // The play that asks is still the one wanted: checked before a trial-to-full rescue
+    // starts and after it lands, so a superseded play never writes a rescued URL in.
+    // Where absent, the rescue runs unchecked (restore and recovery pass their own).
+    isCurrent?: () => boolean;
+    // Whether a trial clip may be rescued to a free whole copy on another provider.
+    // An automix advance passes false: the blend plays what it readied.
+    allowCrossSourceRescue?: boolean;
 }
 
 const sleepBeforeRetry = (ms: number): Promise<void> => new Promise(resolve => {
@@ -120,7 +131,38 @@ export async function loadOnlineSongAudioSource(
     const fromCopy = await playCopy(await readCopy(level));
     if (fromCopy) return fromCopy;
 
+    // A trial clip of the song, rescued to a free whole copy of the same song — same
+    // name, same artist, same version — on another provider, where one exists. Null
+    // where there is none, the rescue is not allowed, or the play was superseded: the
+    // caller then plays the trial as before. The song itself is never swapped: only
+    // its audio comes from elsewhere, and the player labels that (rescuedFrom).
+    const rescueTrialToFull = async (): Promise<OnlineAudioSourceResult | null> => {
+        if (options.allowCrossSourceRescue === false) return null;
+        if (options.isCurrent && !options.isCurrent()) return null;
+        let match: CrossSourceAudioMatch | null;
+        try {
+            match = await decideTrialToFullRescue(song, audioQuality);
+        } catch (error) {
+            console.warn('[OnlinePlayback] Trial-to-full rescue failed; playing the trial instead', error);
+            return null;
+        }
+        if (!match) return null;
+        if (options.isCurrent && !options.isCurrent()) return null;
+        updatePrefetchedAudioUrl(song, match.audioUrl, audioQuality, match.replayGain);
+        return {
+            kind: 'ok',
+            audioSrc: match.audioUrl,
+            replayGain: match.replayGain,
+            preview: false,
+            rescuedFrom: { providerId: match.providerId, matchedSongId: match.song.id, score: match.score },
+        };
+    };
+
     if (prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB' && isUrlValid(prefetched.audioUrlFetchedAt)) {
+        if (omni.isPreviewAudioSource(prefetched.audioUrl)) {
+            const rescued = await rescueTrialToFull();
+            if (rescued) return rescued;
+        }
         return {
             kind: 'ok',
             audioSrc: prefetched.audioUrl,
@@ -161,6 +203,13 @@ export async function loadOnlineSongAudioSource(
         const url = thrown === undefined ? toPlayableAudioUrl(source?.url) : null;
         if (url) {
             const replayGain = applyOnlineAudioSourceMetadata(song, source?.replayGain).replayGain;
+            if (source?.preview === true) {
+                // Only a trial clip came back: before it plays, look for a free whole
+                // copy of the same song elsewhere. No match plays the trial as before;
+                // a retry would only return the same trial, so there is no loop here.
+                const rescued = await rescueTrialToFull();
+                if (rescued) return rescued;
+            }
             updatePrefetchedAudioUrl(song, url, audioQuality, replayGain);
             return { kind: 'ok', audioSrc: url, replayGain, preview: omni.isPreviewAudioSource(url) };
         }
