@@ -25,7 +25,7 @@ const isLinkPasteEntry = (provider: ProviderAccountSummary): boolean => (
     provider.linkPaste === true && (!provider.availability.configured || provider.search !== true)
 );
 
-/** 不进搜索页标签的平台：Apple Music 的粘贴入口已拿掉（2026-12-07），标签只剩空壳，搜索页不再列它。登录窗口的入口与嵌入播放器本身不动。 */
+/** 不进搜索页标签的平台：Apple Music 的粘贴入口已拿掉（2026-12-07），标签只剩空壳，搜索页不再列它。登录窗口的入口也已拿掉（账户列表不再列没有登录入口的平台），嵌入播放器本身不动。 */
 const isExcludedSearchTab = (providerId: OnlineProviderId): boolean => providerId === 'appleMusic';
 
 /** 按上面的规则排出来源：当前平台在最前，其余在线平台按注册顺序，然后本地、Navidrome。 */

@@ -2,6 +2,7 @@ import { omni } from '../../../services/onlineMusic/omni';
 import { dropLoginRequestLimits } from '../../../services/onlineMusic/login/loginRequestLimit';
 import { useOnlineProviderAccountStore } from '../../../stores/useOnlineProviderAccountStore';
 import { formatBuildProvenance } from '../../../utils/buildProvenance';
+import type { ProviderAccountSummary } from '../../../types/onlineMusic';
 import type {
     LibraryAccountAuthPort,
     LibraryAccountClock,
@@ -44,9 +45,26 @@ export const omniAccountAuthPort: LibraryAccountAuthPort = {
     dropRequestLimits: dropLoginRequestLimits,
 };
 
+/**
+ * A link-paste platform the listener cannot reach here (its companion is not configured)
+ * offers no login entry when its own panel declares only a status line: no note to read
+ * and no button to press, so listing it would present a login that is not open. A platform
+ * with no panel at all keeps the shared paste-link entry, and one whose panel names a note,
+ * a button or a binding keeps its own. A configured platform never reaches this: its row
+ * is a real sign-in row.
+ */
+export const offersNoLoginEntry = (summary: ProviderAccountSummary): boolean => {
+    if (summary.linkPaste !== true || summary.availability.configured) return false;
+    const panel = omni.getLinkPastePanel(summary.providerId);
+    return panel !== null && panel.noteKey === undefined && panel.actionKey === undefined && panel.bound === undefined;
+};
+
 /** provider 列表 × 账户 store；订阅同时听账户 store 与 provider 注册表。 */
 export const accountStorePort: LibraryAccountStorePort = {
-    listProviders: () => omni.getProviderSummaries(),
+    // 登录选项只列有入口的平台：上面那条规则筛掉的行不进账户 controller 的列表——登录窗口、
+    // 首页平台列表与切换器共用这一份，所以三处一起不再把它当成登录选项。搜索页另外有自己的
+    // 排除（searchSources）；播放与嵌入走 omni 的注册表，不受这里影响。
+    listProviders: () => omni.getProviderSummaries().filter(summary => !offersNoLoginEntry(summary)),
     getProviderLabel: providerId => omni.getProviderLabel(providerId),
     getStoredActiveProviderId: () => useOnlineProviderAccountStore.getState().activeProviderId,
     setActiveProviderId: providerId => useOnlineProviderAccountStore.getState().setActiveProviderId(providerId),
