@@ -21,7 +21,7 @@ export const PLACE_KINDS = {
 export type PlaceKind = keyof typeof PLACE_KINDS;
 
 export interface PlatformNamePlace {
-    n: Partial<Record<'netease' | 'qq' | 'kugou' | 'bodian' | 'ytm' | 'spotify' | 'qishui' | 'fnmusic' | 'appleMusic' | 'spotifyWeb' | 'kkbox' | 'deezer' | 'audius' | 'itunes', number>>;
+    n: Partial<Record<'netease' | 'qq' | 'kugou' | 'bodian' | 'ytm' | 'spotify' | 'qishui' | 'fnmusic' | 'appleMusic' | 'spotifyWeb' | 'kkbox' | 'deezer' | 'audius' | 'itunes' | 'youtube', number>>;
     // The kind of the file's lines of code; its comment lines are counted as comments.
     kind: PlaceKind;
     // What the lines are, where the kind alone does not say it.
@@ -60,6 +60,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'electron/preload.cjs': { n: { netease: 6, qq: 5, kugou: 2, bodian: 1, ytm: 1, spotify: 1, qishui: 1, appleMusic: 1, fnmusic: 1 }, kind: 'main', why: 'the bridge methods and IPC channels of each platform; fnmusic adds its request channel' },
     'electron/stageApi.cjs': { n: { netease: 18 }, kind: 'main', why: 'the stage API: its lyric source type, its search through the local service, and the provider a bare numeric song id belongs to' },
     'electron/tempDirEnvironment.cjs': { n: { netease: 1 }, kind: 'doc' },
+    'electron/ytm/browserSignIn.cjs': { n: { youtube: 3 }, kind: 'main', why: 'YouTube Music’s own cookie helper, spelled with the sibling video site’s name (youtubeCookies): the sign-in reads youtube.com cookies, not the youtube provider' },
     'src/App.tsx': { n: { netease: 6, kugou: 1 }, kind: 'question', why: 'mounts the hook that hands out one platform\'s account (useNeteaseLibrary); raised by the upstream merge 2026-10-17' },
     'src/components/Carousel3D.tsx': { n: { netease: 2 }, kind: 'doc' },
     'src/components/app/appleMusic/AppleMusicEmbedLyrics.tsx': { n: { netease: 6, qq: 1 }, kind: 'question', why: 'the source line names the fallback provider when the words came from it (2026-12-03); the "play on NetEase" button and its states name the platform whose copy is played (2026-12-03); the following hint names the trial clip, and a note tells the listener to pause the Apple Music playback first (2026-12-03)' },
@@ -67,7 +68,6 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/components/app/appleMusic/AppleMusicPreviewMode.tsx': { n: { qq: 1 }, kind: 'question', why: 'the source line names the fallback provider when the words came from it (2026-12-04)' },
     'src/components/app/appleMusic/useAppleMusicEmbedLyrics.ts': { n: { netease: 24 }, kind: 'question', why: 'the panel asks NetEase for the matched copy\'s audio address through omni before playing it, and follows the player once that copy is playing (2026-12-03)' },
     'src/components/app/command-palette-context/buildSettingsCommandContext.ts': { n: { netease: 2 }, kind: 'stored', why: 'the stored setting neteaseScrobbleEnabled and its i18n keys' },
-    'src/components/app/home/explore/exploreFeedMemory.ts': { n: { ytm: 1 }, kind: 'doc' },
     'src/components/app/home/explore/recentPlays.ts': { n: { ytm: 1 }, kind: 'doc' },
     'src/components/app/home/gridViewCollectionAdapters.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/components/app/playback/bridges/usePlaybackReporter.ts': { n: { netease: 1 }, kind: 'stored', why: 'the stored setting neteaseScrobbleEnabled' },
@@ -76,7 +76,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/components/app/playback/SyncedLyrics.tsx': { n: { qishui: 16 }, kind: 'question', why: 'the lyrics fallback asks the track endpoint for the current song by provider id and names the auth failure it may return; the banner lines name the binding the pane points at, and the binding state is part of the fallback attempt (2026-12-04)' },
     'src/components/app/playback/start/useLibraryPlaybackController.ts': { n: { netease: 9 }, kind: 'lyric', why: 'a Navidrome song\'s lyric match: the stored lyric source id, and that source\'s platform asked for the matched song' },
     'src/components/app/overlays/buildAppOverlaysModel.ts': { n: { netease: 1, appleMusic: 1 }, kind: 'doc' },
-    'src/components/app/search/SearchWorkspace.tsx': { n: { netease: 1, appleMusic: 5, qishui: 4 }, kind: 'file', why: 'the mount point of the Apple Music search entry: the embed hook and its player (one import, one hook call, two elements) (2026-12-03); the seek handed to the lyrics panel names the platform whose copy it moves (2026-12-03); the Qishui tab body on the web, its paste form at the bottom of the tab since 2026-12-07; the Apple Music header paste box and its hint were removed 2026-12-06' },
+    'src/components/app/search/SearchWorkspace.tsx': { n: { netease: 1, qishui: 4, appleMusic: 5, youtube: 3 }, kind: 'file', why: 'the mount point of the Apple Music search entry: the embed hook and its player (one import, one hook call, two elements) (2026-12-03); the seek handed to the lyrics panel names the platform whose copy it moves (2026-12-03); the Qishui tab body on the web, its paste form at the bottom of the tab since 2026-12-07; the Apple Music header paste box and its hint were removed 2026-12-06; the YouTube paste body (one import, one branch, one element) (2026-12-07)' },
     'src/components/app/search/searchSources.ts': { n: { appleMusic: 2 }, kind: 'file', why: 'the search tab list deliberately leaves Apple Music out: its paste entry was removed, so the tab is an empty shell (2026-12-07); the login-window entry and the embed player are untouched' },
     'src/components/command-palette/commands/searchCommands.ts': { n: { netease: 2 }, kind: 'text', why: 'the command that searches the online platforms: its id and its source label (both i18n keys), English title and search words carry the name of the first platform' },
     'src/components/command-palette/commands/settingsCommands.ts': { n: { netease: 5, qishui: 1 }, kind: 'text', why: 'two commands of the listening report: their ids (also i18n keys), English titles and search words name the one platform that takes reports; the Qishui Cookie command: its id, English title and search words name the binding (2026-12-04)' },
@@ -105,7 +105,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/library/suites/grid/collection/GridView.tsx': { n: { ytm: 1 }, kind: 'doc' },
     'src/library/suites/grid/entry.ts': { n: { qq: 1 }, kind: 'doc' },
     'src/library/suites/grid/home/Grid3DSlider.tsx': { n: { netease: 1 }, kind: 'doc' },
-    'src/library/suites/grid/transitions/standInHandover.ts': { n: { netease: 1, ytm: 2 }, kind: 'doc', why: 'comments on the picture-host rules under them (YouTube stills, Google\'s picture hosts, NetEase\'s hosts); those rules would go with getSizedCoverUrl in src/utils/coverUrl.ts' },
+    'src/library/suites/grid/transitions/standInHandover.ts': { n: { netease: 1, ytm: 1 }, kind: 'doc', why: 'comments on the picture-host rules under them (YouTube stills, Google\'s picture hosts, NetEase\'s hosts); those rules would go with getSizedCoverUrl in src/utils/coverUrl.ts' },
     'src/mods/folium/lyricsSource.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/automix/trackProfile.ts': { n: { spotify: 1 }, kind: 'doc' },
     'src/services/coverCache.ts': { n: { kugou: 1 }, kind: 'stored', why: 'a URL host' },
@@ -122,7 +122,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/services/onlineMusic/account/keptAfterRead.ts': { n: { qq: 1, kugou: 1, ytm: 1 }, kind: 'doc' },
     'src/services/onlineMusic/appleMusic/appleMusicEmbed.ts': { n: { itunes: 2 }, kind: 'stored', why: 'the legacy itunes.apple.com host a pasted share link may still carry' },
     'src/services/onlineMusic/appleMusic/appleMusicResolve.ts': { n: { itunes: 1 }, kind: 'stored', why: 'the legacy itunes.apple.com host a pasted share link may still carry' },
-    'src/services/onlineMusic/appleMusic/appleMusicLyrics.ts': { n: { netease: 2, itunes: 2, qq: 2 }, kind: 'question', why: 'the pasted link resolves through the metadata lookup, and its words are searched on the lyric providers the panel names, both by id through omni; the album fallback reads the album track list through omni too; the fallback provider is asked only when the first has no usable timed words (2026-12-03)' },
+    'src/services/onlineMusic/appleMusic/appleMusicLyrics.ts': { n: { netease: 2, qq: 2, itunes: 2 }, kind: 'question', why: 'the pasted link resolves through the metadata lookup, and its words are searched on the lyric providers the panel names, both by id through omni; the album fallback reads the album track list through omni too; the fallback provider is asked only when the first has no usable timed words (2026-12-03)' },
     'src/services/onlineMusic/appleMusic/appleMusicProvider.ts': { n: { itunes: 1 }, kind: 'lyric', why: 'the TTML `itunes:timing` attribute, not the iTunes store' },
     'src/services/onlineMusic/spotifyWeb/spotifyWebAuth.ts': { n: { spotify: 35 }, kind: 'text', why: 'the platform\'s own name in its PKCE and token sentences' },
     'src/services/onlineMusic/spotifyWeb/spotifyWebExternalPlayback.ts': { n: { spotify: 26 }, kind: 'text', why: 'the platform\'s own name in its player and error sentences' },
@@ -137,7 +137,7 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/services/onlineMusic/loginSelfCheck.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/omni.ts': { n: { netease: 5, kugou: 2 }, kind: 'doc' },
     'src/services/onlineMusic/providerAccountCache.ts': { n: { kugou: 1 }, kind: 'doc' },
-    'src/services/onlineMusic/providerRegistry.ts': { n: { netease: 2, qq: 2, kugou: 2, bodian: 2, ytm: 2, spotify: 4, qishui: 2, appleMusic: 2, spotifyWeb: 2, fnmusic: 2, kkbox: 2, deezer: 2, audius: 2, itunes: 2 }, kind: 'list', why: 'the list of platforms: where a platform is added; fnmusic registered with its provider and name' },
+    'src/services/onlineMusic/providerRegistry.ts': { n: { netease: 2, qq: 2, kugou: 2, bodian: 2, ytm: 2, spotify: 4, qishui: 2, appleMusic: 2, spotifyWeb: 2, fnmusic: 2, kkbox: 2, deezer: 2, audius: 2, itunes: 2, youtube: 2 }, kind: 'list', why: 'the list of platforms: where a platform is added; fnmusic registered with its provider and name' },
     'src/services/onlineMusic/qq/qqProvider.ts': { n: { kugou: 1 }, kind: 'doc' },
     'src/services/onlineMusic/qq/qqTransport.ts': { n: { netease: 1 }, kind: 'doc' },
     'src/services/onlineMusic/resourceCache.ts': { n: { netease: 2 }, kind: 'doc' },
@@ -146,11 +146,11 @@ export const PLATFORM_NAME_PLACES: Record<string, PlatformNamePlace> = {
     'src/services/sync/syncRepository.ts': { n: { netease: 6 }, kind: 'stored', why: 'records of before the fingerprint carried a platform' },
     'src/services/sync/themeSyncRegistry.ts': { n: { netease: 6 }, kind: 'stored', why: 'a synced fingerprint and the theme cache key made from it' },
     'src/stores/useAudioSettingsStore.ts': { n: { netease: 11 }, kind: 'stored', why: 'a storage key and the setting kept under it' },
-    'src/stores/useExploreFeedStore.ts': { n: { ytm: 2, spotify: 1 }, kind: 'doc' },
+    'src/stores/useExploreFeedStore.ts': { n: { spotify: 1 }, kind: 'doc' },
     'src/stores/useQishuiCookieStore.ts': { n: { qishui: 26 }, kind: 'stored', why: 'the store for the bound Cookie: its storage key, validation and mask, and the sign-out that also drops the cached tracks of the provider (2026-12-04)' },
     'src/types.ts': { n: { netease: 11, qq: 2, ytm: 1 }, kind: 'stored', why: 'the stage API\'s lyric source, a stored song field, the AMLL DB platform' },
     'src/types/localLibrary.ts': { n: { netease: 1, qq: 1, kugou: 1, spotify: 2 }, kind: 'doc' },
-    'src/types/onlineMusic.ts': { n: { netease: 4, qq: 1, ytm: 5, spotify: 3 }, kind: 'list', why: 'the type of a platform id, and the platform that is active where none was chosen' },
+    'src/types/onlineMusic.ts': { n: { netease: 4, qq: 1, ytm: 3, spotify: 3 }, kind: 'list', why: 'the type of a platform id, and the platform that is active where none was chosen' },
     'src/utils/appPlaybackGuards.ts': { n: { netease: 1 }, kind: 'stored', why: 'the platform of a stored song that names none' },
     'src/utils/appPlaybackHelpers.ts': { n: { kugou: 3 }, kind: 'stored', why: 'URL hosts' },
     'src/utils/consoleLogBuffer.ts': { n: { kugou: 1 }, kind: 'doc' },

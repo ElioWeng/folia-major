@@ -16,6 +16,7 @@ import { kkboxProvider } from './kkbox/kkboxProvider';
 import { deezerProvider } from './deezer/deezerProvider';
 import { audiusProvider } from './audius/audiusProvider';
 import { itunesProvider } from './itunes/itunesProvider';
+import { youtubeProvider } from './youtube/youtubeProvider';
 
 // src/services/onlineMusic/providerRegistry.ts
 
@@ -135,3 +136,4 @@ registerOnlineMusicProvider(kkboxProvider);
 registerOnlineMusicProvider(deezerProvider);
 registerOnlineMusicProvider(audiusProvider);
 registerOnlineMusicProvider(itunesProvider);
+registerOnlineMusicProvider(youtubeProvider);

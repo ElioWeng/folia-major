@@ -21,6 +21,9 @@ UI / hooks / stores / app services
                  -> spotifyTransport.ts（Spotify 的受限 IPC 边界，仅桌面端）
             -> qishuiProvider.ts
                  -> qishuiTransport.ts（汽水车机协议的受限 IPC 边界，仅桌面端）
+            -> youtubeProvider.ts
+                 -> youtubeTransport.ts（YouTube oEmbed 公开端点，浏览器直连，免 key）
+                 -> youtubeEmbedPlayer.ts（官方 IFrame 嵌入播放器，外部播放路线）
        -> account/（各平台账号共用的逻辑，只从 omni 进入）
        -> login/（登录失败的分类和请求时限，不认识任何平台）
        -> providerAccountCache.ts / providerStorage.ts
@@ -29,7 +32,7 @@ UI / hooks / stores / app services
 
 图里的 `<id>Provider.ts` 和 `<id>Transport.ts` 都在各平台自己的目录 `<id>/` 里（例如 `qq/qqProvider.ts`）。网易云没有单独的 transport，请求在 `netease/netease.ts`。
 
-当前 registry 注册 `netease`、`kugou`、`qq`，以及桌面端的 `bodian`、`ytm`（YouTube Music）、`spotify`、`qishui`（汽水音乐）和 `appleMusic`（Apple Music）。波点接入状态、接口与剩余验收见
+当前 registry 注册 `netease`、`kugou`、`qq`，以及桌面端的 `bodian`、`ytm`（YouTube Music）、`spotify`、`qishui`（汽水音乐）和 `appleMusic`（Apple Music）。网页版另有 `spotifyWeb`、`kkbox`、`deezer`、`audius`、`itunes` 与 `youtube`（YouTube 视频）。波点接入状态、接口与剩余验收见
 [`docs/bodian.md`](../../../docs/bodian.md)；支持喜欢与自建歌单歌曲增删，收藏写入尚未实现。Navidrome 是独立的 Subsonic 服务，入口是 `src/services/navidromeService.ts`，不属于 Omni provider。
 
 登录的分工：provider 把后端的回答翻成 `LoginState`。失败带着平台的原话（`message`）和事实（`failure`：码、原话、HTTP 状态、要等多久，或者直接点名的情况，比如 QQ 的登录设备超限 `device-limit`）；这一次检查在网络这一层没拿到回答、码在平台那边还有效时标 `transient`，登录接着检查。要码与生成二维码拿不到 key / 图片时直接抛错，不交出空值。情况怎么分在 `login/loginFailureCase.ts`，平台自己的码是什么意思由它的 `describeLoginFailure` 说。登录失败后由登录调用一次 `omni.runLoginSelfCheck` 主动自检（`loginSelfCheck.ts`），结果进诊断报告；`omni.getLoginDiagnostics` 的 provider 段每一行都由 `login/loginDiagnosticReport.ts` 的 `diagnosticLine` 写，放进去的文字先洗过：登录凭据、IP 和账号不进报告。
@@ -163,6 +166,13 @@ Apple Music 的推荐能力已接入个人 FM（Apple personal station 持续补
 - **播放 steering**：`spotifyWebExternalPlayback.ts` 按需动态加载 `https://sdk.scdn.co/spotify-player.js`（不钉版本），建单例 `Spotify.Player`（名字 `Folia`，`getOAuthToken` 回调供 token），`play` 经 Web API 把播放转到该设备并播 `spotify:track:<id>`，`pause` / `resume` / `seek` 走 SDK 方法，`getStatus` 读 `getCurrentState()`（时长依次取 state 的 `duration`、当前曲目的 `duration_ms`、歌曲的 `durationMs`；没有播放器时报“未在播”，不在轮询里重建播放器），`prepareNext` 向队列追加最多 5 首未排过的后续曲目。无 Premium 时 SDK 报 `account_error`，播放调用报 403 `PREMIUM_REQUIRED`，都按 `subscription-required` 报出来，不假装能放。进队列播放前先走跨源全曲匹配（`crossSourceAudioMatch.ts`，按各平台自己声明的优先级）：有足分全曲版本时播那个版本；没有、且账号已知不能播全曲（免费，或账号类型还没读到）时直接报“没有可播放的完整版本”并按无音源跳歌，不先起外部播放器；只有账号能播全曲时才走 SDK steering。
 - **信任边界**：Client ID 是公开标识，可以进构建产物；但 access / refresh token 在浏览器里，任何能读 localStorage 的页面脚本都能拿到。换后端加密存放才能消除，见 `SPOTIFY_WEB_WIRING_REPORT.md`。
 - **前置条件（上线前）**：① Spotify 开发者应用与 Client ID（免费创建，`VITE_SPOTIFY_CLIENT_ID`，部署时在 Vercel 环境变量里设置）；② redirect URI 登记这次运行的 origin 根路径（生产是 `https://folia-major-rho-topaz.vercel.app/`，预览站是该预览站的根路径，例如 lg-ui 预览站 `https://folia-major-git-preview-lg-ui-wengzikang.vercel.app/`）；③ 用户需 Spotify Premium 订阅才能播全曲，否则仅 30 秒试听。`VITE_SPOTIFY_WEB_API_BASE` 保持空着不用（浏览器直连路线不用后端）。上游登记见 `UPSTREAMS.md` 的 `spotifyWeb` 一节。
+
+### YouTube（`youtube`，粘贴链接 + 官方嵌入播放，浏览器直连）
+
+- **id**：`youtube`。与桌面端的 `ytm`（YouTube Music）是不同的服务：`ytm` 走 Electron 主进程 + YouTube Music 的网页会话播整曲音频，`youtube` 播 youtube.com 上的视频本身，不取音频流。id 不能复用 `ytm`，否则注册表会覆盖现有 provider。
+- **能力**：开 `linkPaste` / `externalPlayback`。`search: false`（关键词搜索要 YouTube Data API v3 与 API key：客户端放 key 会暴露，服务端 key 要一个新的 Serverless Function，Hobby 免费版 12 个函数已满，建 key 须 Ma 本人在 Google Cloud 控制台操作；`searchSongs` 直接报 `unsupported`，不装作搜不到）；`playback: false`（`playback` 成员只有 `getSongDetail`，`getAudioSource` 回 null：声音在 YouTube 自己的 IFrame 嵌入播放器里，不经过 Folia）；`lyrics: false`（YouTube 没有歌词端点，歌词走 Folia 现有的自动匹配歌词源，不由 YouTube 提供）；`auth` / `userLibrary` / `playlists` / `albums` / `artists` / `recommendations` / `mutations` 全 `false`。搜索页的 YouTube 标签是粘贴入口（`src/components/app/youtube/YouTubeLinkPasteBody.tsx`，经 `omni.resolvePastedLink`，粘贴后直接播）。
+- **接线（浏览器直连）**：粘贴的链接或裸 id 经 `youtubeLink.ts` 认出视频 id；`youtubeTransport.ts` 的 `requestYoutubeOembed` 直接调 `https://www.youtube.com/oembed`（免 key、无需认证，15 秒超时；2026-12-07 实测响应按 Origin 回 `Access-Control-Allow-Origin`，浏览器跨域读得到）。oEmbed 只对允许嵌入的视频回 200（标题、频道、封面，不给时长，`durationMs` 记 0，播放器上报后才有）；401/403 是视频不允许嵌入，粘贴解析回 `not-embeddable`，不成歌；400/404 回 `not-found`。`getAvailability` 恒为已配置。归一化（`youtubeNormalize.ts`）把标题整句留作歌名（不猜拆歌手），频道作歌手，封面只用 oEmbed 给的 hqdefault；歌一定带 `isVideo: true`（行标签读 “MV”）与 `playbackStatus: 'free-full'` 的戳。
+- **播放 steering**：`youtubeEmbedPlayer.ts` 按需动态加载 `https://www.youtube.com/iframe_api`（不钉版本），在右下角建一个可见的浮动视频窗（320x180，YouTube 视频在播时才显示），`play` 经 `loadVideoById` 起播，`pause` / `resume` / `seek` / `setVolume` 走播放器方法，`getStatus` 读播放器状态与时钟（时长取 `getDuration()`，没有播放器时报“未在播”）。播放器内报错 101/150（不允许嵌入）时 `getStatus` 抛错，不显示成在播。窗口重建带不走这个播放器（iframe 属于旧窗口）：`adopt` 不接管，调用方按无歌处理。上游登记见 `UPSTREAMS.md` 的 `youtube` 一节。
 
 ## Public contract
 

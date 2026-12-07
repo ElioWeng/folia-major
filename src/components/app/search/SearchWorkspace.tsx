@@ -22,6 +22,7 @@ import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
 import { useAppleMusicEmbed } from '../appleMusic/useAppleMusicEmbed';
 import AppleMusicEmbedPlayer from '../appleMusic/AppleMusicEmbedPlayer';
 import { QishuiTabBody } from '../qishui/QishuiLinkPaste';
+import { YouTubeLinkPasteBody } from '../youtube/YouTubeLinkPasteBody';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
 import { useSearchSources } from './searchSources';
 import SearchLinkPasteForm from './SearchLinkPasteForm';
@@ -275,6 +276,8 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                             onOpenAlbum={onOpenAlbum}
                                             onOpenCollection={onOpenCollection}
                                         />
+                                    ) : searchSourceTab === 'youtube' ? (
+                                        <YouTubeLinkPasteBody onPlayTrack={onPlayTrack} />
                                     ) : embed.target ? (
                                         <AppleMusicEmbedPlayer controls={embed} onPlayTrack={onPlayTrack} onSeekTrack={onSeekTrack} onPauseAppPlayback={onPauseAppPlayback} />
                                     ) : (

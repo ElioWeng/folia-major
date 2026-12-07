@@ -545,6 +545,7 @@ export const omni = {
                 availability: provider.getAvailability?.() ?? { configured: true },
                 requiresAccount: provider.capabilities.auth,
                 linkPaste: provider.capabilities.linkPaste === true,
+                search: provider.capabilities.search,
                 status: account?.status || 'unknown',
                 user: account?.user || null,
                 collections: account?.collections || [],
@@ -689,12 +690,14 @@ export const omni = {
     /**
      * Whether this provider's search page takes a pasted link instead of a keyword search: the
      * provider declares the link-paste capability, and its keyword search is not usable here
-     * (its runtime is not configured, so there is no interface a keyword could be sent to).
+     * (its runtime is not configured, so there is no interface a keyword could be sent to)
+     * or it has no keyword search at all (YouTube: search needs a Data API key, so the
+     * paste entry is the search page).
      */
     isLinkPasteProvider(providerId: OmniProviderId): boolean {
         const provider = getOnlineMusicProvider(providerId);
         if (!provider || !providerSupports(provider, 'linkPaste')) return false;
-        return provider.getAvailability?.().configured !== true;
+        return provider.getAvailability?.().configured !== true || !providerSupports(provider, 'search');
     },
 
     /**

@@ -2037,6 +2037,7 @@ export default {
     "pasteUnsupported": "Tautan ini bukan tautan lagu atau playlist yang dapat dibuka sumber ini",
     "pasteFailed": "Tidak dapat mengurai tautan — periksa jaringan Anda dan coba lagi",
     "pasteUnsupportedPodcast": "Tautan acara atau podcast belum didukung",
+    "pasteNotEmbeddable": "Video itu tidak mengizinkan penyematan, jadi tidak dapat diputar di sini — buka di YouTube saja",
     "pasteAddedTrack": "Ditambahkan ke antrean",
     "pasteOpenedPlaylist": "Playlist dibuka"
   },
@@ -2544,6 +2545,7 @@ export default {
     "version": "Versi"
   },
   "qishui": { "recentPlayed": "Terakhir diputar di Qishui", "recommended": "Rekomendasi untuk Anda", "cookieLogin": "Masuk Qishui Music (tautkan Cookie)", "cookieLoginDesc": "Salin Cookie dari header permintaan klien Qishui dengan alat penangkap paket lalu tempel di sini untuk membuka lagu khusus anggota dan lagu terbatas. Cookie hanya disimpan di browser ini dan tidak dikirim ke mana pun kecuali upstream Qishui.", "cookiePlaceholder": "Tempel Cookie Qishui Anda (seperti sessionid=…)", "cookieSave": "Simpan", "cookieClear": "Keluar dan hapus", "cookieBound": "Tertaut", "cookieAnonymous": "Mode anonim", "cookieInvalid": "Format Cookie itu salah: tanpa jeda baris atau karakter kontrol — satu atau beberapa pasangan nama=nilai yang dipisahkan ;, seperti sessionid=….", "cookieAuthExpired": "Login Qishui Anda mungkin sudah kedaluwarsa — tautkan ulang di Pengaturan", "cookieAuthRequired": "Lagu ini memerlukan akun Qishui yang ditautkan — tautkan Cookie Anda di Pengaturan", "cookieField": "Cookie", "pastePlaceholder": "Tempel tautan berbagi Qishui atau ID lagu", "pastePlay": "Uraikan dan putar", "pasteHint": "Tempel tautan berbagi Qishui Music atau ID lagu untuk memutarnya langsung di web", "shareVideoNoTrack": "Tautan ini berbagi video, bukan lagu yang bisa diputar", "shareNotFound": "Lagu itu tidak ditemukan", "shareEncrypted": "Lagu ini terenkripsi dan tidak dapat diputar", "shareUnreachable": "Tautan tidak dapat diuraikan — periksa jaringan lalu coba lagi", "shareEmpty": "Tempel tautan berbagi Qishui atau ID lagu dulu", "recommendedPlaylists": "Playlist rekomendasi", "recommendedLoading": "Memuat playlist rekomendasi…", "recommendedFailed": "Playlist rekomendasi gagal dimuat", "recommendedEmpty": "Belum ada playlist rekomendasi", "trackCount": "{{n}} lagu", "searchPlaceholder": "Cari lagu atau artis", "searchButton": "Cari", "searchFallbackOther": "Qishui tidak menemukan — ini dari {{provider}}" },
+  "youtube": { "pastePlaceholder": "Tempel tautan video YouTube atau ID video", "pastePlay": "Uraikan dan putar", "pasteHint": "Tempel tautan video youtube.com atau youtu.be, atau ID video — diputar di pemutar sematan resmi YouTube. Belum ada pencarian kata kunci di sini: perlu kunci Data API YouTube.", "pasteEmpty": "Tempel tautan video YouTube atau ID video dulu", "pasteNotFound": "Video itu tidak ditemukan" },
   "listeningRank": {
     "qqWeek": "Peringkat dengar · Minggu ini",
     "qqYear": "Peringkat dengar · Tahunan",
@@ -2598,6 +2600,7 @@ export default {
     "deezer": "Deezer",
     "audius": "Audius",
     "itunes": "iTunes",
+    "youtube": "YouTube",
   },
   "globalLyricOffset": {
     "title": "Offset Waktu Global",

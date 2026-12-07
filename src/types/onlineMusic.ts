@@ -143,6 +143,8 @@ export interface ProviderAccountSummary {
     requiresAccount?: boolean;
     /** True when this provider's search page takes a pasted share link (see the `linkPaste` capability). */
     linkPaste?: boolean;
+    /** True when this provider offers keyword search (see the `search` capability). */
+    search?: boolean;
     status: 'unknown' | 'authenticated' | 'anonymous' | 'error';
     user: ProviderUser | null;
     collections: ProviderCollection[];
@@ -476,7 +478,7 @@ export interface OnlineSearchProvider {
 export type SearchLinkPasteResolution =
     | { kind: 'track'; song: UnifiedSong }
     | { kind: 'playlist'; collection: ProviderCollection }
-    | { kind: 'unsupported'; reason: 'no-link-or-id' | 'not-found' | 'unsupported-kind' | 'unsupported-podcast' };
+    | { kind: 'unsupported'; reason: 'no-link-or-id' | 'not-found' | 'unsupported-kind' | 'unsupported-podcast' | 'not-embeddable' };
 
 /**
  * Options for looking a song up by id: `country` is the storefront

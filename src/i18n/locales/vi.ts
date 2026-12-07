@@ -2037,6 +2037,7 @@ export default {
     "pasteUnsupported": "Liên kết này không phải là liên kết bài hát hoặc danh sách phát mà nguồn này có thể mở",
     "pasteFailed": "Không thể phân giải liên kết — hãy kiểm tra mạng và thử lại",
     "pasteUnsupportedPodcast": "Liên kết chương trình hoặc podcast chưa được hỗ trợ",
+    "pasteNotEmbeddable": "Video đó không cho phép nhúng nên không thể phát ở đây — hãy mở trên YouTube",
     "pasteAddedTrack": "Đã thêm vào hàng đợi",
     "pasteOpenedPlaylist": "Đã mở danh sách phát"
   },
@@ -2544,6 +2545,7 @@ export default {
     "version": "phiên bản"
   },
   "qishui": { "recentPlayed": "Gần đây đã phát trên Qishui", "recommended": "Được đề xuất cho bạn", "cookieLogin": "Đăng nhập Qishui Music (liên kết Cookie)", "cookieLoginDesc": "Sao chép Cookie từ tiêu đề yêu cầu của ứng dụng Qishui bằng công cụ bắt gói tin rồi dán vào đây để mở các bài hát dành cho thành viên và bài hát bị giới hạn. Cookie chỉ được lưu trong trình duyệt này và không gửi đi nơi nào khác ngoài máy chủ Qishui.", "cookiePlaceholder": "Dán Cookie Qishui của bạn (dạng sessionid=…)", "cookieSave": "Lưu", "cookieClear": "Đăng xuất và xóa", "cookieBound": "Đã liên kết", "cookieAnonymous": "Chế độ ẩn danh", "cookieInvalid": "Định dạng Cookie sai: không chứa ký tự xuống dòng hay ký tự điều khiển — một hoặc nhiều cặp tên=giá trị, phân tách bằng ;, dạng sessionid=….", "cookieAuthExpired": "Thông tin đăng nhập Qishui có thể đã hết hạn — hãy liên kết lại trong Cài đặt", "cookieAuthRequired": "Bài hát này cần tài khoản Qishui đã liên kết — hãy liên kết Cookie trong Cài đặt", "cookieField": "Cookie", "pastePlaceholder": "Dán liên kết chia sẻ Qishui hoặc ID bài hát", "pastePlay": "Phân giải và phát", "pasteHint": "Dán liên kết chia sẻ Qishui Music hoặc ID bài hát để phát ngay trên web", "shareVideoNoTrack": "Liên kết này chia sẻ một video, không phải bài hát có thể phát", "shareNotFound": "Không tìm thấy bài hát này", "shareEncrypted": "Bài hát này đã mã hóa nên không thể phát", "shareUnreachable": "Không phân giải được liên kết — kiểm tra mạng rồi thử lại", "shareEmpty": "Hãy dán một liên kết chia sẻ Qishui hoặc ID bài hát trước", "recommendedPlaylists": "Danh sách phát đề xuất", "recommendedLoading": "Đang tải danh sách phát đề xuất…", "recommendedFailed": "Không tải được danh sách phát đề xuất", "recommendedEmpty": "Chưa có danh sách phát đề xuất", "trackCount": "{{n}} bài", "searchPlaceholder": "Tìm bài hát hoặc nghệ sĩ", "searchButton": "Tìm", "searchFallbackOther": "Qishui không tìm thấy — đây là kết quả từ {{provider}}" },
+  "youtube": { "pastePlaceholder": "Dán liên kết video YouTube hoặc ID video", "pastePlay": "Phân giải và phát", "pasteHint": "Dán liên kết video youtube.com hoặc youtu.be, hoặc ID video — phát trong trình phát nhúng chính thức của YouTube. Chưa có tìm kiếm từ khóa ở đây: cần khóa Data API của YouTube.", "pasteEmpty": "Dán liên kết video YouTube hoặc ID video trước", "pasteNotFound": "Không tìm thấy video đó" },
   "listeningRank": {
     "qqWeek": "Bảng xếp hạng nghe · Tuần này",
     "qqYear": "Bảng xếp hạng nghe · Năm",
@@ -2598,6 +2600,7 @@ export default {
     "deezer": "Deezer",
     "audius": "Audius",
     "itunes": "iTunes",
+    "youtube": "YouTube",
   },
   "globalLyricOffset": {
     "title": "Độ lệch thời gian toàn cục",

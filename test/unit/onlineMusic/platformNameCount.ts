@@ -30,7 +30,10 @@ export const PLATFORM_NAMES = {
     qq: /qq/i,
     kugou: /kugou|酷狗/i,
     bodian: /bodian|波点/i,
-    ytm: /ytm|youtube/i,
+    // YouTube Music's own name: the bare word "YouTube" belongs to the YouTube
+    // (`youtube`) provider now, so this stops at "YouTube Music" — the same
+    // split the spotify / spotifyWeb pair makes with its lookahead.
+    ytm: /ytm|youtube music/i,
     // The id itself starts with the desktop provider's id, so the `spotify` alternative
     // stops at a following `web`: a line naming the Web variant counts for this platform
     // only, the way appleMusicWeb keeps the shared service name counted under appleMusic.
@@ -43,6 +46,12 @@ export const PLATFORM_NAMES = {
     deezer: /deezer/i,
     audius: /audius/i,
     itunes: /itunes/i,
+    // The video site's own provider: only its code forms count — a camelCase
+    // identifier (`youtubeProvider`) or the id literal (`'youtube'`). Bare
+    // prose "YouTube" does not: YouTube Music's own files say it all over
+    // about their upstream, and those lines are that provider's, not this
+    // one's. Same split as the spotify / spotifyWeb lookahead.
+    youtube: /youtube[A-Z]|YouTube[A-Z]|['"]youtube['"]/,
 } as const;
 
 export type CountedPlatform = keyof typeof PLATFORM_NAMES;

@@ -9,7 +9,7 @@ import { omni } from '../../../services/onlineMusic/omni';
 // 粘贴的链接经 omni 交给那个平台解析：单曲进队列准备（不直接播），歌单进歌单页。
 // 哪个平台、哪种链接由平台自己认，这里不认任何平台的名字。
 
-type PasteReason = 'no-link-or-id' | 'not-found' | 'unsupported-kind' | 'unsupported-podcast';
+type PasteReason = 'no-link-or-id' | 'not-found' | 'unsupported-kind' | 'unsupported-podcast' | 'not-embeddable';
 
 // 解析失败的原因，写给粘贴框看的文案键。
 const reasonKey = (reason: PasteReason): string => {
@@ -18,6 +18,7 @@ const reasonKey = (reason: PasteReason): string => {
         case 'not-found': return 'search.pasteNotFound';
         case 'unsupported-kind': return 'search.pasteUnsupported';
         case 'unsupported-podcast': return 'search.pasteUnsupportedPodcast';
+        case 'not-embeddable': return 'search.pasteNotEmbeddable';
     }
 };
 

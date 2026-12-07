@@ -68,6 +68,9 @@ const AUTH_MEMBERS: Record<string, string[]> = {
     // No user sign-in at all: the public API needs no key and takes no account,
     // so there is no `auth` member to list.
     itunes: [],
+    // No user sign-in at all: the oEmbed read needs no key and takes no account,
+    // and the embed player needs no token, so there is no `auth` member to list.
+    youtube: [],
 };
 
 describe('the sign-in members of each built-in platform', () => {

@@ -152,6 +152,15 @@
 - **上游变了怎么跟**：官方改了端点路径或响应字段，`itunesTransport.ts` 的操作表与 `itunesNormalize.ts` 的字段读取要跟着改；改之前以真实响应复核官方文档。速率限制官方文档写 Search API 约 20 次/分钟：前端 transport 把请求串行化（搜索框防抖由界面层做），不另加硬性间隔（3 秒一挡会拖慢翻页，超限后端回 429 时按 Retry-After 退避已覆盖）。
 - **测试**：`test/unit/onlineMusic/itunes*.test.ts` 覆盖归一化、翻页、失败分类与 Provider 能力边界（mock fetch，不发真实请求）；`test/unit/onlineMusic/omniArchitecture.test.ts` 认得 `itunesTransport`；`test/unit/i18n/providerName.test.ts` 要求四份语言文件都有 `onlineProviderName.itunes`。这些测试抓不到上游改了答复：上线前须在 Preview 上实测搜索、详情、试听播放与 429 行为；大陆可访问性须真人实测。
 
+## YouTube（`youtube`：粘贴链接 + 官方嵌入播放，浏览器直连）
+
+- **上游**：YouTube oEmbed 公开端点（`https://www.youtube.com/oembed?url=<watch>&format=json`，免 key、无需认证；只读标题、频道、封面，不给时长）与官方 IFrame Player API（`https://www.youtube.com/iframe_api`，视频在 YouTube 自己的 iframe 里播，带广告、走 YouTube 自己的会员规则）。官方文档：https://developers.google.com/youtube/iframe_api_reference 与 https://oembed.com/（YouTube 的 oEmbed 提供方）。
+- **版本**：无 npm 包可钉：两个都是 HTTP/脚本接口，不带版本号。**不依赖任何 YouTube SDK**；前端只依赖 oEmbed 的响应字段与 IFrame API 的 `YT.Player` 方法（`loadVideoById` / `playVideo` / `pauseVideo` / `seekTo` / `setVolume` / `getCurrentTime` / `getDuration`）及状态/错误码，见 `youtube/youtubeTransport.ts` 与 `youtube/youtubeEmbedPlayer.ts`。IFrame 脚本不钉版本（YouTube 只提供一个当前构建）。
+- **怎么用**：浏览器直连，不用后端中间层、不用环境变量：2026-12-07 实测 oEmbed 响应按 Origin 回 `Access-Control-Allow-Origin`，浏览器跨域读得到；`getAvailability` 恒为已配置。没有任何凭据：公开端点不要 key，IFrame 播放器不要 token。**关键词搜索没有**：它要 YouTube Data API v3 与 API key（客户端放 key 会暴露；服务端 key 要一个新的 Serverless Function，Hobby 免费版 12 个函数已满；建 key 须 Ma 本人在 Google Cloud 控制台操作），所以 `capabilities.search` 为 false，`searchSongs` 直接报 `unsupported`，搜索页只给粘贴入口（`linkPaste: true`，见 `omni.isLinkPasteProvider`）。
+- **能力边界**：开 `linkPaste`、`externalPlayback`。`playback` 只有详情（按 id 查歌，`getAudioSource` 回 null：音频永不经过 Folia，IFrame 播放器里播）。`lyrics: false`（YouTube 没有官方歌词接口，绝不接第三方歌词；歌词走 Folia 现有的跨源自动匹配，标注实际提供方，绝不写“YouTube 歌词”）、`auth: false`（无用户登录）。歌曲一定标 `isVideo: true`（行标签读 “MV”，绝不说成纯音频）；`durationMs` 为 0（oEmbed 不给时长，播放器上报后才有）；`playbackStatus` 以 `free-full` 打在歌上（oEmbed 只对允许嵌入的视频回 200）。不可嵌入的视频两道门都拦：oEmbed 401/403 时粘贴解析回 `not-embeddable`，不成歌；播放器内报错 101/150 时 `getStatus` 抛错，绝不显示成在播。播放器是可见的浮动视频窗（右下角 320x180，YouTube 视频在播时才显示），不是隐藏的音频管道。地区与广告：以 YouTube 自己的嵌入与地区规则为准，不绕过；大陆可访问性须真人实测（youtube.com 在大陆须 VPN）。
+- **上游变了怎么跟**：oEmbed 改了响应字段，`youtubeTransport.ts` 与 `youtubeNormalize.ts` 要跟着改；IFrame API 改了方法或状态码，`youtubeEmbedPlayer.ts` 要跟着改；改之前以真实响应复核官方文档。oEmbed 没有公布的速率限制：粘贴与详情都是用户触发的单次请求，不批量发；429 按 Retry-After 退避。
+- **测试**：`test/unit/youtube/` 覆盖链接解析、归一化、transport（mock fetch，不发真实请求）、失败分类、Provider 能力边界与粘贴解析（含 401 的 not-embeddable）及嵌入播放器的 steering（stub `window.YT`，不加载真实脚本）；`test/unit/onlineMusic/omniArchitecture.test.ts` 认得 `youtubeTransport`；`test/unit/i18n/providerName.test.ts` 要求四份语言文件都有 `onlineProviderName.youtube`。这些测试抓不到上游改了答复或 IFrame 脚本行为：上线前须在 Preview 上实测粘贴、播放、暂停/进度/音量与不可嵌入视频；大陆可访问性须真人实测。
+
 ## Navidrome（不是 Omni 的 provider）
 
 - **上游**：用户自己的 Navidrome 服务，走 Subsonic API（`/rest/<接口>`），入口是 `src/services/navidromeService.ts`。歌词等扩展先问 `getOpenSubsonicExtensions` 再决定用不用。
