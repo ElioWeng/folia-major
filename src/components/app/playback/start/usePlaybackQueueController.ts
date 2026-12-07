@@ -172,6 +172,9 @@ const UNAVAILABLE_SKIP_CONFIRM_INTERVAL_MS = 1000;
 // The nonce of a skip prompt's toast: one toast for the whole count, and a new one for the next song's,
 // even when it says the same.
 let skipPromptCount = 0;
+// The nonce of a cross-source match's loading toast: one toast for the whole match, told apart from
+// the next play's so a drop clears only its own.
+let crossSourceLoadingCount = 0;
 
 // 「无法播放时自动跳过」 is read when a failure happens, not subscribed to: whether a failure stops and
 // whether its skip is counted are decided by the same reading.
@@ -859,6 +862,17 @@ export function usePlaybackQueueController({
         // another version is: the blend plays what it readied.
         const triesCrossSourceAudioFirst = !isLocal && !isNavidrome && (isExternal || !omni.canPlaySong(song));
         if (triesCrossSourceAudioFirst && !options.isAutomixAdvance) {
+            // The match can take up to its whole budget on a slow network, and until it lands
+            // nothing says the tap did anything: the loading line below is only set once the
+            // match is over. Say it up front — and keep it up while the match runs — so a slow
+            // mobile network and a fast desktop one show the same wait, and the failure that
+            // follows it lands on the same channel. External plays keep their own feedback
+            // (preparation, or none when already prepared), so this is for the plays that have
+            // no other wait to show.
+            const matchLoadingNonce = isExternal ? 0 : ++crossSourceLoadingCount;
+            if (!isExternal) {
+                setStatusMsg({ type: 'info', text: t('status.loadingSong'), persistent: true, nonce: matchLoadingNonce });
+            }
             let decision: Awaited<ReturnType<typeof decideCrossSourceAudioPlay>>;
             try {
                 decision = await decideCrossSourceAudioPlay(song, audioQuality);
@@ -868,6 +882,11 @@ export function usePlaybackQueueController({
             }
             if (!isLatestPlaybackRequest() || playSongCallIdRef.current !== playSongCallId || droppedMeanwhile()) {
                 isLatestPlaybackRequest.abandon();
+                // Only the wait this play put up goes away: a newer play may already have put
+                // up its own.
+                if (!isExternal) {
+                    setStatusMsg(prev => (prev?.nonce === matchLoadingNonce ? null : prev));
+                }
                 return;
             }
             if (decision.kind === 'matched') {
@@ -1115,7 +1134,14 @@ export function usePlaybackQueueController({
         // The song is on screen: the external player may now drive the transport and the shim.
         if (isExternal) announceExternalPlayback();
 
-        const cachedCoverUrl = await getCachedSongCoverUrl(song);
+        // The cached cover is cosmetic: a cover it cannot read must not leave the song shown
+        // with no address and the loading mark stuck.
+        let cachedCoverUrl: string | null = null;
+        try {
+            cachedCoverUrl = await getCachedSongCoverUrl(song);
+        } catch (error) {
+            console.warn('[App] Failed to read the cached cover; playing without it', error);
+        }
         if (askedSongKeyRef.current !== songKey || startOfAskedSong() !== askedStart) {
             giveBackUnusedCopy();
             return;
@@ -1238,6 +1264,22 @@ export function usePlaybackQueueController({
         userId,
     ]);
 
+    // A tap that starts a play: a throw playSong did not catch is the tap's to say, not a
+    // silent unhandled rejection — the replacement confirm says the same for its own play.
+    // Overtaken: dropped like any late result, not said over the new song, nor told.
+    const playSongFromTap = useCallback((song: SongResult, queue: SongResult[], isFmCall: boolean) => {
+        const play = playSong(song, queue, isFmCall);
+        const callId = playSongCallIdRef.current;
+        void play.catch((error: unknown) => {
+            if (playSongCallIdRef.current !== callId) return;
+            console.error('[App] Failed to start playback:', error);
+            setStatusMsg({ type: 'error', text: t('status.playbackError') });
+            // playSong shows and tells the failures it knows of itself; this is a throw it did not
+            // catch (the desktop cache, a cache entry moved). The listener sees the tap fail: told once.
+            notifyPlaybackFailed({ song, reason: null, phase: 'play', willAutoSkip: false });
+        });
+    }, [playSong, playSongCallIdRef, t]);
+
     const playOnlineQueueFromStart = useCallback((songs: SongResult[]) => {
         const retainedSongs = getPlayableOnlineQueue(songs);
         const firstPlayableSong = retainedSongs.find(isQueueSongPlayable);
@@ -1246,8 +1288,8 @@ export function usePlaybackQueueController({
             return;
         }
 
-        void playSong(firstPlayableSong, retainedSongs, false);
-    }, [getPlayableOnlineQueue, playSong, setStatusMsg, t]);
+        playSongFromTap(firstPlayableSong, retainedSongs, false);
+    }, [getPlayableOnlineQueue, playSongFromTap, setStatusMsg, t]);
 
     // 「插进队列播放」（速记簿的行）：已在队列里的直接播，位置不动；不在的照设置里「加入播放队列」
     // 的位置（下一首 / 末尾）放进去再播，和别的加入队列的入口一致。搜索结果的播放不走这里，
@@ -1259,8 +1301,8 @@ export function usePlaybackQueueController({
             currentSong: usePlaybackStore.getState().currentSong,
             behavior: useAudioSettingsStore.getState().queueAddBehavior,
         });
-        void playSong(song, nextQueue, false);
-    }, [playQueue, playSong]);
+        playSongFromTap(song, nextQueue, false);
+    }, [playQueue, playSongFromTap]);
 
     const handleSearchOverlaySubmit = useCallback(async (requestedSource?: SearchSource, requestedKind?: SearchKind) => {
         const sourceTab = requestedSource ?? searchSourceTab;
@@ -1322,11 +1364,11 @@ export function usePlaybackQueueController({
             return;
         }
         if (pageTracks && pageTracks.length > 0 && queueIndexOf(pageTracks, track) !== -1) {
-            void playSong(track, getPlayableOnlineQueue(pageTracks), false);
+            playSongFromTap(track, getPlayableOnlineQueue(pageTracks), false);
             return;
         }
         handleQueueAddAndPlay(track);
-    }, [getPlayableOnlineQueue, handleQueueAddAndPlay, playSong]);
+    }, [getPlayableOnlineQueue, handleQueueAddAndPlay, playSongFromTap]);
 
     const handleUnavailableReplacementConfirm = useCallback(async () => {
         if (!pendingUnavailableReplacement) {
