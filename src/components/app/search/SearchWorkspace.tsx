@@ -21,7 +21,8 @@ import SearchComposition from './SearchComposition';
 import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
 import { useAppleMusicEmbed } from '../appleMusic/useAppleMusicEmbed';
 import AppleMusicEmbedPlayer from '../appleMusic/AppleMusicEmbedPlayer';
-import { QishuiTabBody } from '../qishui/QishuiLinkPaste';
+import { QishuiSearchForm, QishuiTabBody } from '../qishui/QishuiLinkPaste';
+import { useQishuiSearch } from '../qishui/useQishuiSearch';
 import { YouTubeLinkPasteBody } from '../youtube/YouTubeLinkPasteBody';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
 import { useSearchSources } from './searchSources';
@@ -123,15 +124,21 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
         const raw = searchResults || [];
         return resolveTrackDisplay ? raw.map(resolveTrackDisplay) : raw;
     }, [resolveTrackDisplay, searchResults]);
+
     const collections = collectionResults || [];
     const isCollectionKind = searchKind !== 'song';
     const resultCount = isCollectionKind ? collections.length : results.length;
     const { sources, activeProviderId, linkPasteSources } = useSearchSources(hasLocalSongs);
     // 粘贴链接的来源：顶栏不再是关键词搜索框，只剩关闭；结果区也不再是搜索结果。
-    // 汽水的粘贴入口在标签页最下面，搜索框与结果列表在上面。
+    // 汽水例外：顶栏是歌名搜索与粘贴分享共用的统一输入框，标签页体里只剩
+    // 搜到的歌（没搜时是推荐歌单）。
     const isLinkPasteSource = linkPasteSources.includes(searchSourceTab);
     // 汽水在网页上没有桥：标签页里是自己的搜索框、粘贴表单与推荐歌单。
     const isQishuiPaste = searchSourceTab === 'qishui';
+    // 汽水顶栏统一输入框的状态：歌名搜索与粘贴分享解析共用，输入框画在
+    // 平台标签上面、结果区画在下面，两边共用这一份。
+    const qishuiSearch = useQishuiSearch(onPlayTrack);
+    const resetQishuiSearch = qishuiSearch.reset;
     // 关键词搜索之外也吃粘贴链接的来源：粘贴框挂在种类切换下面，不顶掉关键词搜索框。
     const showSearchLinkPaste = omni.supportsSearchLinkPaste(searchSourceTab);
     const embed = useAppleMusicEmbed();
@@ -165,6 +172,12 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
         const fellBack = useSearchNavigationStore.getState().keepSearchSourceWithin(sources, activeProviderId);
         if (fellBack && submittedQuery.trim()) onSubmitSearch(activeProviderId);
     }, [activeProviderId, isSearchOpen, onSubmitSearch, sources, submittedQuery]);
+
+    // 汽水搜索的状态抬到了搜索页：切走汽水标签页或关掉搜索页时清掉，和
+    // 以前标签页体卸载时清空一次是同一回事。
+    useEffect(() => {
+        if (!isSearchOpen || searchSourceTab !== 'qishui') resetQishuiSearch();
+    }, [isSearchOpen, searchSourceTab, resetQishuiSearch]);
 
     useEffect(() => {
         if (!isSearchOpen || hasCollection) return;
@@ -206,7 +219,15 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
 
                     <header className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-5">
                         <div className="flex items-center gap-4">
-                            {isLinkPasteSource ? (
+                            {isQishuiPaste ? (
+                                <QishuiSearchForm
+                                    value={qishuiSearch.query}
+                                    onChange={qishuiSearch.setQuery}
+                                    isBusy={qishuiSearch.isBusy}
+                                    onSubmit={qishuiSearch.submit}
+                                    className="flex-1"
+                                />
+                            ) : isLinkPasteSource ? (
                                 <div className="min-w-0 flex-1" aria-hidden="true" />
                             ) : (
                                 <form
@@ -267,6 +288,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                 <div className="min-h-0 flex-1 overflow-y-auto">
                                     {isQishuiPaste ? (
                                         <QishuiTabBody
+                                            search={qishuiSearch}
                                             onPlayTrack={onPlayTrack}
                                             onAddTrackToQueue={onAddTrackToQueue}
                                             onCollectTrack={collectTrack}

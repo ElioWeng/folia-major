@@ -1,99 +1,73 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { UnifiedSong } from '../../../types';
-import type { MediaId, OmniCollection, OmniProviderId, ProviderCollection } from '../../../types/onlineMusic';
+import type { MediaId, OmniCollection, ProviderCollection } from '../../../types/onlineMusic';
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import { omni } from '../../../services/onlineMusic/omni';
-import { resolveTrackShare, trackPlayPayloadToSongResult } from '../../../services/trackPlayService';
+import { extractShareTarget } from '../../../services/trackPlayService';
 import SearchResultsList from '../search/SearchResultsList';
+import type { QishuiSearch } from './useQishuiSearch';
 
 // Qishui on the web: the pasted-link entry on the search page. No bridge here,
 // so a pasted share link (or a bare track id) resolves through `/api/track`
 // and plays as a normal queued song; the recommended playlists below come
 // from the same-origin `/api/qishuiRecommend` endpoint. The desktop never
 // sees this file: there the bridge is up, so the source is a keyword search.
+// Keyword search and pasted-link resolving share one input box at the top of
+// the search page, above the source tabs (see QishuiSearchForm); this file
+// only draws what stays below the tabs: the results, or the recommended
+// playlists when nothing was searched yet.
 
-// The share resolver's own reasons, worded for the paste box.
-const reasonKey = (reason: string): string => {
-    switch (reason) {
-        case 'auth-expired': return 'qishui.cookieAuthExpired';
-        case 'auth-required': return 'qishui.cookieAuthRequired';
-        case 'not-found': return 'qishui.shareNotFound';
-        case 'encrypted': return 'qishui.shareEncrypted';
-        case 'unreachable': return 'qishui.shareUnreachable';
-        default: return 'qishui.shareEmpty';
-    }
+type QishuiSearchFormProps = {
+    /** 输入框现在的值。 */
+    value: string;
+    onChange: (value: string) => void;
+    /** 正在搜歌名或正在解析链接时，按钮不可点。 */
+    isBusy: boolean;
+    onSubmit: () => void;
+    /** 顶栏里占满一行时传 'flex-1'。 */
+    className?: string;
 };
 
-type QishuiPasteFormProps = {
-    onPlayTrack: (track: UnifiedSong) => void;
-};
-
-export const QishuiPasteForm: React.FC<QishuiPasteFormProps> = ({ onPlayTrack }) => {
+/**
+ * 汽水标签页顶栏的统一输入框：歌名/歌手与分享链接/曲目 ID 共用一个框。
+ * 输入里带着链接或曲目 ID 时按钮说“解析并播放”，否则说“搜索”；检测
+ * 规则与粘贴解析共用 extractShareTarget（先找 URL，没有再找 15 位以上
+ * 的纯数字曲目 ID）。空输入时按钮不可点。
+ */
+export const QishuiSearchForm: React.FC<QishuiSearchFormProps> = ({ value, onChange, isBusy, onSubmit, className }) => {
     const { t } = useTranslation();
-    const [text, setText] = useState('');
-    const [error, setError] = useState('');
-    const [isResolving, setIsResolving] = useState(false);
-
-    const handleSubmit = useCallback(async () => {
-        const value = text.trim();
-        if (!value) {
-            setError(t('qishui.shareEmpty'));
-            return;
-        }
-        setIsResolving(true);
-        setError('');
-        const resolution = await resolveTrackShare(value);
-        setIsResolving(false);
-        if (resolution.kind === 'track') {
-            const song = trackPlayPayloadToSongResult(resolution.payload);
-            if (song) {
-                onPlayTrack(song);
-                return;
-            }
-            setError(t('qishui.shareUnreachable'));
-            return;
-        }
-        if (resolution.kind === 'video') {
-            // A video share has no track to play: say so, and do not invent one.
-            setError(t('qishui.shareVideoNoTrack'));
-            return;
-        }
-        setError(t(reasonKey(resolution.reason)));
-    }, [onPlayTrack, text, t]);
-
+    const isShareTarget = extractShareTarget(value).kind !== 'none';
+    const empty = value.trim() === '';
     return (
-        <div className="min-w-0 flex-1">
-            <form
-                className="search-field"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    void handleSubmit();
-                }}
+        <form
+            className={`search-field ${className ?? 'shrink-0'}`}
+            onSubmit={(event) => {
+                event.preventDefault();
+                onSubmit();
+            }}
+        >
+            <span className={`search-field-mark ${isBusy ? 'is-busy' : ''}`} aria-hidden="true" />
+            <input
+                value={value}
+                onChange={event => onChange(event.target.value)}
+                placeholder={t('qishui.searchUnifiedPlaceholder')}
+                aria-label={t('qishui.searchUnifiedPlaceholder')}
+            />
+            <button
+                type="submit"
+                disabled={isBusy || empty}
+                className="search-flat-button shrink-0"
             >
-                <span className={`search-field-mark ${isResolving ? 'is-busy' : ''}`} aria-hidden="true" />
-                <input
-                    value={text}
-                    onChange={event => setText(event.target.value)}
-                    placeholder={t('qishui.pastePlaceholder')}
-                    aria-label={t('qishui.pastePlaceholder')}
-                />
-                <button
-                    type="submit"
-                    disabled={isResolving}
-                    className="search-flat-button shrink-0"
-                >
-                    {t('qishui.pastePlay')}
-                </button>
-            </form>
-            {error ? (
-                <p className="mt-2 text-sm font-semibold opacity-70" role="alert">{error}</p>
-            ) : null}
-        </div>
+                {isShareTarget ? t('qishui.pastePlay') : t('qishui.searchButton')}
+            </button>
+        </form>
     );
 };
 
 type QishuiTabBodyProps = {
+    /** 顶栏统一输入框共用的搜索状态（useQishuiSearch），由搜索页持有。 */
+    search: QishuiSearch;
     onPlayTrack: (track: UnifiedSong) => void;
     onAddTrackToQueue: (track: UnifiedSong) => void;
     onCollectTrack?: (track: UnifiedSong) => void;
@@ -104,17 +78,15 @@ type QishuiTabBodyProps = {
     onOpenCollection: (collection: OmniCollection) => void;
 };
 
-/** 搜到的这页结果是哪家平台答上来的：汽水自己的，或汽水没有时顶上的另一家。 */
-type SearchErrorKind = '' | 'auth-expired' | 'failed';
-
 /**
- * 汽水标签页的整块内容：上面是关键词搜索框，紧跟着就是搜到的歌（没搜时
- * 是推荐歌单），粘贴分享入口在最下面。
+ * 汽水标签页在平台标签下面的那块内容：搜到的歌（没搜时是推荐歌单）。
+ * 关键词搜索框与粘贴分享入口已经合成顶栏的一个输入框，不在这里。
  * 搜索先问汽水自己的搜索（同源 `/api/qishuiSearch`，带已绑定的 Cookie）：
  * 有结果就播汽水的；汽水搜不到或没答上来，就问另一家能搜的平台顶上——
  * 歌照样出得来，只是来源写清楚，不把别家的歌说成汽水的。
  */
 export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
+    search,
     onPlayTrack,
     onAddTrackToQueue,
     onCollectTrack,
@@ -125,77 +97,13 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
     onOpenCollection,
 }) => {
     const { t } = useTranslation();
-    const [query, setQuery] = useState('');
-    const [submitted, setSubmitted] = useState('');
-    const [results, setResults] = useState<UnifiedSong[]>([]);
-    const [source, setSource] = useState<OmniProviderId | null>(null);
-    const [isSearching, setIsSearching] = useState(false);
-    const [error, setError] = useState<SearchErrorKind>('');
-    const [scrollTop, setScrollTop] = useState(0);
-    // 连着搜两次时，先发的慢请求不许盖掉后一次的结果：只有最新一次搜索能写 state。
-    const requestIdRef = useRef(0);
-
-    const runSearch = useCallback(async (keyword: string) => {
-        const q = keyword.trim();
-        const requestId = ++requestIdRef.current;
-        setSubmitted(q);
-        if (!q) {
-            setResults([]);
-            setSource(null);
-            setError('');
-            return;
-        }
-        setIsSearching(true);
-        setError('');
-        try {
-            // 汽水先答，答不上来由另一家能搜的平台顶上；谁答的写谁，不把别家的歌说成汽水的。
-            const { page, providerId: answeredId, primaryError, fallbackError } = await omni.searchProviderSongsWithFallback('qishui', q, { limit: 20, offset: 0 });
-            if (requestId !== requestIdRef.current) return;
-            setResults(page.items);
-            setSource(answeredId);
-            // 凭证过期时先说过期：这是唯一可行的指引（去设置里重新绑定），别让它淹没在通用失败里。
-            if (primaryError instanceof OnlineProviderError && primaryError.code === 'auth-expired') {
-                setError('auth-expired');
-            } else if (page.items.length === 0) {
-                // 两边都没答上来才算失败；只是搜不到（都没错）就走下面的无结果文案。
-                setError(primaryError !== undefined || fallbackError !== undefined ? 'failed' : '');
-            }
-        } catch {
-            if (requestId !== requestIdRef.current) return;
-            setResults([]);
-            setSource(null);
-            setError('failed');
-        } finally {
-            if (requestId === requestIdRef.current) setIsSearching(false);
-        }
-    }, []);
-
-    const searched = submitted.trim() !== '';
+    const { submitted, results, source, isSearching, error, shareError, scrollTop, setScrollTop, searched, runSearch } = search;
 
     return (
         <div className="flex h-full flex-col gap-4">
-            <form
-                className="search-field shrink-0"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    void runSearch(query);
-                }}
-            >
-                <span className={`search-field-mark ${isSearching ? 'is-busy' : ''}`} aria-hidden="true" />
-                <input
-                    value={query}
-                    onChange={event => setQuery(event.target.value)}
-                    placeholder={t('qishui.searchPlaceholder')}
-                    aria-label={t('qishui.searchPlaceholder')}
-                />
-                <button
-                    type="submit"
-                    disabled={isSearching}
-                    className="search-flat-button shrink-0"
-                >
-                    {t('qishui.searchButton')}
-                </button>
-            </form>
+            {shareError ? (
+                <p className="shrink-0 text-sm font-semibold opacity-70" role="alert">{shareError}</p>
+            ) : null}
             {error === 'auth-expired' ? (
                 <p className="shrink-0 text-sm font-semibold opacity-70" role="alert">{t('qishui.cookieAuthExpired')}</p>
             ) : null}
@@ -248,10 +156,6 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
                 ) : (
                     <QishuiRecommendedPlaylists onOpenCollection={onOpenCollection} />
                 )}
-            </div>
-            <div className="shrink-0">
-                <QishuiPasteForm onPlayTrack={onPlayTrack} />
-                <p className="mt-2 text-sm font-semibold opacity-60">{t('qishui.pasteHint')}</p>
             </div>
         </div>
     );

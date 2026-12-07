@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 // Stores read localStorage at import time; see foliumUiRegistries.test.ts.
 const storage = vi.hoisted(() => {
@@ -20,101 +20,243 @@ const storage = vi.hoisted(() => {
     return items;
 });
 
-// The tab body itself is real; only its neighbours are stubbed: the results
-// list (the search answers one canned song) and the share resolver (the paste
-// form is never submitted here). The recommended playlists load empty.
+// The search page is real; only its neighbours are stubbed. The Soda search
+// answers one canned song; the share resolver is a mock the tests steer;
+// the recommended playlists load empty. extractShareTarget stays real: the
+// unified box's link-or-song detection is exactly what is under test.
+const searchProviderSongsWithFallback = vi.hoisted(() => vi.fn(async () => ({
+    page: { items: [{ id: 's1', name: 'Song 1' }] },
+    providerId: 'qishui',
+})));
+const resolveTrackShare = vi.hoisted(() => vi.fn(async (): Promise<TrackShareResolution> => ({ kind: 'unsupported', reason: 'no-link-or-id' })));
+const trackPlayPayloadToSongResult = vi.hoisted(() => vi.fn((): UnifiedSong | null => null));
 vi.mock('@/services/onlineMusic/omni', () => ({
     omni: {
-        searchProviderSongsWithFallback: vi.fn(async () => ({
-            page: { items: [{ id: 's1', name: 'Song 1' }] },
-            providerId: 'qishui',
-        })),
+        searchProviderSongsWithFallback,
         getProviderRecommendedCollections: vi.fn(async () => []),
         getProviderLabel: (id: string) => id,
+        supportsSearchLinkPaste: () => false,
+        isLinkPasteProvider: (id: string) => id === 'qishui',
+        getProviderSearchKinds: () => ['song'],
     },
 }));
-vi.mock('@/services/trackPlayService', () => ({
-    resolveTrackShare: vi.fn(),
-    trackPlayPayloadToSongResult: vi.fn(),
-}));
+vi.mock('@/services/trackPlayService', async importOriginal => {
+    const actual = (await importOriginal()) as unknown as typeof trackPlayServiceModule;
+    return {
+        ...actual,
+        resolveTrackShare,
+        trackPlayPayloadToSongResult,
+    };
+});
 vi.mock('@/components/app/search/SearchResultsList', () => ({
     default: () => React.createElement('div', { 'data-testid': 'search-results-stub' }),
 }));
+vi.mock('@/components/app/search/SearchComposition', () => ({
+    default: () => null,
+}));
+vi.mock('@/components/app/search/SearchTabs', () => ({
+    default: () => React.createElement('div', { 'data-testid': 'search-tabs-stub' }),
+    useSearchSourceLabel: () => (id: string) => id,
+}));
+vi.mock('@/components/app/search/searchSources', () => ({
+    useSearchSources: () => ({ sources: ['netease', 'qishui', 'kkbox'], activeProviderId: 'netease', linkPasteSources: ['qishui'] }),
+}));
 
 import i18n from '@/i18n/config';
-import { QishuiTabBody } from '@/components/app/qishui/QishuiLinkPaste';
+import type { Theme, UnifiedSong } from '@/types';
+import type { TrackPlayPayload } from '@/types/trackPlay';
+import type { TrackShareResolution } from '@/services/trackPlayService';
+import type * as trackPlayServiceModule from '@/services/trackPlayService';
+import SearchWorkspace from '@/components/app/search/SearchWorkspace';
+import { usePlaybackStore } from '@/stores/usePlaybackStore';
+import { useSearchNavigationStore } from '@/stores/useSearchNavigationStore';
 
 // test/unit/search/qishuiTabOrder.test.ts
-// The Soda tab order: the keyword search box first, then the song list
-// directly underneath it (searched songs, or the recommended playlists when
-// nothing was searched yet), and the paste-share box at the very bottom.
+// The Soda tab order: one input box at the top of the search page, above the
+// source tabs, takes both a song/artist keyword and a Qishui share link (or
+// bare track id); the results (or the recommended playlists when nothing was
+// searched yet) sit below the tabs; there is no second paste box anywhere.
 
 void i18n;
 void storage;
 
+const song = {
+    id: 'qishui:6817324313184569345',
+    name: 'Song 1',
+    artists: [],
+    album: { id: 'qishui:a1', name: 'Album 1' },
+    durationMs: 180000,
+} as unknown as UnifiedSong;
+
+const theme = { primaryColor: '#ffffff', accentColor: '#ff0000' } as Theme;
+
 describe('the Soda tab order', () => {
     let root: Root;
     let place: HTMLElement;
-    const draw = async () => {
-        await act(async () => {
-            root.render(React.createElement(QishuiTabBody, {
-                onPlayTrack: vi.fn(),
+    let onPlayTrack: Mock<(track: UnifiedSong) => void>;
+    const draw = () => {
+        act(() => {
+            root.render(React.createElement(SearchWorkspace, {
+                theme,
+                isDaylight: false,
+                onClose: vi.fn(),
+                onSubmitSearch: vi.fn(),
+                onLoadMore: vi.fn(),
+                onPlayTrack,
                 onAddTrackToQueue: vi.fn(),
                 onOpenArtist: vi.fn(),
                 onOpenAlbum: vi.fn(),
                 onOpenCollection: vi.fn(),
+                hasLocalSongs: false,
             }));
         });
     };
-    const searchInput = () => place.querySelector(`input[placeholder="${i18n.t('qishui.searchPlaceholder')}"]`) as HTMLInputElement | null;
+    const seedQishuiTab = () => {
+        act(() => {
+            useSearchNavigationStore.setState({
+                isSearchOpen: true,
+                searchKind: 'song',
+                searchSourceTab: 'qishui',
+                searchResults: null,
+                submittedQuery: '',
+                resultTotal: null,
+                isSearching: false,
+                isLoadingMore: false,
+                searchError: null,
+                hasMore: false,
+                scrollTop: 0,
+            });
+        });
+    };
+    const unifiedInput = () => place.querySelector(`input[placeholder="${i18n.t('qishui.searchUnifiedPlaceholder')}"]`) as HTMLInputElement | null;
+    const oldSearchInput = () => place.querySelector(`input[placeholder="${i18n.t('qishui.searchPlaceholder')}"]`) as HTMLInputElement | null;
     const pasteInput = () => place.querySelector(`input[placeholder="${i18n.t('qishui.pastePlaceholder')}"]`) as HTMLInputElement | null;
+    const tabs = () => place.querySelector('[data-testid="search-tabs-stub"]');
     const recommendedHeading = () => Array.from(place.querySelectorAll('h2')).find(heading => heading.textContent === i18n.t('qishui.recommendedPlaylists')) ?? null;
+    const submitButton = () => unifiedInput()?.closest('form')?.querySelector('button') as HTMLButtonElement | null;
     const follows = (first: Node, second: Node) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const typeInto = async (input: HTMLInputElement, text: string) => {
+        await act(async () => {
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
+            setter.call(input, text);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+    };
+    const submitInput = async (input: HTMLInputElement) => {
+        await act(async () => {
+            input.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {});
+    };
 
     beforeEach(() => {
         place = document.createElement('div');
         document.body.appendChild(place);
         root = createRoot(place);
+        onPlayTrack = vi.fn();
+        searchProviderSongsWithFallback.mockClear();
+        resolveTrackShare.mockClear();
+        trackPlayPayloadToSongResult.mockClear();
+        searchProviderSongsWithFallback.mockImplementation(async () => ({
+            page: { items: [{ id: 's1', name: 'Song 1' }] },
+            providerId: 'qishui',
+        }));
+        resolveTrackShare.mockImplementation(async () => ({ kind: 'unsupported', reason: 'no-link-or-id' }));
+        trackPlayPayloadToSongResult.mockImplementation(() => null);
+        seedQishuiTab();
     });
 
     afterEach(() => {
         act(() => root.unmount());
         place.remove();
+        act(() => {
+            usePlaybackStore.setState({ currentSong: null });
+            useSearchNavigationStore.setState({ isSearchOpen: false, searchResults: null, searchSourceTab: 'netease' });
+        });
     });
 
-    it('puts the search box first, the recommended playlists under it, and the paste box last', async () => {
-        await draw();
-        const search = searchInput();
+    it('puts one unified input above the tabs, the recommended playlists below them, and no paste box anywhere', () => {
+        draw();
+        const input = unifiedInput();
+        expect(input).not.toBeNull();
+        expect(oldSearchInput()).toBeNull();
+        expect(pasteInput()).toBeNull();
+        expect(tabs()).not.toBeNull();
+        expect(follows(input!, tabs()!)).toBe(true);
         const heading = recommendedHeading();
-        const paste = pasteInput();
-        expect(search).not.toBeNull();
         expect(heading).not.toBeNull();
-        expect(paste).not.toBeNull();
-        expect(follows(search!, heading!)).toBe(true);
-        expect(follows(heading!, paste!)).toBe(true);
-        // Structurally: the search form is the first row, the paste box the last.
-        const rows = place.firstElementChild!.children;
-        expect(rows[0].contains(search!)).toBe(true);
-        expect(rows[rows.length - 1].contains(paste!)).toBe(true);
+        expect(follows(tabs()!, heading!)).toBe(true);
+        // Empty input: the button is disabled, nothing to submit.
+        expect(submitButton()!.disabled).toBe(true);
     });
 
-    it('puts the searched song list directly under the search box, above the paste box', async () => {
-        await draw();
-        const search = searchInput();
-        expect(search).not.toBeNull();
-        await act(async () => {
-            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-            setter.call(search!, '起风了');
-            search!.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        await act(async () => {
-            search!.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-        });
+    it('labels the button by what was typed: search for a song, resolve-and-play for a link', async () => {
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, '起风了');
+        expect(submitButton()!.textContent).toBe(i18n.t('qishui.searchButton'));
+        expect(submitButton()!.disabled).toBe(false);
+        await typeInto(input, 'https://music.douyin.com/qishui/share/track?track_id=6817324313184569345');
+        expect(submitButton()!.textContent).toBe(i18n.t('qishui.pastePlay'));
+        await typeInto(input, '6817324313184569345');
+        expect(submitButton()!.textContent).toBe(i18n.t('qishui.pastePlay'));
+    });
+
+    it('searches a song name and shows the results below the tabs, without touching the share resolver', async () => {
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, '起风了');
+        await submitInput(input);
+        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '起风了', { limit: 20, offset: 0 });
+        expect(resolveTrackShare).not.toHaveBeenCalled();
         const stub = place.querySelector('[data-testid="search-results-stub"]');
-        const paste = pasteInput();
         expect(stub).not.toBeNull();
-        expect(paste).not.toBeNull();
-        expect(follows(search!, stub!)).toBe(true);
-        expect(follows(stub!, paste!)).toBe(true);
+        expect(follows(input!, stub!)).toBe(true);
+        expect(follows(tabs()!, stub!)).toBe(true);
+    });
+
+    it('resolves a pasted share link and plays it, without searching', async () => {
+        resolveTrackShare.mockImplementation(async () => ({ kind: 'track', payload: { trackId: '6817324313184569345' } as unknown as TrackPlayPayload }));
+        trackPlayPayloadToSongResult.mockImplementation(() => song);
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, 'https://music.douyin.com/qishui/share/track?track_id=6817324313184569345');
+        await submitInput(input);
+        expect(resolveTrackShare).toHaveBeenCalledWith('https://music.douyin.com/qishui/share/track?track_id=6817324313184569345');
+        expect(onPlayTrack).toHaveBeenCalledWith(song);
+        expect(searchProviderSongsWithFallback).not.toHaveBeenCalled();
+    });
+
+    it('treats a bare 15-digit track id as a share link, not a song name', async () => {
+        resolveTrackShare.mockImplementation(async () => ({ kind: 'track', payload: { trackId: '6817324313184569345' } as unknown as TrackPlayPayload }));
+        trackPlayPayloadToSongResult.mockImplementation(() => song);
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, '6817324313184569345');
+        await submitInput(input);
+        expect(resolveTrackShare).toHaveBeenCalledWith('6817324313184569345');
+        expect(onPlayTrack).toHaveBeenCalledWith(song);
+        expect(searchProviderSongsWithFallback).not.toHaveBeenCalled();
+    });
+
+    it('a link that fails to resolve shows the paste error and never falls back to a keyword search', async () => {
+        resolveTrackShare.mockImplementation(async () => ({ kind: 'unsupported', reason: 'not-found' }));
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, 'https://music.douyin.com/qishui/share/track?track_id=6817324313184569345');
+        await submitInput(input);
+        expect(place.textContent).toContain(i18n.t('qishui.shareNotFound'));
+        expect(searchProviderSongsWithFallback).not.toHaveBeenCalled();
+    });
+
+    it('a video share reports that it has no track, and never falls back to a keyword search', async () => {
+        resolveTrackShare.mockImplementation(async () => ({ kind: 'video', videoId: 'v1' }));
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, 'https://music.douyin.com/qishui/share/video/123');
+        await submitInput(input);
+        expect(place.textContent).toContain(i18n.t('qishui.shareVideoNoTrack'));
+        expect(searchProviderSongsWithFallback).not.toHaveBeenCalled();
+        expect(onPlayTrack).not.toHaveBeenCalled();
     });
 });
