@@ -7,7 +7,7 @@ import { getCoverProxyUrl, getSizedCoverUrl } from '../../../utils/coverUrl';
 // 浏览器那个破损图片的 "?"。桌面版没有封面代理路由，那里不走代理这一步。
 //
 // 一直没回音（连接挂住不出错）也往下一步走，别让封面一直空着；虚拟列表复用
-// 行时换了封面就从直接地址重新开始。
+// 行时换了封面就从上次成功的那一步重新开始。
 //
 // 还有一层记忆（settledStageByDirectUrl）：虚拟列表滑出可视区就卸载行，回滑
 // 时行重新挂载，组件 state 会重来一次。没有这份记忆，每次回滑都要在直连上
@@ -16,6 +16,8 @@ import { getCoverProxyUrl, getSizedCoverUrl } from '../../../utils/coverUrl';
 // （浏览器缓存里有图，立刻就出来），代理通就下次直接走代理（代理回答带
 // 一天缓存，同样立刻就出来）。失败不记：失败是暂时的，下次挂载照常从
 // 直连重新试；某一步后来又失败了，记的那条就作废，下次挂载同样重来。
+// 从记忆的代理起步、代理又失败时，本次挂载内回头试一次直连（两步都试过
+// 才变占位），不把用户留在灰色占位上等下一次重挂。
 
 /**
  * 每张封面最后一次真正加载成功时走的是哪一步（直连还是代理），记在模块里。
@@ -75,21 +77,37 @@ const SearchCoverImage: React.FC<SearchCoverImageProps> = ({ coverUrl, size, fal
     );
     const settledRef = useRef(false);
     const timerRef = useRef<number | null>(null);
+    /** 这次挂载里已经试过哪一步：从记忆的代理起步、代理又失败时，还能在本次挂载内回头试一次直连；两步都试过就不再绕圈。 */
+    const triedRef = useRef({ direct: false, proxy: false });
 
     // 换了一首歌（虚拟列表复用行）就从上次成功的那一步重新开始，没记过的从直接地址开始。
     useEffect(() => {
         settledRef.current = false;
-        setStage(directUrl ? (settledStageByDirectUrl.get(directUrl) ?? 'direct') : 'failed');
+        const nextStage = directUrl ? (settledStageByDirectUrl.get(directUrl) ?? 'direct') : 'failed';
+        triedRef.current = { direct: nextStage === 'direct', proxy: nextStage === 'proxy' };
+        setStage(nextStage);
     }, [coverUrl, directUrl]);
 
     const advance = useCallback(() => {
-        // 这一步没走通：之前记的“这一步能通”已经不作数，下次挂载别再信它，从直连重试。
-        if (directUrl) forgetSettledStage(directUrl);
-        setStage(current => {
-            if (current === 'direct') return useProxy && proxyUrl ? 'proxy' : 'failed';
-            return 'failed';
-        });
-    }, [directUrl, proxyUrl, useProxy]);
+        // 这一步没走通：只删掉“正在失败的这一步”记的条目——同一张封面可能同时
+        // 出现在几行里，另一行刚记下的可用条目不能被这一行的失败删掉。
+        if (directUrl && settledStageByDirectUrl.get(directUrl) === stage) {
+            forgetSettledStage(directUrl);
+        }
+        if (stage === 'direct') {
+            triedRef.current.direct = true;
+            if (!useProxy || !proxyUrl || triedRef.current.proxy) {
+                setStage('failed');
+            } else {
+                setStage('proxy');
+            }
+            return;
+        }
+        if (stage === 'proxy') {
+            triedRef.current.proxy = true;
+            setStage(triedRef.current.direct ? 'failed' : 'direct');
+        }
+    }, [directUrl, proxyUrl, stage, useProxy]);
 
     const clearTimer = useCallback(() => {
         if (timerRef.current !== null) {

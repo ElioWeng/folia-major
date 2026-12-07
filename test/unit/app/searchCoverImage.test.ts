@@ -151,7 +151,7 @@ describe('SearchCoverImage', () => {
         expect(img()?.getAttribute('src')).toBe(direct);
     });
 
-    it('a later proxy failure forgets the cached proxy stage, so the next mount retries direct', () => {
+    it('a proxy failure on a remount falls back to direct in the same mount', () => {
         const cover = 'https://p3.music.126.net/mno/222.jpg';
         const direct = 'https://p3.music.126.net/mno/222.jpg?param=120y120';
         const proxy = '/api/lyric-proxy?coverUrl=' + encodeURIComponent(direct);
@@ -168,9 +168,73 @@ describe('SearchCoverImage', () => {
         act(() => {
             img()!.dispatchEvent(new Event('error'));
         });
-        expect(place.querySelector('img')).toBeNull();
+        // Same mount, no remount: back to direct instead of the placeholder.
+        expect(img()?.getAttribute('src')).toBe(direct);
+        act(() => {
+            img()!.dispatchEvent(new Event('load'));
+        });
         remount();
         draw(cover);
         expect(img()?.getAttribute('src')).toBe(direct);
+    });
+
+    it('a remount that starts at the proxy and loses both paths ends at the placeholder', () => {
+        const cover = 'https://p4.music.126.net/both/444.jpg';
+        const direct = 'https://p4.music.126.net/both/444.jpg?param=120y120';
+        const proxy = '/api/lyric-proxy?coverUrl=' + encodeURIComponent(direct);
+        draw(cover);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        act(() => {
+            img()!.dispatchEvent(new Event('load'));
+        });
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(proxy);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        expect(img()?.getAttribute('src')).toBe(direct);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        expect(place.querySelector('img')).toBeNull();
+        expect(place.querySelector('[data-testid="cover-fallback"]')).not.toBeNull();
+    });
+
+    it('one row failing direct does not erase another row\'s remembered proxy stage', () => {
+        const cover = 'https://p1.music.126.net/shared/333.jpg';
+        const direct = 'https://p1.music.126.net/shared/333.jpg?param=120y120';
+        const proxy = '/api/lyric-proxy?coverUrl=' + encodeURIComponent(direct);
+        const fallback = React.createElement('span', { 'data-testid': 'cover-fallback' }, 'no cover');
+        act(() => {
+            root!.render(React.createElement('div', null,
+                React.createElement(SearchCoverImage, { coverUrl: cover, size: 120, fallback }),
+                React.createElement(SearchCoverImage, { coverUrl: cover, size: 120, fallback }),
+            ));
+        });
+        const imgs = () => Array.from(place.querySelectorAll('img'));
+        expect(imgs()).toHaveLength(2);
+        expect(imgs()[0]?.getAttribute('src')).toBe(direct);
+        expect(imgs()[1]?.getAttribute('src')).toBe(direct);
+        // First row: direct errors, proxy loads, proxy is remembered.
+        act(() => {
+            imgs()[0]!.dispatchEvent(new Event('error'));
+        });
+        expect(imgs()[0]?.getAttribute('src')).toBe(proxy);
+        act(() => {
+            imgs()[0]!.dispatchEvent(new Event('load'));
+        });
+        // Second row: direct hangs for 3s and times out. Its failure must not
+        // delete the proxy stage the first row just remembered.
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        expect(imgs()[1]?.getAttribute('src')).toBe(proxy);
+        // A third mount still starts at the proxy, not back at direct.
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(proxy);
     });
 });
