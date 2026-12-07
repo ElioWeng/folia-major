@@ -417,7 +417,8 @@ export type LibraryAccountAuthPort = {
 
 /**
  * 账户读写端口：provider 列表与当前平台。默认装配读 omni.getProviderSummaries 与 useOnlineProviderAccountStore，
- * subscribe 同时听账户 store 与 omni.subscribeProviders（mod 源增删）。
+ * subscribe 同时听账户 store 与 omni.subscribeProviders（mod 源增删）。列表只列有登录入口的平台：
+ * 没有入口的粘贴链接行不在内（providerAccountDeps 的 offersNoLoginEntry）。
  */
 export type LibraryAccountStorePort = {
     listProviders(): ProviderAccountSummary[];
