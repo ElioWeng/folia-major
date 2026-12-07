@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/services/onlineMusic/providerRegistry';
 import { getPlaybackStatus, getPlaybackStatusLabels, getSongTag } from '@/services/onlineMusic/songAvailability';
 import { clearConfirmedPlaybackStatuses, noteConfirmedPlaybackStatus } from '@/services/onlineMusic/confirmedPlaybackStatus';
+import { useOnlineProviderAccountStore } from '@/stores/useOnlineProviderAccountStore';
 import type { UnifiedSong } from '@/types';
 import type { JsonValue } from '@/types/onlineMusic';
 
@@ -190,6 +191,63 @@ describe('playback status labels', () => {
         if (stamped.sourceRef.kind === 'online') stamped.sourceRef.playbackStatus = 'free-full';
         noteConfirmedPlaybackStatus(stamped, 'premium-required');
         expect(getPlaybackStatus(stamped)).toBe('free-full');
+    });
+
+    describe('session verdicts follow the signed-in account', () => {
+        const tag = (song: UnifiedSong) => getSongTag(song, { unavailable: 'U', video: 'MV', playbackStatus: labels });
+        const signIn = (id: string) => useOnlineProviderAccountStore.getState().updateAccount('netease', {
+            status: 'authenticated', user: { id, nickname: 'Member' }, hydration: 'ready', freshness: 'fresh',
+        });
+        const signOut = () => useOnlineProviderAccountStore.getState().clearAccount('netease');
+
+        beforeEach(() => {
+            useOnlineProviderAccountStore.setState({ accounts: {} });
+            clearConfirmedPlaybackStatuses();
+        });
+        afterEach(() => {
+            useOnlineProviderAccountStore.setState({ accounts: {} });
+            clearConfirmedPlaybackStatuses();
+        });
+
+        it('a verdict noted anonymously does not label the song after signing in', () => {
+            const flagged = distinctSong('netease', 'anon-trial', {}, { fee: 1 });
+            noteConfirmedPlaybackStatus(flagged, 'premium-required');
+            expect(getPlaybackStatus(flagged)).toBe('premium-required');
+            expect(tag(flagged)).toBe('status.playbackPremiumRequired');
+
+            signIn('member-1');
+
+            // The row falls back to the provider's default until the next audio answer
+            // under the signed-in account re-notes it: no re-play of each song is needed
+            // for the stale label to go away.
+            expect(getPlaybackStatus(flagged)).toBe('free-full');
+            expect(tag(flagged)).toBe('');
+        });
+
+        it('a verdict noted while signed in does not label the song after signing out', () => {
+            signIn('member-1');
+            const flagged = distinctSong('netease', 'member-trial', {}, { fee: 1 });
+            noteConfirmedPlaybackStatus(flagged, 'premium-required');
+            expect(getPlaybackStatus(flagged)).toBe('premium-required');
+            expect(tag(flagged)).toBe('status.playbackPremiumRequired');
+
+            signOut();
+
+            expect(getPlaybackStatus(flagged)).toBe('free-full');
+            expect(tag(flagged)).toBe('');
+        });
+
+        it('a verdict noted under one account does not apply under another', () => {
+            signIn('member-1');
+            const flagged = distinctSong('netease', 'other-account-trial', {}, { fee: 1 });
+            noteConfirmedPlaybackStatus(flagged, 'premium-required');
+
+            signIn('member-2');
+
+            expect(getPlaybackStatus(flagged)).toBe('free-full');
+            noteConfirmedPlaybackStatus(flagged, 'premium-required');
+            expect(getPlaybackStatus(flagged)).toBe('premium-required');
+        });
     });
 
     it('Spotify Web needs Premium for full tracks', () => {
