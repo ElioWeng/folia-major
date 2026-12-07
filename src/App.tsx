@@ -62,7 +62,7 @@ import { useAutoLyricSegmentation } from './hooks/useAutoLyricSegmentation';
 import { handleOnlineMediaFailure } from './components/app/playback/handleOnlineMediaFailure';
 import { useAudioStallWatchdog } from './components/app/playback/useAudioStallWatchdog';
 import { createOnlineRecoveryController } from './components/app/playback/restore/createOnlineRecoveryController';
-import { notePreviewPlaying } from './components/app/playback/source/previewNotice';
+import { notePreviewPlaying, noteUnmarkedTrialClip } from './components/app/playback/source/previewNotice';
 import { persistPlaybackCache } from './components/app/playback/persistPlaybackCache';
 import { useAppOverlaysModel } from './components/app/overlays/useAppOverlaysModel';
 import { resolveNextUpTrack } from './components/app/overlays/now-playing-toast/resolveNextUpTrack';
@@ -2595,6 +2595,19 @@ export default function App() {
                     setPlayerState(PlayerState.PAUSED);
                 }
             }}
+            // Diagnostics only: `waiting` fires on every seek and every network hiccup, so
+            // neither handler toasts, sets state, or retries. The watchdog's poll stays the
+            // single stall decision; these two only leave a timestamp in the log for it.
+            onWaiting={(e) => {
+                if (isHifiRoute()) return;
+                if (!automix.isActiveDeck(e.currentTarget)) return;
+                console.warn('[Audio] deck waiting (buffering)', { src: e.currentTarget.currentSrc.slice(-40), currentTime: e.currentTarget.currentTime });
+            }}
+            onStalled={(e) => {
+                if (isHifiRoute()) return;
+                if (!automix.isActiveDeck(e.currentTarget)) return;
+                console.warn('[Audio] deck stalled', { src: e.currentTarget.currentSrc.slice(-40), currentTime: e.currentTarget.currentTime });
+            }}
             onTimeUpdate={(e) => {
                 if (isHifiRoute()) return;
                 const audioElement = e.currentTarget;
@@ -2708,6 +2721,11 @@ export default function App() {
                 const audioElement = e.currentTarget;
                 if (!automix.isActiveDeck(audioElement)) return;
                 setDuration(audioElement.duration);
+                // A supposedly whole address that turns out to be a trial clip: the element's
+                // duration proves it. Corrected here, before the picture-held return — the
+                // arriving deck is the active deck and `currentSong` already names it — while
+                // the notice itself still waits for `playing`, like a marked clip.
+                noteUnmarkedTrialClip(currentSong, audioElement.currentSrc, audioElement.duration);
                 // While the picture is held, this deck is the track ARRIVING: its length and its
                 // position belong to a song the listener cannot see yet, and writing either here
                 // would snap the bar to zero mid-blend. `duration` above is still set because the
@@ -2777,6 +2795,13 @@ export default function App() {
                 }
 
                 if (!audioSrc) {
+                    // The active deck errored while holding a warm/next source never committed
+                    // to the store, and `currentSong` may still name the outgoing song: routing
+                    // this into recovery would act on — and skip — the wrong song. Logged only.
+                    console.warn('[Audio] the active deck errored with no current source', {
+                        deck, src: audioElement.currentSrc.slice(-40),
+                        code: audioElement.error?.code ?? null,
+                    });
                     return;
                 }
 

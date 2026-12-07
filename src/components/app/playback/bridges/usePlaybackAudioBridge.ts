@@ -17,6 +17,7 @@ import { onPlayWrapped } from '../../../../services/volumeBalance/balanceMeter';
 import { createBalancePlay } from '../../../../services/volumeBalance/balancePlay';
 import { onBalanceRecord } from '../../../../services/volumeBalance/balanceRecords';
 import { setStatusMessage as setStatusMsg } from '../../../../stores/useStatusMessageStore';
+import { startOfAskedSong } from '../currentSong';
 import { useAudioSettingsStore } from '../../../../stores/useAudioSettingsStore';
 import { setPlayerState, setReplayGainAppliedDb, setReplayGainEstimated } from '../../../../stores/usePlaybackStore';
 import { useTranslation } from 'react-i18next';
@@ -56,6 +57,32 @@ type UsePlaybackAudioBridgeParams = {
 const DEFERRED_EQUALIZER_POLL_MS = 250;
 /** How often 智能平衡 looks again at a playing song: its deck's meter, a blend that ended. */
 const BALANCE_POLL_MS = 500;
+
+/** The start of the song the suspended-context notice was last told for: once per start, not once per resume attempt. */
+let lastAudioContextSuspendedNotifiedStart: number | null = null;
+
+/**
+ * A resume that stayed refused leaves the deck playing into a suspended graph: silence
+ * with PLAYING showing. Best effort only — no retry, no await, no change to the play
+ * flow — but the listener is told once per start of a song, since one tap restores it.
+ * Where the resume raced and won (the context is no longer suspended), the rejection is
+ * stale: logged, and nothing is told.
+ */
+const noteAudioContextResumeFailed = (
+    ctx: AudioContext | null | undefined,
+    error: unknown,
+    t: (key: string) => string,
+): void => {
+    if (ctx?.state !== 'suspended') {
+        console.warn('[AudioContext] Could not resume the audio context', error);
+        return;
+    }
+    const start = startOfAskedSong();
+    if (lastAudioContextSuspendedNotifiedStart === start) return;
+    lastAudioContextSuspendedNotifiedStart = start;
+    setStatusMsg({ type: 'info', text: t('status.audioContextSuspended') });
+    console.warn('[AudioContext] Could not resume the audio context', error);
+};
 
 // Bridges audio element setup, autoplay, replay gain, and media caching.
 export function usePlaybackAudioBridge({
@@ -194,7 +221,7 @@ export function usePlaybackAudioBridge({
             // routes through it. Resume it now; where the browser still refuses, the play goes
             // on and the next press of play resumes it while awaiting (see
             // usePlaybackTransportController).
-            void ctx.resume().catch((error: unknown) => console.warn('[AudioContext] Could not resume the audio context', error));
+            void ctx.resume().catch((error: unknown) => noteAudioContextResumeFailed(ctx, error, t));
             void applySavedAudioOutputToContext(ctx, useAudioSettingsStore.getState().audioOutputDeviceId);
 
             const analyser = ctx.createAnalyser();
@@ -222,7 +249,7 @@ export function usePlaybackAudioBridge({
         } catch (error) {
             console.error('Audio Context Setup Failed:', error);
         }
-    }, [analyserRef, applyReplayGain, audioContextRef, audioRef, connectDecks, gainNodeRef, getTargetPlaybackVolume, heardEqualizerSettings, syncOutputGain]);
+    }, [analyserRef, applyReplayGain, audioContextRef, audioRef, connectDecks, gainNodeRef, getTargetPlaybackVolume, heardEqualizerSettings, syncOutputGain, t]);
 
     /**
      * Writes a fully-played track's audio and cover into the media cache.
@@ -406,7 +433,7 @@ export function usePlaybackAudioBridge({
                 // playing into a dead graph. Best effort only, and never awaited: a resume that
                 // cannot happen must not hold up the play.
                 if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
-                    void audioContextRef.current.resume().catch((error: unknown) => console.warn('[AudioContext] Could not resume the audio context', error));
+                    void audioContextRef.current.resume().catch((error: unknown) => noteAudioContextResumeFailed(audioContextRef.current, error, t));
                 }
                 const playPromise = audioRef.current.play();
                 if (playPromise !== undefined) {
@@ -416,11 +443,6 @@ export function usePlaybackAudioBridge({
                             setupAudioAnalyzer();
                         })
                         .catch(error => {
-                            if (audioRef.current && !audioRef.current.paused && !audioRef.current.ended) {
-                                setPlayerState(PlayerState.PLAYING);
-                                return;
-                            }
-
                             // A load() landing between play() and its promise aborts the play.
                             // That happens whenever the source changes again while a track is
                             // still starting - skipping during an automix transition is the
@@ -429,6 +451,16 @@ export function usePlaybackAudioBridge({
                             // app sits silent. Put the intent back for the next run.
                             if (error.name === 'AbortError') {
                                 shouldAutoPlayRef.current = true;
+                                return;
+                            }
+
+                            // Only claim PLAYING on positive evidence the deck has actually
+                            // sounded. A bare !paused && !ended is not evidence: a rejected
+                            // play() can leave those flags stale while nothing sounds.
+                            if (audioRef.current && !audioRef.current.paused && !audioRef.current.ended
+                                    && audioRef.current.currentTime > 0) {
+                                console.warn('[AudioContext] play() rejected but the deck is sounding', error);
+                                setPlayerState(PlayerState.PLAYING);
                                 return;
                             }
 

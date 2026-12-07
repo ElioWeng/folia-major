@@ -358,7 +358,9 @@ export function useAutomixDecks({
                     '[Automix] the deck holding the next track was never started, starting it',
                     { deck, at: element.currentTime, readyState: element.readyState, ended: element.ended },
                 );
-                void element.play().catch(() => { });
+                void element.play().catch((error: unknown) => {
+                    console.warn('[Automix] the deck holding the next track could not be started', error);
+                });
                 return;
             }
             // No source yet: the next track is still resolving. Keep looking rather than

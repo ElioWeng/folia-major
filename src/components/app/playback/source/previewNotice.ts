@@ -1,6 +1,9 @@
 import { omni } from '../../../../services/onlineMusic/omni';
+import { noteConfirmedPlaybackStatus } from '../../../../services/onlineMusic/confirmedPlaybackStatus';
+import { TRIAL_CLIP_MAX_SECONDS, whyNotTheSongPlayed } from '../../../../services/wholeSongCheck';
 import { usePlaybackStore } from '../../../../stores/usePlaybackStore';
 import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
+import type { SongResult } from '../../../../types';
 import { getOnlineProviderIdForSong, getPlaybackSongKey } from '../../../../utils/appPlaybackGuards';
 import { askedSongKeyRef, startOfAskedSong } from '../currentSong';
 
@@ -52,5 +55,57 @@ export const notePreviewPlaying = (src: string, t: (key: string) => string): voi
         type: 'info',
         text: t(providerId ? omni.previewNoticeKey(providerId) : 'status.songPreviewOnly'),
         ...(providerId ? { providerId } : {}),
+    });
+};
+
+// The start of each song the unmarked-trial correction ran for: once per start, not
+// once per `loadedmetadata` refire.
+const corrected = new Map<string, number>();
+const CORRECTED_LIMIT = 8;
+
+/**
+ * A supposedly whole address that turns out to be a trial clip: the element's duration
+ * proved it, since the provider's answer carried no preview mark. Corrects the session
+ * verdict, marks the URL a preview in omni's registry (so the notice, no-loop,
+ * no-cache and no-profile guards all treat it as a clip), and logs. Called from
+ * `onLoadedMetadata`, once per start of a song. The clip itself plays to its end
+ * with the notice — swapping the deck's source mid-play would restart the song.
+ *
+ * Per-play, not durable: the next audio resolution for the same song re-notes
+ * 'free-full' (the provider notes it for any returned URL), until `loadedmetadata`
+ * corrects it again. A durable fix would need the provider to remember corrected
+ * songs per session — a provider-layer change, not attempted here.
+ */
+export const noteUnmarkedTrialClip = (song: SongResult | null, src: string, playLength: number): void => {
+    // Only provider audio can be an unmarked trial; local files have no membership trials.
+    if (!song || song.sourceRef?.kind !== 'online') return;
+    // Live streams report Infinity/NaN; `loadedmetadata` can fire before a duration exists.
+    if (!Number.isFinite(playLength) || playLength <= 0) return;
+    // Below 60 s a "clip" is indistinguishable from the song itself (a 30 s song's trial
+    // *is* the song), and the harm of mislabelling outweighs the notice.
+    if (!song.durationMs || song.durationMs / 1000 < 60) return;
+    // The 0.5× rule alone misfires when `durationMs` names another version (a 150 s radio
+    // edit of a 326 s stated song is 0.46×). No provider trial is longer than ~60 s.
+    if (playLength > TRIAL_CLIP_MAX_SECONDS) return;
+    // Marked clips already flow through the notice/verdict paths; correcting them again
+    // would double-note. (`whyNotTheSongPlayed` also answers non-null for them, so this
+    // guard must come first.)
+    if (omni.isPreviewAudioSource(src)) return;
+    const reason = whyNotTheSongPlayed(song, src, playLength);
+    if (reason === null) return;
+    const songKey = getPlaybackSongKey(song);
+    const start = startOfAskedSong();
+    if (corrected.get(songKey) === start) return;
+    corrected.delete(songKey);
+    corrected.set(songKey, start);
+    while (corrected.size > CORRECTED_LIMIT) {
+        const oldest = corrected.keys().next().value;
+        if (oldest === undefined) break;
+        corrected.delete(oldest);
+    }
+    noteConfirmedPlaybackStatus(song, 'premium-required');
+    omni.markAudioSourceAsPreview(src);
+    console.warn('[Audio] unmarked trial clip corrected', {
+        songKey, reason, playLength, statedLength: song.durationMs / 1000, src: src.slice(-40),
     });
 };

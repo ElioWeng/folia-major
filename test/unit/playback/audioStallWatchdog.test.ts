@@ -25,6 +25,7 @@ vi.mock('react', () => ({
 
 const {
     AUDIO_STALL_TIMEOUT_MS,
+    POST_START_STALL_TIMEOUT_MS,
     createAudioStallTracker,
     snapshotAudioStall,
     useAudioStallWatchdog,
@@ -75,11 +76,40 @@ describe('createAudioStallTracker', () => {
         expect(tracker.observe(stalled(), 60_000 + AUDIO_STALL_TIMEOUT_MS)).toBe('stalled');
     });
 
-    it('never fires once the song has started, even if it stalls later', () => {
+    it('fires after 10s with no progress once the song has started', () => {
         const tracker = createAudioStallTracker();
         tracker.observe(stalled(), 0);
         tracker.observe(stalled({ currentTime: 42 }), 1_000);
-        expect(tracker.observe(stalled({ currentTime: 42 }), 1_000 + 60_000)).toBe('watching');
+        expect(tracker.observe(stalled({ currentTime: 42 }), 2_000)).toBe('watching');
+        expect(tracker.observe(stalled({ currentTime: 42 }), 2_000 + POST_START_STALL_TIMEOUT_MS - 1)).toBe('watching');
+        expect(tracker.observe(stalled({ currentTime: 42 }), 2_000 + POST_START_STALL_TIMEOUT_MS)).toBe('stalled');
+        // Once per source: a further freeze does not fire again until progress re-arms it.
+        expect(tracker.observe(stalled({ currentTime: 42 }), 2_000 + POST_START_STALL_TIMEOUT_MS + 60_000)).toBe('watching');
+    });
+
+    it('does not fire on a seek backwards', () => {
+        const tracker = createAudioStallTracker();
+        tracker.observe(stalled(), 0);
+        tracker.observe(stalled({ currentTime: 42 }), 1_000);
+        // Nine seconds frozen, then a seek back to 30: the clock re-arms, so the
+        // 10 s wait runs again from the seek instead of firing at the old deadline.
+        expect(tracker.observe(stalled({ currentTime: 42 }), 10_000)).toBe('watching');
+        expect(tracker.observe(stalled({ currentTime: 30 }), 10_000)).toBe('watching');
+        expect(tracker.observe(stalled({ currentTime: 30 }), 20_000)).toBe('watching');
+        expect(tracker.observe(stalled({ currentTime: 30 }), 29_999)).toBe('watching');
+        expect(tracker.observe(stalled({ currentTime: 30 }), 30_000)).toBe('stalled');
+    });
+
+    it('does not fire while the buffer keeps growing after start', () => {
+        const tracker = createAudioStallTracker();
+        tracker.observe(stalled(), 0);
+        tracker.observe(stalled({ currentTime: 42, bufferedEndSeconds: 50 }), 1_000);
+        expect(tracker.observe(stalled({ currentTime: 42, bufferedEndSeconds: 60 }), 1_000 + 60_000)).toBe('watching');
+    });
+
+    it('keeps the pre-start timeout at 15s and the post-start timeout at 10s', () => {
+        expect(AUDIO_STALL_TIMEOUT_MS).toBe(15_000);
+        expect(POST_START_STALL_TIMEOUT_MS).toBe(10_000);
     });
 
     it('never fires for a deck in error, or one that has ended', () => {
@@ -193,14 +223,20 @@ describe('useAudioStallWatchdog', () => {
         expect(onStall).toHaveBeenCalledTimes(1);
     });
 
-    it('does not fire once the song has started playing', () => {
+    it('fires after 10s with no progress once the song has started playing', () => {
         const onStall = vi.fn();
         const deck = audioRef.current as ReturnType<typeof createDeck>;
         render(true, onStall);
         vi.advanceTimersByTime(5_000);
         deck.currentTime = 1;
-        vi.advanceTimersByTime(60_000);
+        // The clock re-arms at the first poll that sees the move, then the 10 s
+        // post-start wait runs: the fire lands one poll after it.
+        vi.advanceTimersByTime(POST_START_STALL_TIMEOUT_MS);
         expect(onStall).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(2_000);
+        expect(onStall).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(60_000);
+        expect(onStall).toHaveBeenCalledTimes(1);
     });
 
     it('does not fire while the buffer keeps growing', () => {

@@ -1363,6 +1363,20 @@ export const omni = {
         return audioSourceLevels.get(audioSourceLevelKey(url))?.preview === true;
     },
 
+    // Marks a URL handed out by `getAudioSource` as a preview clip of its song, after the
+    // fact: the element's duration proved a supposedly whole address is a trial clip.
+    // The recorded level is kept where there is one; only the preview flag changes.
+    // Used by the unmarked-trial correction (previewNotice.ts); providers note their
+    // own clips when they hand them out.
+    markAudioSourceAsPreview(url: string): void {
+        const recorded = audioSourceLevels.get(audioSourceLevelKey(url));
+        noteAudioSourceLevel(url, {
+            level: recorded?.level ?? 'standard',
+            preview: true,
+            ...(recorded?.clipStartMs !== undefined ? { clipStartMs: recorded.clipStartMs } : {}),
+        });
+    },
+
     // The i18n key of the notice for a preview clip of a provider's song (`OnlinePlaybackProvider.previewNoticeKey`).
     previewNoticeKey(providerId: OmniProviderId): string {
         return getOnlineMusicProvider(providerId)?.playback?.previewNoticeKey ?? 'status.songPreviewOnly';

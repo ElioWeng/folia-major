@@ -862,6 +862,7 @@ export default {
     "songEntitlementRequired": "Akun Anda tidak dapat memutar lagu ini (mungkin memerlukan keanggotaan atau pembelian).",
     "loggedOut": "Berhasil logout",
     "clickToPlay": "Klik putar untuk mulai",
+    "audioContextSuspended": "Audio senyap — ketuk putar untuk memulihkan suara",
     "liked": "Ditambahkan ke Lagu Disukai",
     "likeFailed": "Gagal menyukai lagu",
     "collectionSaveFailed": "Gagal menyimpan",

@@ -862,6 +862,7 @@ export default {
     "songEntitlementRequired": "Tài khoản hiện tại chưa có quyền phát bài hát này.",
     "loggedOut": "Đã đăng xuất",
     "clickToPlay": "Bấm phát để bắt đầu",
+    "audioContextSuspended": "Không có âm thanh — nhấn phát để khôi phục âm thanh",
     "liked": "Đã thêm vào Bài hát đã thích",
     "likeFailed": "Không thể thích bài hát",
     "collectionSaveFailed": "Không thể lưu vào thư viện",
@@ -5049,8 +5050,8 @@ export default {
     "capsuleOpensPalette": "Nhấp để mở bảng lệnh",
         'previewAutoAdvance': 'Đoạn nghe thử, hết đoạn sẽ tự chuyển bài tiếp theo',
         'previewBadge': 'Nghe thử',
-  },
         'playingFullTrackFrom': 'Bản đầy đủ · {{provider}}',
+  },
   "localMusic": {
     "foldersAndPlaylists": "Thư mục",
     "albums": "Album",

@@ -862,6 +862,7 @@ export default {
     "songEntitlementRequired": "当前账号没有这首歌的播放权限（可能需要会员或购买）",
     "loggedOut": "已退出登录",
     "clickToPlay": "点击播放开始",
+    "audioContextSuspended": "当前无声，点击播放可恢复声音",
     "liked": "已添加到喜欢的音乐",
     "likeFailed": "添加失败",
     "collectionSaveFailed": "收藏失败",
@@ -5049,8 +5050,8 @@ export default {
     "capsuleOpensPalette": "点一下打开命令面板",
         'previewAutoAdvance': '试听片段，播完自动切换下一首',
         'previewBadge': '试听',
-  },
         'playingFullTrackFrom': '完整版 · {{provider}}',
+  },
   "localMusic": {
     "foldersAndPlaylists": "文件夹",
     "albums": "专辑",

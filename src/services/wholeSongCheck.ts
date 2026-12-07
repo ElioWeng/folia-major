@@ -27,6 +27,8 @@ import { omni } from './onlineMusic/omni';
 // copy, does not write over one, and is not deleted.
 const NOT_THE_SONG_SHARE = 0.5;
 const WHOLE_SONG_SHARE = 0.9;
+/** No provider trial clip is longer than ~60 s, and trials are usually ~30 s. A file over 60 s is a real (if short) version, never a trial. */
+export const TRIAL_CLIP_MAX_SECONDS = 60;
 // How long a fetched file's header may take to give its play length before the file is stored.
 const STORE_CEILING_MS = 5000;
 

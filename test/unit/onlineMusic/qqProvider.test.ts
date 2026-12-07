@@ -1197,6 +1197,21 @@ describe('qqProvider', () => {
             expect(confirmedPlaybackStatusOf(SONG)).toBe('premium-required');
         });
 
+        // A fresh whole address re-notes free-full even after a playback-time
+        // correction marked the same song premium-required: the correction is
+        // per play, not durable. The next play corrects it again at loadedmetadata.
+        it('re-notes free-full on a fresh whole address after a playback-time correction', async () => {
+            const { noteConfirmedPlaybackStatus } = await import('@/services/onlineMusic/confirmedPlaybackStatus');
+            noteConfirmedPlaybackStatus(SONG, 'premium-required');
+            expect(confirmedPlaybackStatusOf(SONG)).toBe('premium-required');
+            requestMock.mockResolvedValue(PLAYABLE);
+
+            const source = await qqProvider.playback!.getAudioSource(SONG, 'lossless');
+
+            expect(source?.preview).toBeUndefined();
+            expect(confirmedPlaybackStatusOf(SONG)).toBe('free-full');
+        });
+
         it('notes empty links with a membership hint as premium-required', async () => {
             const membershipEmpty = { data: { playUrl: { '003rJSwm3TechU': { url: '', restriction: { hint: { key: 'playback.maybe-membership' }, codes: { result: 1 } } } } } };
             requestMock

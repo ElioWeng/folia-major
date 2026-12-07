@@ -8,14 +8,17 @@ import type { SongResult } from '@/types';
 // back that was playing: none of these is a new start. And a `playing` of the source before, while
 // a new song is being set up, is not the new song's start.
 
+const markedPreviews = vi.hoisted(() => new Set<string>());
 vi.mock('@/services/onlineMusic/omni', () => ({
     omni: {
-        isPreviewAudioSource: (url: string) => url.includes('trial'),
+        isPreviewAudioSource: (url: string) => url.includes('trial') || markedPreviews.has(url),
         previewNoticeKey: () => 'status.songPreviewOnly',
+        markAudioSourceAsPreview: (url: string) => { markedPreviews.add(url); },
     },
 }));
 
-const { notePreviewPlaying } = await import('@/components/app/playback/source/previewNotice');
+const { notePreviewPlaying, noteUnmarkedTrialClip } = await import('@/components/app/playback/source/previewNotice');
+const { confirmedPlaybackStatusOf } = await import('@/services/onlineMusic/confirmedPlaybackStatus');
 const { askForSong, makeSongCurrent, showSong, withdrawAsk } = await import('@/components/app/playback/currentSong');
 const { setAudioSrc } = await import('@/stores/usePlaybackStore');
 const { setStatusMessage, useStatusMessageStore } = await import('@/stores/useStatusMessageStore');
@@ -104,5 +107,69 @@ describe('notePreviewPlaying', () => {
         setAudioSrc(clipOf('8'));
         notePreviewPlaying(clipOf('8'), t);
         expect(told()).toMatchObject({ text: 'status.songPreviewOnly' });
+    });
+});
+
+describe('noteUnmarkedTrialClip', () => {
+    beforeEach(() => { setStatusMessage(null); markedPreviews.clear(); });
+    const qqSongOf = (id: string, durationMs?: number) => ({
+        ...songOf(id), durationMs,
+        sourceRef: { kind: 'online', providerId: 'qq', mediaId: id },
+    }) as unknown as SongResult;
+
+    it('corrects a 60s QQ file of a 326s song to premium-required and marks the URL a preview', () => {
+        const song = qqSongOf('q1', 326_000);
+        const url = wholeOf('q1');
+        play(song, url);
+        noteUnmarkedTrialClip(song, url, 60);
+        expect(confirmedPlaybackStatusOf(song)).toBe('premium-required');
+        notePreviewPlaying(url, t);
+        expect(told()).toEqual({ type: 'info', text: 'status.songPreviewOnly', providerId: 'qq' });
+    });
+
+    it('does not correct a 150s file of a 326s song', () => {
+        const song = qqSongOf('q2', 326_000);
+        const url = wholeOf('q2');
+        play(song, url);
+        noteUnmarkedTrialClip(song, url, 150);
+        expect(confirmedPlaybackStatusOf(song)).toBeNull();
+        notePreviewPlaying(url, t);
+        expect(told()).toBeNull();
+    });
+
+    it('does not correct a 90s file of a 326s song', () => {
+        const song = qqSongOf('q2b', 326_000);
+        const url = wholeOf('q2b');
+        play(song, url);
+        noteUnmarkedTrialClip(song, url, 90);
+        expect(confirmedPlaybackStatusOf(song)).toBeNull();
+        notePreviewPlaying(url, t);
+        expect(told()).toBeNull();
+    });
+
+    it('does not correct a live stream or a song with no stated length', () => {
+        const live = qqSongOf('q3', 326_000);
+        play(live, wholeOf('q3'));
+        noteUnmarkedTrialClip(live, wholeOf('q3'), Number.POSITIVE_INFINITY);
+        expect(confirmedPlaybackStatusOf(live)).toBeNull();
+
+        const noLength = qqSongOf('q4');
+        play(noLength, wholeOf('q4'));
+        noteUnmarkedTrialClip(noLength, wholeOf('q4'), 60);
+        expect(confirmedPlaybackStatusOf(noLength)).toBeNull();
+    });
+
+    it('does not correct an already-marked preview', () => {
+        const song = qqSongOf('q5', 326_000);
+        play(song, clipOf('q5'));
+        noteUnmarkedTrialClip(song, clipOf('q5'), 30);
+        expect(confirmedPlaybackStatusOf(song)).toBeNull();
+    });
+
+    it('does not correct a 20s file of a 40s song', () => {
+        const song = qqSongOf('q6', 40_000);
+        play(song, wholeOf('q6'));
+        noteUnmarkedTrialClip(song, wholeOf('q6'), 20);
+        expect(confirmedPlaybackStatusOf(song)).toBeNull();
     });
 });

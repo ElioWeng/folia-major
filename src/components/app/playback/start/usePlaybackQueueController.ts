@@ -248,6 +248,16 @@ type StagePlayerQueueDiffDraft = {
     requiresReload?: true;
 };
 
+// Generation of the loading-to-play mark: bumped every time a play marks loading
+// (at its request start, or when it shows its song). A play overtaken while it waits
+// for its cover clears the mark only when no newer play has marked since its own
+// mark: a newer play marks loading at its request start, before it asks, so by the
+// time this branch runs that mark is the newer play's, not this one's. Clearing it
+// would drop the loading line (and the deck-clock hold) while the newer play is
+// still loading, until it marks again when it shows. The lyrics-loading mark has
+// no such sharing: a newer play sets it only when it shows its song.
+let loadingMarkGeneration = 0;
+
 // Owns queue navigation, online playback loading, and search-triggered playback.
 export function usePlaybackQueueController({
     isNowPlayingStageActive,
@@ -1026,11 +1036,17 @@ export function usePlaybackQueueController({
                 // outgoing track on purpose, and the transition planner reads the duration.
                 if (!options.isAutomixAdvance) {
                     resetProgressDisplayForSong(song);
+                    loadingMarkGeneration += 1;
                     markLoadingToPlay();
                 }
                 // Where the platform could not be reached the load asks again by itself while this play is
                 // wanted, and says so.
                 preloadedOnlineAudioResult = await loadOnlineSongAudio(song, audioQuality, prefetched, {
+                    // The rescue (trial-to-full) is checked against this too: a play
+                    // superseded mid-rescue never writes its rescued URL in.
+                    isCurrent: isLatestPlaybackRequest,
+                    // An automix advance plays what the blend readied, not a rescue.
+                    allowCrossSourceRescue: !options.isAutomixAdvance,
                     retry: {
                         isCurrent: isLatestPlaybackRequest,
                         onRetrying: shown => {
@@ -1042,11 +1058,6 @@ export function usePlaybackQueueController({
                 });
             }
             if (!isLatestPlaybackRequest()) {
-                    // The rescue (trial-to-full) is checked against this too: a play
-                    // superseded mid-rescue never writes its rescued URL in.
-                    isCurrent: isLatestPlaybackRequest,
-                    // An automix advance plays what the blend readied, not a rescue.
-                    allowCrossSourceRescue: !options.isAutomixAdvance,
                 giveBackUnusedCopy();
                 isLatestPlaybackRequest.abandon();
                 return;
@@ -1076,10 +1087,28 @@ export function usePlaybackQueueController({
         // The queue as it lands: without the songs of a platform signed out of while this play waited.
         const ownQueue = () => keepSongsOfProvidersStanding(resolvedQueue, providerDropsAtStart);
         askForSong(song);
+        // A stale rescue label never survives a new play: cleared here, set again below
+        // only where this play's audio actually came from another provider.
+        setCurrentAudioSourceProviderId(null);
         // Which start of the song this is: a newer play of this same song asks again under the same key.
         const askedStart = startOfAskedSong();
 
-        const onlineLyricsState = await loadOnlineLyricsState(song);
+        // The lyrics state read is the one await between the request-start mark and
+        // showing the song with no catch of its own: it throws on a corrupt cache
+        // entry, and without this the loading mark set at the request start stays
+        // stuck when it does. The throw still propagates — the replacement confirm
+        // and the tap layer own reporting it — this only clears the mark, and only
+        // while this play is still the latest: a newer play owns it by then.
+        let onlineLyricsState: Awaited<ReturnType<typeof loadOnlineLyricsState>>;
+        try {
+            onlineLyricsState = await loadOnlineLyricsState(song);
+        } catch (error) {
+            if (isLatestPlaybackRequest()) {
+                endLoadingToPlay();
+                restoreProgressDisplayForCurrentSong();
+            }
+            throw error;
+        }
         // Overtaken during that wait: nothing of this song is shown, and the queue stays as it is.
         if (!isLatestPlaybackRequest()) {
             // The play that overtook this one may end without asking for a song of its own.
@@ -1087,9 +1116,6 @@ export function usePlaybackQueueController({
             giveBackUnusedCopy();
             isLatestPlaybackRequest.abandon();
             return;
-        // A stale rescue label never survives a new play: cleared here, set again below
-        // only where this play's audio actually came from another provider.
-        setCurrentAudioSourceProviderId(null);
         }
         // The song before may have failed while this one loaded (its countdown, its toast that stays):
         // that is no longer about what plays, as at the start of this play.
@@ -1108,6 +1134,12 @@ export function usePlaybackQueueController({
         currentTime.set(0);
         setDuration(0);
         showSong({ ...resolvedSong, onlineLyricsState: onlineLyricsState ?? undefined });
+        // The audio for this song came from another provider (the trial-to-full rescue):
+        // label it in the player. The song itself stays the original; only its audio
+        // came from elsewhere.
+        if (preloadedOnlineAudioResult?.kind === 'ok' && preloadedOnlineAudioResult.rescuedFrom) {
+            setCurrentAudioSourceProviderId(preloadedOnlineAudioResult.rescuedFrom.providerId);
+        }
         setCachedCoverUrl(null);
         setAudioSrc(null);
         setIsLyricsLoading(true);
@@ -1134,12 +1166,6 @@ export function usePlaybackQueueController({
 
         if (isLatestPlaybackRequest() && playSongCallIdRef.current === playSongCallId) {
             if (usePlaybackStore.getState().isFmMode && !queueRewritten()) onFmLanding?.();
-        // The audio for this song came from another provider (the trial-to-full rescue):
-        // label it in the player. The song itself stays the original; only its audio
-        // came from elsewhere.
-        if (preloadedOnlineAudioResult?.kind === 'ok' && preloadedOnlineAudioResult.rescuedFrom) {
-            setCurrentAudioSourceProviderId(preloadedOnlineAudioResult.rescuedFrom.providerId);
-        }
             else if (fmModeToRestore && !usePlaybackStore.getState().isFmMode) usePersonalFmModeStore.getState().resetStationSelections();
         }
 
@@ -1148,6 +1174,7 @@ export function usePlaybackQueueController({
         if (shouldNavigateToPlayer) {
             navigateToPlaybackView();
         }
+        const ownLoadingGeneration = ++loadingMarkGeneration;
         startLoadingToPlay();
         // The song is on screen: the external player may now drive the transport and the shim.
         if (isExternal) announceExternalPlayback();
@@ -1161,6 +1188,17 @@ export function usePlaybackQueueController({
             console.warn('[App] Failed to read the cached cover; playing without it', error);
         }
         if (askedSongKeyRef.current !== songKey || startOfAskedSong() !== askedStart) {
+            // Clear the marks only if no newer play has shown a song since: if the store
+            // still shows this song, the overtaking play died before showing its own and
+            // nobody else owns these marks. If a newer song is shown, its play owns them.
+            // The loading-to-play mark is this play's only while no newer play has marked
+            // since its own mark (see loadingMarkGeneration): a newer play that is still
+            // loading keeps it, and clears it itself when it shows or fails.
+            const shownSong = usePlaybackStore.getState().currentSong;
+            if (shownSong && getPlaybackSongKey(shownSong) === songKey) {
+                setIsLyricsLoading(false);
+                if (loadingMarkGeneration === ownLoadingGeneration) endLoadingToPlay();
+            }
             giveBackUnusedCopy();
             return;
         }

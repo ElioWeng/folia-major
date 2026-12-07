@@ -154,20 +154,21 @@ function controller({ skipsSoFar = 0, mainPlaybackSnapshotRef = { current: null 
     const blobUrlRef = { current: null as string | null };
     const persistLastPlaybackCache = vi.fn(async () => undefined);
     const setLyrics = vi.fn();
+    const setIsLyricsLoading = vi.fn();
     const result = usePlaybackQueueController({
         localSongs: [], localLibraryCatalog: {}, isNowPlayingStageActive: false, shouldNavigateToPlayerOnTrackChange: true,
         audioRef: { current: { pause } }, shouldAutoPlayRef, playbackAutoSkipCountRef,
         blobUrlRef, pendingResumeTimeRef: { current: null },
         lastAudioRecoverySourceRef: { current: null }, currentOnlineAudioUrlFetchedAtRef: { current: null },
         mainPlaybackSnapshotRef,
-        setIsLyricsLoading: vi.fn(), setLyrics, persistLastPlaybackCache,
+        setIsLyricsLoading, setLyrics, persistLastPlaybackCache,
         navigateToPlaybackView: vi.fn(), restoreCachedThemeForSong: vi.fn(async () => undefined),
         interruptStagePlaybackForMainTransition: vi.fn(),
         onPlayNavidromeSong,
     } as never);
     const setPendingUnavailableReplacement = stateSetters.at(-1)!;
     return {
-        ...result, pause, shouldAutoPlayRef, playbackAutoSkipCountRef, blobUrlRef,
+        ...result, pause, shouldAutoPlayRef, playbackAutoSkipCountRef, blobUrlRef, setIsLyricsLoading,
         persistLastPlaybackCache, setLyrics, setPendingUnavailableReplacement,
     };
 }
@@ -664,6 +665,64 @@ describe('stale requests', () => {
         await next;
         expect(usePlaybackStore.getState().currentSong).toMatchObject({ id: '2' });
         expect(usePlaybackStore.getState().audioSrc).toBe('blob:b');
+    });
+
+    // 等封面期间被另一首盖过、而那一首在落地前就死了：没有活着的播放拥有
+    // isLyricsLoading，盖过的这首回来时要自己清掉，否则桥的播放门一直关着，
+    // 播放器永远停在加载中。isLoadingToPlay 由死掉的那首自己在歌词状态抛错时
+    // 清掉（:1096 的 catch）；盖过的这首回来时只清 isLyricsLoading，不碰后来
+    // 那首的标记。盖过它的那首要走到问歌那一步才算盖过：只在取音源处死掉的
+    // 不会动问歌的键，盖过的这首会照常落地。
+    it('clears the loading marks when the play that overtook it during the cover lookup dies first', async () => {
+        const cover = deferred<string | null>();
+        vi.mocked(getCachedSongCoverUrl).mockReturnValueOnce(cover.promise);
+        loader.mockResolvedValueOnce({ kind: 'ok', audioSrc: 'https://cdn.example/2.mp3' })
+            .mockResolvedValueOnce({ kind: 'ok', audioSrc: 'https://cdn.example/3.mp3' });
+        vi.mocked(loadOnlineLyricsState).mockResolvedValueOnce(null)
+            .mockRejectedValueOnce(new Error('corrupt cache entry'));
+        const queue = controller();
+        const landing = queue.playSong(songs[1], songs);
+        await vi.waitFor(() => expect(getCachedSongCoverUrl).toHaveBeenCalledOnce());
+        // The marks are set: the song is shown and loading. (setIsLyricsLoading is a
+        // mocked setter in this harness; isLoadingToPlay is the real store action.)
+        expect(queue.setIsLyricsLoading).toHaveBeenLastCalledWith(true);
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(true);
+        // The overtaking play asks for its song, then its lyrics state throws: it dies
+        // after asking and before showing anything, so nobody owns isLyricsLoading.
+        // Its own lyrics-read catch clears its loading-to-play mark on the way out.
+        // The throw propagates out of playSong (pinned elsewhere); it is the death
+        // itself that matters here, not how it is told.
+        await expect(queue.playSong(songs[2], songs)).rejects.toThrow('corrupt cache entry');
+        cover.resolve(null);
+        await landing;
+        expect(queue.setIsLyricsLoading).toHaveBeenLastCalledWith(false);
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(false);
+    });
+
+    // 后来那首还活着、只是在等歌词状态：盖过的这首回来时同样只清 isLyricsLoading，
+    // isLoadingToPlay 留给后来那首——它落地时自己会重新标起。
+    it('does not clear the loading-to-play mark of a newer play that is still loading', async () => {
+        const cover = deferred<string | null>();
+        const lyricsState = deferred<null>();
+        vi.mocked(getCachedSongCoverUrl).mockReturnValueOnce(cover.promise);
+        loader.mockResolvedValueOnce({ kind: 'ok', audioSrc: 'https://cdn.example/2.mp3' })
+            .mockResolvedValueOnce({ kind: 'ok', audioSrc: 'https://cdn.example/3.mp3' });
+        vi.mocked(loadOnlineLyricsState).mockResolvedValueOnce(null)
+            .mockReturnValueOnce(lyricsState.promise);
+        const queue = controller();
+        const landing = queue.playSong(songs[1], songs);
+        await vi.waitFor(() => expect(getCachedSongCoverUrl).toHaveBeenCalledOnce());
+        const next = queue.playSong(songs[2], songs);
+        await vi.waitFor(() => expect(loadOnlineLyricsState).toHaveBeenCalledTimes(2));
+        cover.resolve(null);
+        await landing;
+        expect(queue.setIsLyricsLoading).toHaveBeenLastCalledWith(false);
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(true);
+        lyricsState.resolve(null);
+        await next;
+        expect(usePlaybackStore.getState().currentSong).toMatchObject({ id: '3' });
+        expect(usePlaybackStore.getState().audioSrc).toBe('https://cdn.example/3.mp3');
+        expect(usePlaybackStore.getState().isLoadingToPlay).toBe(true);
     });
 
     it.each([

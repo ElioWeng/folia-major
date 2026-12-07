@@ -8,15 +8,19 @@ import type { RefObject } from 'react';
 // the timeout with no progress at all, the stall is handed to the same recovery the
 // `error` path uses (ask for a fresh address, then skip with the reason).
 //
-// Only a deck still waiting for its first play is watched: once `currentTime` has
-// moved past 0 the song has started, and a stall after that is ordinary buffering,
-// which the browser already handles. A deck that is paused, finished, or in error
-// is not counted either — the clock only runs while the deck is trying to play and
-// nothing arrives. Preheating is safe by construction: only the active deck (the one
-// `audioRef` names) is ever read, never the deck warming the next song.
+// Only a deck still waiting for its first play is watched at first: once `currentTime` has
+// moved past 0 the song has started, and a stall after that is a stuck stream, not a dead
+// address — the second phase watches it too, on a shorter wait, since the address already
+// proved it works. A deck that is paused, finished, or in error is not counted either —
+// the clock only runs while the deck is trying to play and nothing arrives. Preheating is
+// safe by construction: only the active deck (the one `audioRef` names) is ever read, never
+// the deck warming the next song.
 
 /** How long a deck may sit at 00:00 with no progress before the stall fires. */
 export const AUDIO_STALL_TIMEOUT_MS = 15_000;
+
+/** How long a started song may sit with no progress before the stall fires. */
+export const POST_START_STALL_TIMEOUT_MS = 10_000;
 
 /** How often the watchdog looks at the deck. */
 export const AUDIO_STALL_POLL_MS = 1_000;
@@ -41,8 +45,15 @@ export type AudioStallDecision = 'watching' | 'stalled';
  * plain snapshots. One tracker watches one deck: a new source re-arms it, progress
  * (the clock moving, or the buffered end moving) restarts the wait, and a stall
  * fires once per source until progress or a new source re-arms it.
+ *
+ * Two phases, one poll: before the song starts, the wait is `AUDIO_STALL_TIMEOUT_MS`
+ * for a dead address at 00:00; once it has started, the wait is
+ * `POST_START_STALL_TIMEOUT_MS` for a stuck stream — the address already proved it
+ * works, so a freeze is not an unproven address, and 10 s exceeds any ordinary
+ * rebuffer while still answering before the listener gives up. A seek backwards
+ * re-arms the clock instead of counting as no progress.
  */
-export const createAudioStallTracker = (timeoutMs: number = AUDIO_STALL_TIMEOUT_MS) => {
+export const createAudioStallTracker = (timeoutMs: number = AUDIO_STALL_TIMEOUT_MS, postStartTimeoutMs: number = POST_START_STALL_TIMEOUT_MS) => {
     let watchedSrc: string | null = null;
     let lastTime = 0;
     let lastBufferedEnd = 0;
@@ -70,13 +81,13 @@ export const createAudioStallTracker = (timeoutMs: number = AUDIO_STALL_TIMEOUT_
             return 'watching';
         }
         if (snapshot.currentTime > 0) hasStarted = true;
-        // The song has started: a stall after that is the browser's buffering, not a
-        // dead address at first play, and this watchdog stays out of it.
-        if (hasStarted) return 'watching';
+        // A seek backwards re-arms the clock: the listener jumped to an earlier point,
+        // so a frozen clock after it is a fresh wait, not a stall that was already running.
+        const seekedBack = snapshot.currentTime < lastTime;
         const progressed = snapshot.currentTime > lastTime || snapshot.bufferedEndSeconds > lastBufferedEnd;
         lastTime = snapshot.currentTime;
         lastBufferedEnd = snapshot.bufferedEndSeconds;
-        if (progressed) {
+        if (progressed || seekedBack) {
             stalledSinceMs = null;
             fired = false;
             return 'watching';
@@ -86,7 +97,10 @@ export const createAudioStallTracker = (timeoutMs: number = AUDIO_STALL_TIMEOUT_
             stalledSinceMs = nowMs;
             return 'watching';
         }
-        if (nowMs - stalledSinceMs >= timeoutMs) {
+        // A started song has proven its address works, so a freeze is a stuck stream, not
+        // an unproven address: the wait is shorter than the pre-start one.
+        const limitMs = hasStarted ? postStartTimeoutMs : timeoutMs;
+        if (nowMs - stalledSinceMs >= limitMs) {
             fired = true;
             stalledSinceMs = null;
             return 'stalled';
@@ -137,9 +151,10 @@ type UseAudioStallWatchdogParams = {
 };
 
 /**
- * Polls the active deck while `enabled` and calls `onStall` once when it sits at
- * 00:00 with no progress for `AUDIO_STALL_TIMEOUT_MS`. The latest `onStall` is read
- * through a ref, so the poll is not torn down and rebuilt on every render.
+ * Polls the active deck while `enabled` and calls `onStall` once when it sits with no
+ * progress for `AUDIO_STALL_TIMEOUT_MS` before it starts, or `POST_START_STALL_TIMEOUT_MS`
+ * after it has started. The latest `onStall` is read through a ref, so the poll is not
+ * torn down and rebuilt on every render.
  */
 export const useAudioStallWatchdog = ({ audioRef, enabled, onStall }: UseAudioStallWatchdogParams): void => {
     const trackerRef = useRef<AudioStallTracker | null>(null);

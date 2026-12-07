@@ -862,6 +862,7 @@ export default {
     "songEntitlementRequired": "Your account can't play this song (a membership or purchase may be required).",
     "loggedOut": "Logged out",
     "clickToPlay": "Click play to start",
+    "audioContextSuspended": "Audio is silent — tap play to restore sound",
     "liked": "Added to Liked Songs",
     "likeFailed": "Failed to like song",
     "collectionSaveFailed": "Could not save",
@@ -5049,8 +5050,8 @@ export default {
     "capsuleOpensPalette": "Click to open the command palette",
         'previewAutoAdvance': 'Preview clip — the next track plays when it ends',
         'previewBadge': 'Preview',
-  },
         'playingFullTrackFrom': 'Full track · {{provider}}',
+  },
   "localMusic": {
     "foldersAndPlaylists": "Folders",
     "albums": "Albums",
