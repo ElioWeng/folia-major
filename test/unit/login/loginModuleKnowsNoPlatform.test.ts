@@ -49,6 +49,7 @@ describe('what each platform declares for the sign-in window', () => {
             deezer: { letter: 'D', color: '#a238ff' },
             audius: { letter: 'A', color: '#cc0fe0' },
             itunes: { letter: 'i', color: '#fa2d48' },
+            youtube: { letter: 'Y', color: '#ff0000' },
         });
     });
 
