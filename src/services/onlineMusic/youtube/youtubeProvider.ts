@@ -9,9 +9,12 @@
 // video the listener pastes: `resolvePastedLink` reads the id out of a
 // youtube.com / youtu.be link (or a bare id), asks YouTube's public oEmbed
 // endpoint for its title, channel and cover — which only answers for videos
-// embedding allows — and hands back a song. A video embedding forbids is
-// answered `not-embeddable`, never as a playable song; a video that does not
-// exist is `not-found`. The song sounds in YouTube's official embed player
+// embedding allows — and hands back a song. A video the oEmbed read refuses
+// (401/403) is answered `not-embeddable`, never as a playable song: whether
+// the refusal means embedding forbidden or a private video is not settled
+// (public sources disagree), so the message says only that it cannot play
+// here, never that it plays on YouTube. A video that does not exist is
+// `not-found`. The song sounds in YouTube's official embed player
 // (`youtubeEmbedPlayer.ts`): the `playback` member is detail-only (look a
 // song up by id; `getAudioSource` returns null, the audio is never Folia's),
 // and `externalPlayback` steers that player. No lyrics member: YouTube has no
@@ -26,11 +29,11 @@ import { createProviderSongMetadata } from '../../../utils/songMetadata';
 import { getYoutubeTransportAvailability, requestYoutubeOembed } from './youtubeTransport';
 import { describeYoutubeFailure } from './youtubeFailure';
 import { normalizeYoutubeSong, youtubeVideoIdOf } from './youtubeNormalize';
-import { isYoutubePlaylistLink, parseYoutubeLink, youtubeWatchUrl } from './youtubeLink';
+import { isYoutubeMusicLink, isYoutubePlaylistLink, parseYoutubeLink, youtubeWatchUrl } from './youtubeLink';
 import { youtubeExternalPlayback } from './youtubeEmbedPlayer';
 
 // 按 id 查一首歌：查不到（400/404）回 null，不把“没有这首歌”报成请求失败；
-// 不可嵌入（401/403）照常抛：那是这个视频的事实，失败分类会把它说成“这里没有声音”。
+// 被 oEmbed 拒绝（401/403）照常抛：这个视频在这里没有声音，失败分类会把它说成“这里没有声音”。
 // `search.resolvePastedLink` 与 `playback.getSongDetail` 共用它。
 const fetchYoutubeSongDetail = async (id: string): Promise<UnifiedSong | null> => {
     const videoId = parseYoutubeLink(id)?.videoId ?? null;
@@ -92,21 +95,25 @@ export const youtubeProvider: OnlineMusicProvider = {
             ));
         },
         // 粘贴链接解析：视频链接或裸 id 取元数据后直接播（见粘贴框）；歌单链接只认出来、
-        // 不打开；不是链接也不是 id 的按“没有粘贴链接”回答。
+        // 不打开；音乐服务的链接属于那个服务，不在这里认；不是链接也不是 id 的按“没有粘贴链接”回答。
         async resolvePastedLink(text): Promise<SearchLinkPasteResolution> {
             const parsed = parseYoutubeLink(text);
             if (!parsed) {
-                return isYoutubePlaylistLink(text)
-                    ? { kind: 'unsupported', reason: 'unsupported-kind' }
-                    : { kind: 'unsupported', reason: 'no-link-or-id' };
+                // A link to the music service is checked first: its playlist
+                // form also carries a `list=`, and it belongs to that service.
+                if (isYoutubeMusicLink(text)) return { kind: 'unsupported', reason: 'youtube-music' };
+                if (isYoutubePlaylistLink(text)) return { kind: 'unsupported', reason: 'unsupported-kind' };
+                return { kind: 'unsupported', reason: 'no-link-or-id' };
             }
             try {
                 const song = await fetchYoutubeSongDetail(parsed.videoId);
                 if (!song) return { kind: 'unsupported', reason: 'not-found' };
                 return { kind: 'track', song };
             } catch (error) {
-                // The video exists but its owner forbids embedding: say so,
-                // never hand back a song that cannot play.
+                // The oEmbed read refused this video (401/403): it cannot play
+                // here. What the refusal means — embedding forbidden, or a
+                // private video — is not settled (public sources disagree),
+                // so the answer says only that, never that it plays on YouTube.
                 if (error instanceof OnlineProviderError && (error.httpStatus === 401 || error.httpStatus === 403)) {
                     return { kind: 'unsupported', reason: 'not-embeddable' };
                 }

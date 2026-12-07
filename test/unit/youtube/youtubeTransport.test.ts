@@ -38,7 +38,7 @@ describe('YouTube transport', () => {
         expect(YOUTUBE_OEMBED_ENDPOINT).toBe('https://www.youtube.com/oembed');
     });
 
-    it('reports a missing video (400) and an unembeddable one (401) with their status', async () => {
+    it('reports a missing video (400) and a refused one (401) with their status', async () => {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, {}) as unknown as Response);
         const missing = await requestYoutubeOembed('dQw4w9WgXcQ').catch(error => error);
         expect(missing).toBeInstanceOf(OnlineProviderError);

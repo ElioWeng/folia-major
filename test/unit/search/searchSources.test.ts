@@ -85,7 +85,7 @@ describe('search sources', () => {
         const sources = resolveSearchSources({
             providers: [
                 provider('netease', { status: 'authenticated' }),
-                provider('qishui', { availability: { configured: true }, status: 'unknown', linkPaste: true }),
+                provider('qishui', { availability: { configured: true }, status: 'unknown', linkPaste: true, search: true }),
             ],
             activeProviderId: 'netease',
             hasLocalSongs: false,
@@ -93,6 +93,22 @@ describe('search sources', () => {
         });
         // Not signed in, so the ordinary rule does not list it either: keyword search stays its entry.
         expect(sources).toEqual(['netease']);
+    });
+
+    it('still lists a link-paste provider whose keyword search is undeclared: undeclared counts as no search', () => {
+        const sources = resolveSearchSources({
+            providers: [
+                provider('netease', { status: 'authenticated' }),
+                provider('qishui', { availability: { configured: true }, status: 'unknown', linkPaste: true }),
+            ],
+            activeProviderId: 'netease',
+            hasLocalSongs: false,
+            navidromeReady: false,
+        });
+        expect(sources).toEqual(['netease', 'qishui']);
+        expect(resolveLinkPasteSources([
+            provider('qishui', { availability: { configured: true }, status: 'unknown', linkPaste: true }),
+        ])).toEqual(['qishui']);
     });
 });
 
@@ -106,7 +122,7 @@ describe('link-paste sources', () => {
 
     it('does not count a link-paste provider whose keyword search is configured', () => {
         expect(resolveLinkPasteSources([
-            provider('qishui', { availability: { configured: true }, status: 'unknown', linkPaste: true }),
+            provider('qishui', { availability: { configured: true }, status: 'unknown', linkPaste: true, search: true }),
         ])).toEqual([]);
     });
 });

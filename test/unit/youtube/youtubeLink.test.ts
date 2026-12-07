@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isYoutubePlaylistLink, isYoutubeVideoId, parseYoutubeLink, youtubeWatchUrl } from '@/services/onlineMusic/youtube/youtubeLink';
+import { isYoutubeMusicLink, isYoutubePlaylistLink, isYoutubeVideoId, parseYoutubeLink, youtubeWatchUrl } from '@/services/onlineMusic/youtube/youtubeLink';
 
 // The pasted-link parser: only the video id comes out, no request is sent.
 describe('YouTube link parsing', () => {
@@ -43,11 +43,28 @@ describe('YouTube link parsing', () => {
         expect(parseYoutubeLink('   ')).toBeNull();
     });
 
+    it('recognises YouTube Music links apart, for the "use the YouTube Music entry" answer', () => {
+        expect(isYoutubeMusicLink('https://music.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(true);
+        expect(isYoutubeMusicLink('https://music.youtube.com/playlist?list=PL12345678901')).toBe(true);
+        expect(isYoutubeMusicLink('listen to this https://music.youtube.com/watch?v=dQw4w9WgXcQ please')).toBe(true);
+        expect(isYoutubeMusicLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(false);
+        expect(isYoutubeMusicLink('https://youtu.be/dQw4w9WgXcQ')).toBe(false);
+        expect(isYoutubeMusicLink('hello')).toBe(false);
+    });
+
     it('recognises playlist links apart, for the "unsupported kind" answer', () => {
         expect(isYoutubePlaylistLink('https://www.youtube.com/playlist?list=PL12345678901')).toBe(true);
         expect(isYoutubePlaylistLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL12345678901')).toBe(true);
         expect(isYoutubePlaylistLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(false);
         expect(isYoutubePlaylistLink('dQw4w9WgXcQ')).toBe(false);
+    });
+
+    it('does not call a list= on another site a YouTube playlist link', () => {
+        expect(isYoutubePlaylistLink('https://example.com/watch?list=PL12345678901')).toBe(false);
+        expect(isYoutubePlaylistLink('have a look list=PL12345678901')).toBe(false);
+        expect(isYoutubePlaylistLink('https://example.com/?list=PL12345678901&v=dQw4w9WgXcQ')).toBe(false);
+        // A YouTube Music playlist is a music link, not a YouTube playlist link.
+        expect(isYoutubePlaylistLink('https://music.youtube.com/playlist?list=PL12345678901')).toBe(false);
     });
 
     it('builds the official watch page for a video', () => {

@@ -10,10 +10,12 @@
 // What the endpoint says about a video:
 // - 200: the video exists and embedding it is allowed; the answer carries its
 //   title, channel and cover, which is all a song needs.
-// - 401/403: the video exists but its owner does not allow embedding (YouTube's
-//   documented oEmbed answer for that case). That is a fact about this video, not
-//   a failure of the request: the caller reports it as "not embeddable" and never
-//   shows the video as playable.
+// - 401/403: the oEmbed read refused this video. What the refusal means is
+//   not settled: one public source reads 401 as embedding forbidden and 403
+//   as private, another reads 401 as private, and a third does not separate
+//   them at all — so no code is claimed to mean either one. That is a fact
+//   about this video, not a failure of the request: the caller reports it as
+//   "cannot play here" and never shows the video as playable.
 // - 400/404: no such video (a wrong id, a removed or private video).
 // The live 401 case has not been observed with a known public video id (every
 // well-known id tried on 2026-12-07 answers 200; the 400s were wrong ids from
@@ -42,7 +44,8 @@ export interface YoutubeOembedResponse {
 const textField = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 // Turns a non-2xx answer into an OnlineProviderError. 429 carries the wait the
-// endpoint asks for; 401/403 is the video refusing embedding, never a sign-in
+// endpoint asks for; 401/403 is the video refusing the read — embedding
+// forbidden or private, the two are not separated here — never a sign-in
 // (YouTube has no sign-in here); other 4xx is a wrong id; 5xx is unreachable.
 const toYoutubeHttpError = (response: Response): OnlineProviderError => {
     const message = `YouTube HTTP ${response.status}`;
@@ -61,8 +64,8 @@ const toYoutubeHttpError = (response: Response): OnlineProviderError => {
 };
 
 // Reads one video's oEmbed answer: its title, channel and cover. Throws on a
-// non-2xx answer (the caller sorts 400/404 "no such video" from 401/403 "not
-// embeddable"); throws 'invalid-response' where the answer has no usable title.
+// non-2xx answer (the caller sorts 400/404 "no such video" from 401/403 "cannot
+// play here"); throws 'invalid-response' where the answer has no usable title.
 export const requestYoutubeOembed = async (videoId: string): Promise<YoutubeOembedResponse> => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);

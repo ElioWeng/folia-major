@@ -14,7 +14,7 @@ describe('YouTube failure classification', () => {
             .toEqual({ case: 'unreachable' });
     });
 
-    it('says embedding refused (oEmbed 401/403) is no audio here, not a sign-in', () => {
+    it('says an oEmbed refusal (401/403) is no audio here, not a sign-in', () => {
         expect(describeYoutubeFailure('audio', new OnlineProviderError('unavailable', 'YouTube HTTP 401', 'youtube', undefined, 401)))
             .toEqual({ case: 'no-audio' });
         expect(describeYoutubeFailure('audio', new OnlineProviderError('unavailable', 'YouTube HTTP 403', 'youtube', undefined, 403)))

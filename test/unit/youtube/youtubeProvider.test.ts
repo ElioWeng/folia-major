@@ -74,6 +74,19 @@ describe('YouTube provider', () => {
         vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(401, {}) as unknown as Response);
         const resolution = await youtubeProvider.search!.resolvePastedLink!('https://youtu.be/dQw4w9WgXcQ');
         expect(resolution).toEqual({ kind: 'unsupported', reason: 'not-embeddable' });
+        // 403 answers the same way: whether it means embedding refused or a
+        // private video is not settled, so both stay one reason.
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(403, {}) as unknown as Response);
+        expect(await youtubeProvider.search!.resolvePastedLink!('https://youtu.be/dQw4w9WgXcQ'))
+            .toEqual({ kind: 'unsupported', reason: 'not-embeddable' });
+    });
+
+    it('answers a YouTube Music link as a YouTube Music link, not as an empty paste', async () => {
+        expect(await youtubeProvider.search!.resolvePastedLink!('https://music.youtube.com/watch?v=dQw4w9WgXcQ'))
+            .toEqual({ kind: 'unsupported', reason: 'youtube-music' });
+        expect(await youtubeProvider.search!.resolvePastedLink!('https://music.youtube.com/playlist?list=PL12345678901'))
+            .toEqual({ kind: 'unsupported', reason: 'youtube-music' });
+        expect(vi.mocked(fetch).mock.calls).toHaveLength(0);
     });
 
     it('answers a missing video as not-found, a playlist as unsupported-kind, and garbage as no link', async () => {

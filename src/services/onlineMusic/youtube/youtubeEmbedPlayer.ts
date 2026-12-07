@@ -35,9 +35,10 @@ import { youtubeVideoIdOf } from './youtubeNormalize';
 const YOUTUBE_IFRAME_API_URL = 'https://www.youtube.com/iframe_api';
 /** How long the player script may take to load. */
 const SCRIPT_TIMEOUT_MS = 10_000;
+/** How long a built player may take to report ready: past this it never will. */
+const READY_TIMEOUT_MS = 10_000;
 /** The floating video window: big enough for the player's own controls. */
 const PLAYER_WIDTH_PX = 320;
-const PLAYER_HEIGHT_PX = 180;
 
 const PLAYER_STATE_UNSTARTED = -1;
 const PLAYER_STATE_ENDED = 0;
@@ -108,21 +109,25 @@ const ensureApi = (): Promise<YoutubeApi> => {
             resolve(win.YT);
             return;
         }
+        const script = document.createElement('script');
+        script.src = YOUTUBE_IFRAME_API_URL;
+        script.async = true;
+        const previousReady = win.onYouTubeIframeAPIReady;
         const timeout = setTimeout(() => {
+            script.remove();
+            win.onYouTubeIframeAPIReady = previousReady;
             reject(new OnlineProviderError('network', 'YouTube player script timed out', 'youtube'));
         }, SCRIPT_TIMEOUT_MS);
-        const previousReady = win.onYouTubeIframeAPIReady;
         win.onYouTubeIframeAPIReady = () => {
             clearTimeout(timeout);
             try { previousReady?.(); } catch { /* another loader's handler; not this player's */ }
             if (win.YT?.Player) resolve(win.YT);
             else reject(new OnlineProviderError('network', 'YouTube player script did not provide a player', 'youtube'));
         };
-        const script = document.createElement('script');
-        script.src = YOUTUBE_IFRAME_API_URL;
-        script.async = true;
         script.onerror = () => {
             clearTimeout(timeout);
+            win.onYouTubeIframeAPIReady = previousReady;
+            script.remove();
             reject(new OnlineProviderError('network', 'YouTube player script could not be loaded', 'youtube'));
         };
         document.head.appendChild(script);
@@ -142,13 +147,18 @@ const hideContainer = (): void => {
     if (container) container.style.display = 'none';
 };
 
+// The floating window's width: the player's own size, even while the window
+// is hidden — a hidden box reports clientWidth 0, so the width is computed
+// from the viewport here instead of read off the box.
+const floatingWindowWidth = (): number => Math.min(PLAYER_WIDTH_PX, Math.max(200, window.innerWidth - 32));
+
 // Builds the floating video window once, hidden until the first play.
 const ensureContainer = (): HTMLDivElement => {
     if (container) return container;
     const box = document.createElement('div');
     box.id = 'folia-youtube-player';
     box.setAttribute('aria-label', 'YouTube video player');
-    const width = Math.min(PLAYER_WIDTH_PX, Math.max(200, window.innerWidth - 32));
+    const width = floatingWindowWidth();
     const height = Math.round((width * 9) / 16);
     box.style.cssText = 'position: fixed; right: 16px; bottom: 176px; z-index: 70; '
         + `width: ${width}px; height: ${height}px; border-radius: 12px; overflow: hidden; `
@@ -170,10 +180,14 @@ const ensurePlayer = async (): Promise<YoutubePlayer> => {
     const api = await ensureApi();
     const box = ensureContainer();
     const mount = box.firstElementChild as HTMLElement;
-    const width = box.clientWidth || PLAYER_WIDTH_PX;
-    const height = box.clientHeight || PLAYER_HEIGHT_PX;
+    const width = box.clientWidth || floatingWindowWidth();
+    const height = box.clientHeight || Math.round((width * 9) / 16);
     let resolveReady!: () => void;
-    playerReady = new Promise<void>(resolve => { resolveReady = resolve; });
+    let rejectReady!: (error: Error) => void;
+    playerReady = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+    const readyTimeout = setTimeout(() => {
+        rejectReady(new OnlineProviderError('network', 'YouTube player did not become ready', 'youtube'));
+    }, READY_TIMEOUT_MS);
     const created = new api.Player(mount, {
         width,
         height,
@@ -186,13 +200,30 @@ const ensurePlayer = async (): Promise<YoutubePlayer> => {
             origin: window.location.origin,
         },
         events: {
-            onReady: () => resolveReady(),
-            onStateChange: event => { playerState = event.data; },
+            onReady: () => { clearTimeout(readyTimeout); resolveReady(); },
+            onStateChange: event => {
+                playerState = event.data;
+                // The video sounds again: a stale error from before no longer
+                // describes it, so a replay after a transient error recovers.
+                if (event.data === PLAYER_STATE_PLAYING) lastError = null;
+            },
             onError: event => { lastError = event.data; hideContainer(); },
         },
     });
     player = created;
-    await playerReady;
+    try {
+        await playerReady;
+    } catch (error) {
+        // The player never became ready: drop it, so the next play builds a
+        // fresh one instead of waiting on the same dead promise.
+        clearTimeout(readyTimeout);
+        if (player === created) {
+            try { created.destroy(); } catch { /* the player is already gone */ }
+            player = null;
+            playerReady = null;
+        }
+        throw error;
+    }
     return created;
 };
 
@@ -279,9 +310,12 @@ export const youtubeExternalPlayback: OnlineExternalPlaybackProvider = {
         }
         let clock: { positionMs: number; durationMs: number };
         try {
+            // The player clock is read as seconds: a non-finite answer (NaN,
+            // Infinity) is no clock at all, not a position.
+            const finiteMs = (seconds: number): number => (Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : 0);
             clock = {
-                positionMs: Math.max(0, player.getCurrentTime() * 1000),
-                durationMs: Math.max(0, player.getDuration() * 1000),
+                positionMs: finiteMs(player.getCurrentTime()),
+                durationMs: finiteMs(player.getDuration()),
             };
         } catch {
             // Not ready to answer yet: no track is reported loaded.
@@ -307,8 +341,11 @@ export const youtubeExternalPlayback: OnlineExternalPlaybackProvider = {
     adopt(song) {
         // The player belongs to this window's page: a rebuilt window has no
         // player to take over, and a player holding another video is nobody's
-        // here. The caller reads the status and sees that.
-        if (player && currentVideoId !== null && currentVideoId === youtubeVideoIdOf(song)) {
+        // here. The caller reads the status and sees that. A paused video's
+        // window stays hidden, as the file comment says: only a sounding
+        // video is shown.
+        if (player && currentVideoId !== null && currentVideoId === youtubeVideoIdOf(song)
+            && playerState === PLAYER_STATE_PLAYING) {
             showContainer();
         }
     },

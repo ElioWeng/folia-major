@@ -14,7 +14,11 @@ describe('YouTube embed player', () => {
 
     class FakeYoutubePlayer {
         static instances: FakeYoutubePlayer[] = [];
+        /** False in the test where the player never reports ready. */
+        static callOnReady = true;
         events: PlayerEvents;
+        width = 0;
+        height = 0;
         loadCalls: Array<{ videoId: string; startSeconds?: number }> = [];
         playCalls = 0;
         pauseCalls = 0;
@@ -24,10 +28,12 @@ describe('YouTube embed player', () => {
         duration = 0;
         destroyed = false;
 
-        constructor(_element: HTMLElement, options: { events: PlayerEvents }) {
+        constructor(_element: HTMLElement, options: { width: number; height: number; events: PlayerEvents }) {
             this.events = options.events;
+            this.width = options.width;
+            this.height = options.height;
             FakeYoutubePlayer.instances.push(this);
-            options.events.onReady();
+            if (FakeYoutubePlayer.callOnReady) options.events.onReady();
         }
 
         loadVideoById(args: { videoId: string; startSeconds?: number }): void {
@@ -64,6 +70,7 @@ describe('YouTube embed player', () => {
 
     beforeEach(() => {
         FakeYoutubePlayer.instances = [];
+        FakeYoutubePlayer.callOnReady = true;
         (window as unknown as { YT?: unknown }).YT = { Player: FakeYoutubePlayer };
     });
 
@@ -166,6 +173,111 @@ describe('YouTube embed player', () => {
         const ended = await youtubeExternalPlayback.getStatus(song);
         expect(ended.ended).toBe(true);
         expect(box?.style.display).toBe('none');
+    });
+
+    it('fails instead of hanging when the player never reports ready', async () => {
+        vi.useFakeTimers();
+        FakeYoutubePlayer.callOnReady = false;
+        try {
+            const play = youtubeExternalPlayback.play(song, 0);
+            const assertion = expect(play).rejects.toThrow('YouTube player did not become ready');
+            await vi.advanceTimersByTimeAsync(10_000);
+            await assertion;
+            // The next play builds a fresh player instead of waiting on the dead one.
+            FakeYoutubePlayer.callOnReady = true;
+            await youtubeExternalPlayback.play(song, 0);
+            expect(playerOf().loadCalls).toEqual([{ videoId: 'dQw4w9WgXcQ', startSeconds: 0 }]);
+        } finally {
+            FakeYoutubePlayer.callOnReady = true;
+            vi.useRealTimers();
+        }
+    }, 15_000);
+
+    it('reports playing again when the same video recovers after a transient error', async () => {
+        await youtubeExternalPlayback.play(song, 0);
+        playerOf().emitError(5);
+        await expect(youtubeExternalPlayback.getStatus(song)).rejects.toThrow('YouTube player error 5');
+        await youtubeExternalPlayback.play(song, 0);
+        playerOf().currentTime = 10;
+        playerOf().duration = 212;
+        playerOf().emitState(1);
+        const status = await youtubeExternalPlayback.getStatus(song);
+        expect(status).toMatchObject({ mediaId: 'dQw4w9WgXcQ', isPlaying: true, positionMs: 10_000, durationMs: 212_000 });
+    });
+
+    it('sizes the player to the floating window on a narrow viewport', async () => {
+        const innerWidth = window.innerWidth;
+        Object.defineProperty(window, 'innerWidth', { value: 320, configurable: true });
+        try {
+            await youtubeExternalPlayback.play(song, 0);
+            expect(playerOf().width).toBe(288);
+            expect(playerOf().height).toBe(162);
+        } finally {
+            Object.defineProperty(window, 'innerWidth', { value: innerWidth, configurable: true });
+        }
+    });
+
+    it('removes the failed script and restores the previous ready handler when the API script times out', async () => {
+        delete (window as unknown as { YT?: unknown }).YT;
+        const previousReady = vi.fn();
+        (window as unknown as { onYouTubeIframeAPIReady?: () => void }).onYouTubeIframeAPIReady = previousReady;
+        vi.useFakeTimers();
+        try {
+            const play = youtubeExternalPlayback.play(song, 0);
+            const assertion = expect(play).rejects.toThrow('YouTube player script timed out');
+            await vi.advanceTimersByTimeAsync(10_000);
+            await assertion;
+            expect(document.querySelector('script[src="https://www.youtube.com/iframe_api"]')).toBeNull();
+            expect((window as unknown as { onYouTubeIframeAPIReady?: unknown }).onYouTubeIframeAPIReady).toBe(previousReady);
+            // A later play retries instead of reusing the failed load.
+            (window as unknown as { YT?: unknown }).YT = { Player: FakeYoutubePlayer };
+            await youtubeExternalPlayback.play(song, 0);
+            expect(playerOf().loadCalls).toEqual([{ videoId: 'dQw4w9WgXcQ', startSeconds: 0 }]);
+        } finally {
+            vi.useRealTimers();
+            delete (window as unknown as { onYouTubeIframeAPIReady?: unknown }).onYouTubeIframeAPIReady;
+        }
+    });
+
+    it('removes the failed script and restores the previous ready handler when the API script errors', async () => {
+        delete (window as unknown as { YT?: unknown }).YT;
+        const previousReady = vi.fn();
+        (window as unknown as { onYouTubeIframeAPIReady?: () => void }).onYouTubeIframeAPIReady = previousReady;
+        try {
+            const play = youtubeExternalPlayback.play(song, 0);
+            const script = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+            expect(script).not.toBeNull();
+            script!.dispatchEvent(new Event('error'));
+            await expect(play).rejects.toThrow('YouTube player script could not be loaded');
+            expect(document.querySelector('script[src="https://www.youtube.com/iframe_api"]')).toBeNull();
+            expect((window as unknown as { onYouTubeIframeAPIReady?: unknown }).onYouTubeIframeAPIReady).toBe(previousReady);
+        } finally {
+            delete (window as unknown as { onYouTubeIframeAPIReady?: unknown }).onYouTubeIframeAPIReady;
+        }
+    });
+
+    it('never reports a non-finite clock: NaN or Infinity become 0', async () => {
+        await youtubeExternalPlayback.play(song, 0);
+        const player = playerOf();
+        player.currentTime = NaN;
+        player.duration = Infinity;
+        player.emitState(1);
+        const status = await youtubeExternalPlayback.getStatus(song);
+        expect(status).toMatchObject({ isPlaying: true, positionMs: 0, durationMs: 0 });
+    });
+
+    it('does not show the floating window on adopt while the video is paused', async () => {
+        await youtubeExternalPlayback.play(song, 0);
+        const box = document.getElementById('folia-youtube-player');
+        playerOf().emitState(2);
+        await youtubeExternalPlayback.pause();
+        expect(box?.style.display).toBe('none');
+        youtubeExternalPlayback.adopt?.(song);
+        expect(box?.style.display).toBe('none');
+        // Playing again, adopting shows it.
+        playerOf().emitState(1);
+        youtubeExternalPlayback.adopt?.(song);
+        expect(box?.style.display).toBe('');
     });
 
     it('does not start a song that is not a YouTube video', () => {

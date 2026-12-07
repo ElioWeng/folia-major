@@ -15,9 +15,10 @@ import { omni } from '../../../services/onlineMusic/omni';
 // The paste resolution's reasons, worded for the paste box.
 const reasonKey = (reason: string): string => {
     switch (reason) {
-        case 'not-embeddable': return 'search.pasteNotEmbeddable';
+        case 'not-embeddable': return 'youtube.pasteNotEmbeddable';
         case 'not-found': return 'youtube.pasteNotFound';
         case 'unsupported-kind': return 'search.pasteUnsupported';
+        case 'youtube-music': return 'youtube.pasteYoutubeMusic';
         default: return 'youtube.pasteEmpty';
     }
 };
@@ -51,6 +52,7 @@ export const YouTubeLinkPasteBody: React.FC<YouTubeLinkPasteBodyProps> = ({ onPl
         setIsResolving(false);
         if (resolution.kind === 'track') {
             onPlayTrack(resolution.song);
+            setText('');
             return;
         }
         if (resolution.kind === 'playlist') {

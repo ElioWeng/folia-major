@@ -44,7 +44,19 @@ export const parseYoutubeLink = (text: string): YoutubeLinkRef | null => {
 };
 
 /** Whether the text is a YouTube playlist link: a link of a kind Folia does not open. */
-export const isYoutubePlaylistLink = (text: string): boolean => (
-    /(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/playlist(?:[/?#]|$)/i.test(text.trim())
-    || /[?&]list=[A-Za-z0-9_-]+/.test(text)
+export const isYoutubePlaylistLink = (text: string): boolean => {
+    // Each token is read on its own, anchored to the video site's own hosts:
+    // an unanchored host match would also catch music.youtube.com, and a
+    // `list=` on any other site is not a YouTube playlist.
+    const YOUTUBE_PLAYLIST_PATTERN = /^(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/playlist(?:[/?#]|$)/i;
+    const YOUTUBE_LIST_PATTERN = /^(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/\S*[?&]list=[A-Za-z0-9_-]+/i;
+    const SHORT_LIST_PATTERN = /^(?:https?:\/\/)?youtu\.be\/\S*[?&]list=[A-Za-z0-9_-]+/i;
+    return text.trim().split(/\s+/).some(token => (
+        YOUTUBE_PLAYLIST_PATTERN.test(token) || YOUTUBE_LIST_PATTERN.test(token) || SHORT_LIST_PATTERN.test(token)
+    ));
+};
+
+/** Whether the text holds a link to the music service: it belongs to that service's own provider, not to this one. */
+export const isYoutubeMusicLink = (text: string): boolean => (
+    text.trim().split(/\s+/).some(token => /^(?:https?:\/\/)?music\.youtube\.com(?:[/?#]|$)/i.test(token))
 );

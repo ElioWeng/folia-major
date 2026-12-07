@@ -20,9 +20,9 @@ type SearchSourceAvailability = {
     navidromeReady: boolean;
 };
 
-/** 粘贴链接的入口：声明了这项能力、且关键词搜索在这台机器上不可用（后端没配好）或根本没有时才算。 */
+/** 粘贴链接的入口：声明了这项能力、且关键词搜索在这台机器上不可用（后端没配好）或根本没有时才算。搜索未声明时按没有算，与 omni.isLinkPasteProvider 同一条规则。 */
 const isLinkPasteEntry = (provider: ProviderAccountSummary): boolean => (
-    provider.linkPaste === true && (!provider.availability.configured || provider.search === false)
+    provider.linkPaste === true && (!provider.availability.configured || provider.search !== true)
 );
 
 /** 不进搜索页标签的平台：Apple Music 的粘贴入口已拿掉（2026-12-07），标签只剩空壳，搜索页不再列它。登录窗口的入口与嵌入播放器本身不动。 */
