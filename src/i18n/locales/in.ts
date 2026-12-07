@@ -50,7 +50,8 @@ export default {
     "retry": "Coba lagi",
     "none": "Lagu ini tidak memiliki lirik.",
     "pureMusic": "Musik instrumental — tanpa lirik.",
-    "noSong": "Tidak ada lagu yang diputar."
+    "noSong": "Tidak ada lagu yang diputar.",
+    "source": "Lirik dari {{source}}"
   },
   "appleMusicPreview": {
     "modeButton": "Pratinjau + lirik Folia",

@@ -20,6 +20,7 @@ import { selectDisplayLyrics, selectDisplaySong, usePlaybackStore } from '../../
 import { omni } from '../../../services/onlineMusic/omni';
 import { PreviewNotice } from '../../floating-player/PreviewNotice';
 import { isPureMusicLyricLines } from '../../../utils/lyrics/pureMusic';
+import { getDisplayedLyricSourceLabel } from '../../../utils/lyrics/lyricSourceLabels';
 import { resolveThemeFontWeight } from '../../../utils/fontStacks';
 import { QISHUI_AUTH_EXPIRED_CODE, QISHUI_AUTH_REQUIRED_CODE, resolveTrackPlayDetailed } from '../../../services/trackPlayService';
 import { useQishuiCookieStore } from '../../../stores/useQishuiCookieStore';
@@ -112,6 +113,12 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
     const displayLines = storeLyrics && storeLyrics.lines.length > 0
         ? storeLyrics.lines
         : fallbackLines ?? EMPTY_LYRIC_LINES;
+    // The source of the lines on screen, where one is known: the matched source when the
+    // lyrics came from cross-source matching, else the song's own platform's. Only the store
+    // lyrics carry that provenance — the fallback below is another pipeline's answer, so it
+    // is shown without a source rather than with a wrong one.
+    const hasStoreLyrics = Boolean(storeLyrics && storeLyrics.lines.length > 0);
+    const lyricSourceLabel = hasStoreLyrics ? getDisplayedLyricSourceLabel(song) : null;
     const isPureMusic = song?.isPureMusic === true
         || fallbackPureMusic
         || (displayLines.length > 0 && isPureMusicLyricLines(displayLines));
@@ -206,6 +213,9 @@ const SyncedLyrics: React.FC<SyncedLyricsProps> = ({ theme, onLyricLineSeek }) =
             <div className="shrink-0 px-4 pb-2 pt-1 text-xs text-zinc-500">
                 {song.name}
                 {song.artists.length > 0 ? ` · ${song.artists.map(artist => artist.name).join(', ')}` : ''}
+                {lyricSourceLabel && (
+                    <span className="block pt-0.5">{t('syncedLyrics.source', { source: lyricSourceLabel })}</span>
+                )}
             </div>
             {isPreview && (
                 <div className="shrink-0 px-4 pb-1 text-zinc-500">

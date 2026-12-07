@@ -1,7 +1,7 @@
 // src/utils/lyrics/searchQuery.ts
 // Shared helpers for constructing lyric search queries from song metadata.
 
-import { normalizeLyricMatchText } from './matchScore';
+import { normalizeLyricMatchText, stripTitleTrailingDashNote, stripTitleVideoNotes } from './matchScore';
 
 const MAX_ALBUM_QUERY_LENGTH = 48;
 
@@ -16,14 +16,31 @@ export const normalizeSongTitleForLyricSearch = (
 ): string => {
     const trimmedTitle = title?.trim() || '';
     const trimmedArtist = artist?.trim() || '';
-    if (!trimmedTitle || !trimmedArtist) return trimmedTitle;
+    if (!trimmedTitle) return trimmedTitle;
+    if (!trimmedArtist) return stripTitleVideoNotes(stripTitleTrailingDashNote(trimmedTitle)).trim();
 
     const separator = trimmedTitle.match(/^(.+?)\s+-\s+(.+)$/u);
-    if (!separator) return trimmedTitle;
+    if (!separator) return stripTitleVideoNotes(stripTitleTrailingDashNote(trimmedTitle)).trim();
 
-    return normalizeArtistIdentity(separator[1]) === normalizeArtistIdentity(trimmedArtist)
+    const withoutPrefix = normalizeArtistIdentity(separator[1]) === normalizeArtistIdentity(trimmedArtist)
         ? separator[2].trim()
         : trimmedTitle;
+    // A video title's trailing note ("(Official Video)", " - Official Video") names the video,
+    // not the song: it is stripped for the lyric query. A version marker (a DJ cut, a remix)
+    // is part of the song and survives both strips.
+    return stripTitleVideoNotes(stripTitleTrailingDashNote(withoutPrefix)).trim();
+};
+
+// The artist a "Artist - Title" video title names, for a second lyric attempt when the
+// provider's own artist (a channel name, say) found nothing: the uploader is not always the
+// artist, so this is only ever an alternate, never the first artist asked with.
+export const getTitlePrefixArtist = (title?: string | null): string | null => {
+    const trimmedTitle = title?.trim() || '';
+    const separator = trimmedTitle.match(/^(.+?)\s+-\s+(.+)$/u);
+    if (!separator) return null;
+    const prefix = separator[1].trim();
+    const rest = separator[2].trim();
+    return prefix && rest ? prefix : null;
 };
 
 // Keeps long anime/single album names useful for provider search by dropping catalog notes and credits first.

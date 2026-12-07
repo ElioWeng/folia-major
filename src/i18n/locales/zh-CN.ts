@@ -50,7 +50,8 @@ export default {
     "retry": "重试",
     "none": "这首歌暂无歌词。",
     "pureMusic": "纯音乐，无歌词。",
-    "noSong": "没有正在播放的歌曲。"
+    "noSong": "没有正在播放的歌曲。",
+    "source": "歌词来源：{{source}}"
   },
   "appleMusicPreview": {
     "modeButton": "试听 + Folia 歌词",

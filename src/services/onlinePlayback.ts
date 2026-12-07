@@ -10,6 +10,8 @@ import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
 import { settlesOnOwnWordTiming } from '../utils/lyrics/ownWordTiming';
 import { createSafeObjectUrl } from '../utils/blobGuards';
 import type { AudioQualityPreference, MediaId, ProviderAudioSource } from '../types/onlineMusic';
+import { OnlineProviderError } from '../types/onlineMusic';
+import { getTitlePrefixArtist } from '../utils/lyrics/searchQuery';
 import { omni } from './onlineMusic/omni';
 import { autoRetryDelaysMs, logOnlineFailure, onlineFailureOf, type OnlineFailure } from './onlineMusic/failure/onlineFailureCase';
 import { noteOnlineRequestCooldown, onlineRequestCooldown } from './onlineMusic/failure/onlineRequestCooldown';
@@ -278,7 +280,26 @@ export async function loadOnlineSongLyrics(
             chorusRanges: [],
           }
         : await (async () => {
-            const result = await omni.getLyrics(song, { userId });
+            // A provider with no lyrics of its own has nothing to fetch: its "unsupported"
+            // answer is an empty lyric set, not a failed load, so the automatic match below
+            // still runs for the song. Any other failure still throws, and the caller reports
+            // it as a failed load.
+            let result;
+            try {
+                result = await omni.getLyrics(song, { userId });
+            } catch (error) {
+                if (error instanceof OnlineProviderError && error.code === 'unsupported') {
+                    return {
+                        mainLrc: null,
+                        yrcLrc: null,
+                        transLrc: null,
+                        isPureMusic: false,
+                        lyrics: null,
+                        chorusRanges: [],
+                    };
+                }
+                throw error;
+            }
             return {
                 mainLrc: result.mainText ?? null,
                 yrcLrc: result.wordByWordText ?? null,
@@ -331,7 +352,10 @@ export async function loadOnlineSongLyrics(
                 album: metadata.album?.name,
                 preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
                 keepOwnWordTiming: settingsLyricSettings.keepProviderWordTiming,
-                alternateArtist: () => omni.getAlternateArtistName(song),
+                // A provider with no alternate name may still name the artist in the
+                // title ("Artist - Title"): that prefix is the second attempt, only
+                // asked when the provider's own artist found nothing.
+                alternateArtist: async () => (await omni.getAlternateArtistName(song)) ?? getTitlePrefixArtist(song.name),
                 searchAlias: () => omni.getLyricSearchAlias(song),
                 providerCandidate: ownLyricSource
                     ? {

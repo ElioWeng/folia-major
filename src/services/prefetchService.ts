@@ -9,10 +9,12 @@ import { ReplayGainInfo, SongResult, LyricData, OnlineLyricsState, type LyricPro
 import { readCachedPlaybackLyrics } from './onlineMusic/cachedPlaybackLyrics';
 import { isPureMusicLyricText } from '../utils/lyrics/pureMusic';
 import { autoMatchBestLyric } from '../utils/lyrics/autoMatchBestLyric';
+import { getTitlePrefixArtist } from '../utils/lyrics/searchQuery';
 import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
 import { settlesOnOwnWordTiming } from '../utils/lyrics/ownWordTiming';
 import { loadOnlineLyricsState, markOnlineLyricsPureMusic, resolveOnlineLyrics, saveOnlineLyricsState } from '../utils/onlineLyricsState';
 import type { AudioQualityPreference, MediaId } from '../types/onlineMusic';
+import { OnlineProviderError } from '../types/onlineMusic';
 import { getPlaybackSongKey, getPlaybackSourceRef, resolveNavidromePlaybackCarrier } from '../utils/appPlaybackGuards';
 import { nextTransitionSong, queueIndexOf } from '../utils/playbackNeighbors';
 import { omni } from './onlineMusic/omni';
@@ -380,7 +382,20 @@ const prefetchSong = async (
                     ? currentSettingsLyricSettings.preferredAlternativeLyricSource
                     : null;
             } else if (!signal.aborted) {
-                const lyricResult = await omni.getLyrics(song, { userId });
+                // A provider with no lyrics of its own has nothing to fetch: its "unsupported"
+                // answer is an empty lyric set, not a failed prefetch, so the automatic match
+                // below still runs for the song. Any other failure still throws, and the outer
+                // catch reports it as a failed prefetch.
+                let lyricResult;
+                try {
+                    lyricResult = await omni.getLyrics(song, { userId });
+                } catch (error) {
+                    if (error instanceof OnlineProviderError && error.code === 'unsupported') {
+                        lyricResult = { lyrics: null, isPureMusic: false };
+                    } else {
+                        throw error;
+                    }
+                }
                 const processed = {
                     mainLrc: lyricResult.mainText ?? null,
                     yrcLrc: lyricResult.wordByWordText ?? null,
@@ -427,7 +442,10 @@ const prefetchSong = async (
                             album: metadata.album?.name,
                             preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
                             keepOwnWordTiming: settingsLyricSettings.keepProviderWordTiming,
-                            alternateArtist: () => omni.getAlternateArtistName(song),
+                            // A provider with no alternate name may still name the artist in the
+                            // title ("Artist - Title"): that prefix is the second attempt, only
+                            // asked when the provider's own artist found nothing.
+                            alternateArtist: async () => (await omni.getAlternateArtistName(song)) ?? getTitlePrefixArtist(song.name),
                             searchAlias: () => omni.getLyricSearchAlias(song),
                             ...(ownLyricSource
                                 ? { providerCandidate: {

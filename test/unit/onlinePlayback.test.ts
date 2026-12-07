@@ -508,6 +508,73 @@ describe('online QQ lyric candidate plumbing', () => {
     });
 });
 
+describe('a song whose provider has no lyrics of its own', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        songCacheMock.mockResolvedValue(null);
+        loadLyricsStateMock.mockResolvedValue(null);
+    });
+
+    const youtubeSong: SongResult = {
+        ...song,
+        id: 'dQw4w9WgXcQ',
+        name: 'Rick Astley - Never Gonna Give You Up (Official Video)',
+        artists: [{ id: 'Rick Astley', name: 'Rick Astley' }],
+        album: { id: '', name: '', coverUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg' },
+        durationMs: 0,
+        isVideo: true,
+        sourceRef: { kind: 'online', providerId: 'youtube', mediaId: 'dQw4w9WgXcQ' },
+    };
+
+    // "No lyrics of its own" is not a failed load: the automatic match is the only lyric
+    // source for such a song, and it still runs. A miss there ends with no lyrics (the
+    // "no lyrics" state), not with the failed state.
+    it('runs the automatic match instead of failing the load when the provider answers unsupported', async () => {
+        lyricsMock.mockRejectedValue(new OnlineProviderError('unsupported', 'lyrics is not supported by youtube', 'youtube'));
+        autoMatchMock.mockResolvedValue(null);
+        const onLyrics = vi.fn();
+        const onDone = vi.fn();
+
+        await loadOnlineSongLyrics(youtubeSong, null, null, { isCurrent: () => true, onLyrics, onDone });
+
+        expect(autoMatchMock).toHaveBeenCalledWith(
+            'Rick Astley - Never Gonna Give You Up (Official Video)',
+            'Rick Astley',
+            0,
+            expect.anything(),
+        );
+        expect(autoMatchMock.mock.calls[0][3].providerCandidate).toBeUndefined();
+        expect(onLyrics).toHaveBeenCalledWith(null);
+        expect(onDone).toHaveBeenCalled();
+    });
+
+    // The distinction the panel shows rests on this: a request that really failed still
+    // rejects, so the caller can report it as a failed load with a retry.
+    it('still fails the load when the lyric request itself fails', async () => {
+        lyricsMock.mockRejectedValue(new OnlineProviderError('unavailable', 'the provider could not be reached', 'kugou'));
+        autoMatchMock.mockResolvedValue(null);
+
+        await expect(loadOnlineSongLyrics(song, null, null, {
+            isCurrent: () => true,
+            onLyrics: vi.fn(),
+            onDone: vi.fn(),
+        })).rejects.toThrow();
+        expect(autoMatchMock).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the artist named in a video title when the provider has no other name', async () => {
+        lyricsMock.mockRejectedValue(new OnlineProviderError('unsupported', 'lyrics is not supported by youtube', 'youtube'));
+        autoMatchMock.mockResolvedValue(null);
+        otherArtistNameMock.mockResolvedValue(null);
+
+        await loadOnlineSongLyrics(youtubeSong, null, null, { isCurrent: () => true, onLyrics: vi.fn(), onDone: vi.fn() });
+
+        const options = autoMatchMock.mock.calls[0][3];
+        expect(await options.alternateArtist()).toBe('Rick Astley');
+        expect(otherArtistNameMock).toHaveBeenCalledExactlyOnceWith(youtubeSong);
+    });
+});
+
 describe('instrumental tracks, once auto-match has settled them', () => {
     beforeEach(() => {
         vi.clearAllMocks();
