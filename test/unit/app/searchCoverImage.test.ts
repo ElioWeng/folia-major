@@ -32,6 +32,12 @@ describe('SearchCoverImage', () => {
 
     const img = () => place.querySelector('img');
 
+    // 虚拟列表滑出可视区就卸载行：重新挂载一遍，看组件还记不记得上次走通的那一步。
+    const remount = () => {
+        act(() => root!.unmount());
+        root = createRoot(place);
+    };
+
     beforeEach(() => {
         vi.useFakeTimers();
         place = document.createElement('div');
@@ -113,5 +119,58 @@ describe('SearchCoverImage', () => {
         expect(img()?.getAttribute('src')).toBe(PROXY);
         draw('https://p3.music.126.net/def/456.jpg');
         expect(img()?.getAttribute('src')).toBe('https://p3.music.126.net/def/456.jpg?param=120y120');
+    });
+
+    it('remounting a cover that loaded through the proxy starts at the proxy', () => {
+        const cover = 'https://p2.music.126.net/xyz/789.jpg';
+        const direct = 'https://p2.music.126.net/xyz/789.jpg?param=120y120';
+        const proxy = '/api/lyric-proxy?coverUrl=' + encodeURIComponent(direct);
+        draw(cover);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        expect(img()?.getAttribute('src')).toBe(proxy);
+        act(() => {
+            img()!.dispatchEvent(new Event('load'));
+        });
+        remount();
+        draw(cover);
+        // No timer advance: a remount must not sit on the hanging direct URL again.
+        expect(img()?.getAttribute('src')).toBe(proxy);
+    });
+
+    it('remounting a cover that loaded directly starts at the direct URL', () => {
+        const cover = 'https://p1.music.126.net/qrs/111.jpg';
+        const direct = 'https://p1.music.126.net/qrs/111.jpg?param=120y120';
+        draw(cover);
+        act(() => {
+            img()!.dispatchEvent(new Event('load'));
+        });
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(direct);
+    });
+
+    it('a later proxy failure forgets the cached proxy stage, so the next mount retries direct', () => {
+        const cover = 'https://p3.music.126.net/mno/222.jpg';
+        const direct = 'https://p3.music.126.net/mno/222.jpg?param=120y120';
+        const proxy = '/api/lyric-proxy?coverUrl=' + encodeURIComponent(direct);
+        draw(cover);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        act(() => {
+            img()!.dispatchEvent(new Event('load'));
+        });
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(proxy);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        expect(place.querySelector('img')).toBeNull();
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(direct);
     });
 });
