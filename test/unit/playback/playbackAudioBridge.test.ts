@@ -54,13 +54,14 @@ const flush = async () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 };
 
-function mount({ playError, currentTime = 0, paused = false, ended = false, contextState = 'running', contextResume }: {
+function mount({ playError, currentTime = 0, paused = false, ended = false, contextState = 'running', contextResume, autoplay = true }: {
     playError?: Error;
     currentTime?: number;
     paused?: boolean;
     ended?: boolean;
     contextState?: string;
     contextResume?: () => Promise<void>;
+    autoplay?: boolean;
 } = {}) {
     const audio = {
         currentSrc: 'fixture.mp3',
@@ -73,7 +74,7 @@ function mount({ playError, currentTime = 0, paused = false, ended = false, cont
         pause: vi.fn(),
         load: vi.fn(),
     };
-    const shouldAutoPlayRef = { current: true };
+    const shouldAutoPlayRef = { current: autoplay };
     const suppressAutoplayRef = { current: false };
     const audioContextRef = { current: contextResume || contextState !== 'running'
         ? { state: contextState, resume: contextResume ?? (async () => {}) } as unknown as AudioContext
@@ -128,6 +129,79 @@ describe('bridge autoplay: a rejected play()', () => {
         expect(host.shouldAutoPlayRef.current).toBe(true);
         expect(usePlaybackStore.getState().playerState).toBe(PlayerState.PAUSED);
         expect(useStatusMessageStore.getState().message).toBeNull();
+    });
+});
+
+describe('bridge gesture resume', () => {
+    it('resumes a suspended context synchronously on pointerdown', async () => {
+        const resume = vi.fn(async () => {});
+        mount({ contextState: 'suspended', contextResume: resume });
+        await flush();
+        // The autoplay effect already resumed once; isolate the gesture path.
+        resume.mockClear();
+        act(() => {
+            document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        });
+        expect(resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not resume a running context on pointerdown', async () => {
+        const resume = vi.fn(async () => {});
+        mount({ contextState: 'running', contextResume: resume });
+        await flush();
+        resume.mockClear();
+        act(() => {
+            document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        });
+        expect(resume).not.toHaveBeenCalled();
+    });
+
+    it('creates the context on pointerdown when there is none yet', async () => {
+        // The core of the iOS fix: the first tap must create the context inside the
+        // gesture, so it starts running. Autoplay is off here so the setup on
+        // play() cannot create it first and hide a missing gesture call.
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const resume = vi.fn(async () => {});
+        class MockAudioContext {
+            state = 'running';
+            currentTime = 0;
+            destination = {};
+            resume = resume;
+            createAnalyser = () => ({ fftSize: 0, smoothingTimeConstant: 0 });
+        }
+        vi.stubGlobal('AudioContext', MockAudioContext);
+        const host = mount({ contextState: 'running', autoplay: false });
+        await flush();
+        expect(host.params.audioContextRef.current).toBeNull();
+        act(() => {
+            document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        });
+        const created = host.params.audioContextRef.current;
+        expect(created).not.toBeNull();
+        expect(created).toBeInstanceOf(MockAudioContext);
+        // The setup resumes right after creating, as the play path does.
+        expect(resume).toHaveBeenCalled();
+        // A second gesture does not replace it: the setup is a once-per-mount guard.
+        act(() => {
+            document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        });
+        expect(host.params.audioContextRef.current).toBe(created);
+        vi.unstubAllGlobals();
+        error.mockRestore();
+    });
+
+    it('notifies when a resume neither resolves nor rejects', async () => {
+        // iOS Safari outside a gesture can leave resume() hanging instead of
+        // rejecting: the deck then plays into a suspended graph with no error.
+        // The delayed check, not the catch, is what tells the listener.
+        mount({ contextState: 'suspended', contextResume: () => new Promise<void>(() => {}) });
+        await act(async () => {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+        });
+        const message = useStatusMessageStore.getState().message;
+        expect(message).not.toBeNull();
+        expect(message?.type).toBe('info');
+        expect(message?.text).toBe('status.audioContextSuspended');
     });
 });
 

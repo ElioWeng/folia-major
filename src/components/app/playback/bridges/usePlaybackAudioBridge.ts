@@ -11,6 +11,7 @@ import { buildPlaybackGraph } from '../../../../services/playbackGraph';
 import { cachePlayedTrackAssets } from '../../../../services/playedTrackCache';
 import { registerPlaybackFadeGraph } from '../../../../services/playbackFade';
 import { applySavedAudioOutputToContext } from '../../../../services/audioOutputSink';
+import { isHifiRoute } from '../../../../services/hifi/hifiPlayback';
 import { rampGain, type AutomixDeckChain } from '../../../../services/automix/crossfadeGraph';
 import { onTrackProfile } from '../../../../services/automix/profileService';
 import { onPlayWrapped } from '../../../../services/volumeBalance/balanceMeter';
@@ -60,6 +61,9 @@ const BALANCE_POLL_MS = 500;
 
 /** The start of the song the suspended-context notice was last told for: once per start, not once per resume attempt. */
 let lastAudioContextSuspendedNotifiedStart: number | null = null;
+
+/** How long a resume attempt gets before a context still suspended is told of. */
+const SUSPENDED_CHECK_DELAY_MS = 800;
 
 /**
  * A resume that stayed refused leaves the deck playing into a suspended graph: silence
@@ -204,6 +208,32 @@ export function usePlaybackAudioBridge({
         }
     }, [audioContextRef, currentSong, gainNodeRef, getActiveChain, localSongs, replayGainMode]);
 
+    // The one pending "still suspended" check, if any: at most one is ever
+    // scheduled, always for the latest resume attempt, and it is cleared when
+    // the bridge unmounts, so a check scheduled for one play never tells the
+    // listener about another.
+    const suspendedCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // A resume that neither resolves nor rejects (iOS Safari outside a gesture can
+    // leave it hanging) is the same silence with no error: say so after a beat, so
+    // a deck playing into a suspended graph is never invisible. Bound to the start
+    // of the song the attempt belonged to: a check that fires after a track change
+    // (or a switch to the HiFi route, where mpv sounds and the graph is idle)
+    // stays silent.
+    const scheduleSuspendedCheck = useCallback((ctx: AudioContext | null | undefined) => {
+        if (!ctx) return;
+        if (suspendedCheckTimerRef.current !== null) {
+            clearTimeout(suspendedCheckTimerRef.current);
+            suspendedCheckTimerRef.current = null;
+        }
+        const start = startOfAskedSong();
+        suspendedCheckTimerRef.current = setTimeout(() => {
+            suspendedCheckTimerRef.current = null;
+            if (ctx.state === 'suspended' && startOfAskedSong() === start) {
+                noteAudioContextResumeFailed(ctx, new Error('AudioContext still suspended after resume'), t);
+            }
+        }, SUSPENDED_CHECK_DELAY_MS);
+    }, [t]);
+
     const setupAudioAnalyzer = useCallback(() => {
         // The context is the sentinel, not the source node: a deck that failed to connect must
         // not let this run twice, because createMediaElementSource throws on a second call.
@@ -216,12 +246,14 @@ export function usePlaybackAudioBridge({
             const AudioContextClass = window.AudioContext || (window as Window & typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
             const ctx = new AudioContextClass();
             audioContextRef.current = ctx;
+            console.log(`[AudioContext] AudioContext created, state=${ctx.state}`);
             // iOS Safari makes a context outside a user gesture suspended, and this runs after
             // play() resolves, long after the tap: a suspended context sounds nothing the deck
             // routes through it. Resume it now; where the browser still refuses, the play goes
             // on and the next press of play resumes it while awaiting (see
             // usePlaybackTransportController).
             void ctx.resume().catch((error: unknown) => noteAudioContextResumeFailed(ctx, error, t));
+            scheduleSuspendedCheck(ctx);
             void applySavedAudioOutputToContext(ctx, useAudioSettingsStore.getState().audioOutputDeviceId);
 
             const analyser = ctx.createAnalyser();
@@ -249,7 +281,43 @@ export function usePlaybackAudioBridge({
         } catch (error) {
             console.error('Audio Context Setup Failed:', error);
         }
-    }, [analyserRef, applyReplayGain, audioContextRef, audioRef, connectDecks, gainNodeRef, getTargetPlaybackVolume, heardEqualizerSettings, syncOutputGain, t]);
+    }, [analyserRef, applyReplayGain, audioContextRef, audioRef, connectDecks, gainNodeRef, getTargetPlaybackVolume, heardEqualizerSettings, scheduleSuspendedCheck, syncOutputGain, t]);
+
+    // iOS Safari only lets an AudioContext run when it is created or resumed inside
+    // a user gesture. The play path is async long before it reaches the context
+    // (search, URL fetch, lyrics), so by the time the bridge resumes, the tap is
+    // gone and the context can stay suspended: the deck then plays into a dead
+    // graph — PLAYING, progress advancing, no sound, no error. Resume (or create)
+    // the context synchronously on the gesture itself, before any await has a
+    // chance to lose it. Creating it here is what the first play does anyway, only
+    // earlier and inside the gesture, so it starts running; the setup no-ops once
+    // a context exists.
+    useEffect(() => {
+        // The bridge also runs where there is no window (node-environment tests):
+        // without one there is no gesture to listen for.
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+        const onUserGesture = () => {
+            // The HiFi route plays through mpv and deliberately never builds this
+            // graph: a tap there must not create a Web AudioContext (and claim the
+            // audio session) that nothing on that route will ever use.
+            if (isHifiRoute()) return;
+            const ctx = audioContextRef.current;
+            if (ctx) {
+                if (ctx.state === 'suspended') {
+                    void ctx.resume().catch((error: unknown) => noteAudioContextResumeFailed(ctx, error, t));
+                    scheduleSuspendedCheck(ctx);
+                }
+                return;
+            }
+            setupAudioAnalyzer();
+        };
+        window.addEventListener('pointerdown', onUserGesture, true);
+        window.addEventListener('touchstart', onUserGesture, true);
+        return () => {
+            window.removeEventListener('pointerdown', onUserGesture, true);
+            window.removeEventListener('touchstart', onUserGesture, true);
+        };
+    }, [audioContextRef, setupAudioAnalyzer, scheduleSuspendedCheck, t]);
 
     /**
      * Writes a fully-played track's audio and cover into the media cache.
@@ -359,6 +427,10 @@ export function usePlaybackAudioBridge({
     useEffect(() => () => {
         effectChainRef.current?.dispose();
         effectChainRef.current = null;
+        if (suspendedCheckTimerRef.current !== null) {
+            clearTimeout(suspendedCheckTimerRef.current);
+            suspendedCheckTimerRef.current = null;
+        }
     }, []);
 
     useEffect(() => {
@@ -434,6 +506,7 @@ export function usePlaybackAudioBridge({
                 // cannot happen must not hold up the play.
                 if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
                     void audioContextRef.current.resume().catch((error: unknown) => noteAudioContextResumeFailed(audioContextRef.current, error, t));
+                    scheduleSuspendedCheck(audioContextRef.current);
                 }
                 const playPromise = audioRef.current.play();
                 if (playPromise !== undefined) {
@@ -490,7 +563,7 @@ export function usePlaybackAudioBridge({
                 }
             }
         }
-    }, [audioRef, audioSrc, getTargetPlaybackVolume, isAutoplayHeld, isLyricsLoading, setPlayerState, setStatusMsg, setupAudioAnalyzer, shouldAutoPlayRef, suppressAutoplayRef, syncOutputGain, t]);
+    }, [audioRef, audioSrc, getTargetPlaybackVolume, isAutoplayHeld, isLyricsLoading, scheduleSuspendedCheck, setPlayerState, setStatusMsg, setupAudioAnalyzer, shouldAutoPlayRef, suppressAutoplayRef, syncOutputGain, t]);
 
     // Tells this bridge that the active deck ALREADY holds `src` and is sounding it, so the next time
     // `audioSrc` settles on that value the reload effect above treats it as a no-op instead of calling
