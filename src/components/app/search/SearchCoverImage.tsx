@@ -9,8 +9,13 @@ import { getCoverProxyUrl, getSizedCoverUrl } from '../../../utils/coverUrl';
 // 一直没回音（连接挂住不出错）也往下一步走，别让封面一直空着；虚拟列表复用
 // 行时换了封面就从直接地址重新开始。
 
-/** 一张图这么久没加载出来也没报错，就当它挂住了，往下一步走。 */
-const COVER_LOAD_TIMEOUT_MS = 10000;
+/**
+ * 一张图这么久没加载出来也没报错，就当它挂住了，往下一步走。
+ * 实测（2026-12-07）：网易云 CDN 直连的首字节在网络好的机器上也要 0.7–2.8 秒，
+ * 大陆经 VPN 访问时直连还会挂住不出错；10 秒才切代理，一整屏封面就灰 10 秒
+ * 以上。3 秒留住了绝大多数能通的直连，又把挂住时切代理的等待砍掉 7 秒。
+ */
+const COVER_LOAD_TIMEOUT_MS = 3000;
 
 type SearchCoverImageProps = {
     /** 封面原地址（metadata.coverUrl）；没有时直接显示占位。 */
@@ -23,7 +28,7 @@ type SearchCoverImageProps = {
 
 const isElectronWindow = (): boolean => (
     typeof window !== 'undefined'
-    && Boolean((window as typeof window & { electron?: unknown }).electron)
+    && Boolean(window.electron)
 );
 
 const SearchCoverImage: React.FC<SearchCoverImageProps> = ({ coverUrl, size, fallback }) => {
@@ -76,7 +81,9 @@ const SearchCoverImage: React.FC<SearchCoverImageProps> = ({ coverUrl, size, fal
             key={currentSrc}
             src={currentSrc}
             alt=""
-            loading="lazy"
+            // 虚拟列表一次只挂十来行（可见行加前后各 6 行 overscan），都算可见行附近：
+            // 直接取图，别等浏览器判断懒加载，首屏封面少等一轮。
+            loading="eager"
             decoding="async"
             onLoad={() => {
                 settledRef.current = true;

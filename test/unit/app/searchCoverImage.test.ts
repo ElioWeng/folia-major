@@ -51,6 +51,8 @@ describe('SearchCoverImage', () => {
     it('starts on the direct sized URL', () => {
         draw(COVER);
         expect(img()?.getAttribute('src')).toBe(DIRECT);
+        // Visible rows load eagerly: the virtual list only mounts rows near the viewport.
+        expect(img()?.getAttribute('loading')).toBe('eager');
         expect(place.querySelector('[data-testid="cover-fallback"]')).toBeNull();
     });
 
@@ -71,7 +73,11 @@ describe('SearchCoverImage', () => {
         draw(COVER);
         expect(img()?.getAttribute('src')).toBe(DIRECT);
         act(() => {
-            vi.advanceTimersByTime(10000);
+            vi.advanceTimersByTime(2999);
+        });
+        expect(img()?.getAttribute('src')).toBe(DIRECT);
+        act(() => {
+            vi.advanceTimersByTime(1);
         });
         expect(img()?.getAttribute('src')).toBe(PROXY);
     });
