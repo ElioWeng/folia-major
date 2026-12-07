@@ -81,14 +81,20 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
 
     // 原来粘贴框的提交逻辑：解析出曲目就直接播；解析失败只报粘贴的错。
     const resolveShare = useCallback(async (value: string) => {
+        // 跟 runSearch 一样的防旧号码：解析回来时人可能已经切走标签或关了
+        // 搜索，reset() 会把号码作废，过期的解析不许再播歌、也不许再写报错。
+        const requestId = ++requestIdRef.current;
         setIsResolving(true);
         setShareError('');
         setError('');
         const resolution = await resolveTrackShare(value);
+        if (requestId !== requestIdRef.current) return;
         setIsResolving(false);
         if (resolution.kind === 'track') {
             const song = trackPlayPayloadToSongResult(resolution.payload);
             if (song) {
+                // 输入框和下面的结果有意不动：跟原来粘贴框播完后的样子一致，
+                // 输入里还留着刚解析的链接。
                 onPlayTrack(song);
                 return;
             }
@@ -110,6 +116,9 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
      * 的纯数字曲目 ID，都没有才算歌名。
      */
     const submit = useCallback(() => {
+        // 忙时按钮本来就是禁用的，这里是防重叠提交的第二道：后一次提交
+        // 开始后，先一次解析回来的结果由号码守卫丢掉，这里直接不接新单。
+        if (isSearching || isResolving) return;
         const value = query.trim();
         if (!value) return;
         if (extractShareTarget(value).kind !== 'none') {
@@ -117,7 +126,7 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
             return;
         }
         void runSearch(value);
-    }, [query, resolveShare, runSearch]);
+    }, [isResolving, isSearching, query, resolveShare, runSearch]);
 
     // 离开汽水标签页（或关掉搜索页）就清掉：以前这份状态活在标签页体内，
     // 切走标签页时跟着卸载；状态抬到搜索页后，靠这里复现同一次清空。

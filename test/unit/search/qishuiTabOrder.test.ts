@@ -259,4 +259,65 @@ describe('the Soda tab order', () => {
         expect(searchProviderSongsWithFallback).not.toHaveBeenCalled();
         expect(onPlayTrack).not.toHaveBeenCalled();
     });
+
+    it('a 14-digit number is a song name, not a track id', async () => {
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, '12345678901234');
+        expect(submitButton()!.textContent).toBe(i18n.t('qishui.searchButton'));
+        await submitInput(input);
+        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '12345678901234', { limit: 20, offset: 0 });
+        expect(resolveTrackShare).not.toHaveBeenCalled();
+    });
+
+    it('a non-Qishui link still goes to the resolver and never falls back to a keyword search', async () => {
+        resolveTrackShare.mockImplementation(async () => ({ kind: 'unsupported', reason: 'not-found' }));
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, 'https://example.com/some-video');
+        expect(submitButton()!.textContent).toBe(i18n.t('qishui.pastePlay'));
+        await submitInput(input);
+        expect(resolveTrackShare).toHaveBeenCalledWith('https://example.com/some-video');
+        expect(place.textContent).toContain(i18n.t('qishui.shareNotFound'));
+        expect(searchProviderSongsWithFallback).not.toHaveBeenCalled();
+    });
+
+    it('a song name with a 15-digit run inside it is treated as a track id (detector boundary)', async () => {
+        // extractShareTarget's bare-id pattern matches 15+ digits anywhere in
+        // the input, so this is routed to the resolver, not to keyword search.
+        // The failure then shows the paste error, as for any other bad link.
+        resolveTrackShare.mockImplementation(async () => ({ kind: 'unsupported', reason: 'not-found' }));
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, '歌名123456789012345');
+        await submitInput(input);
+        expect(resolveTrackShare).toHaveBeenCalledWith('歌名123456789012345');
+        expect(searchProviderSongsWithFallback).not.toHaveBeenCalled();
+    });
+
+    it('a share resolving in flight is dropped when the user leaves the Soda tab', async () => {
+        let release: ((resolution: TrackShareResolution) => void) | null = null;
+        resolveTrackShare.mockImplementation(() => new Promise<TrackShareResolution>(resolve => { release = resolve; }));
+        trackPlayPayloadToSongResult.mockImplementation(() => song);
+        draw();
+        const input = unifiedInput()!;
+        await typeInto(input, 'https://music.douyin.com/qishui/share/track?track_id=6817324313184569345');
+        await submitInput(input);
+        expect(resolveTrackShare).toHaveBeenCalled();
+        // Leave the Soda tab while the resolve is still pending.
+        act(() => {
+            useSearchNavigationStore.setState({ searchSourceTab: 'netease' });
+        });
+        await act(async () => {
+            release!({ kind: 'track', payload: { trackId: '6817324313184569345' } as unknown as TrackPlayPayload });
+        });
+        await act(async () => {});
+        expect(onPlayTrack).not.toHaveBeenCalled();
+        // Back on the Soda tab: the reset state stands, nothing stale was written.
+        act(() => {
+            useSearchNavigationStore.setState({ searchSourceTab: 'qishui' });
+        });
+        expect(unifiedInput()!.value).toBe('');
+        expect(place.textContent).not.toContain(i18n.t('qishui.shareNotFound'));
+    });
 });

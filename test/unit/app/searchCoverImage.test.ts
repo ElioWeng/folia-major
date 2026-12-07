@@ -69,6 +69,23 @@ describe('SearchCoverImage', () => {
         expect(place.querySelector('[data-testid="cover-fallback"]')).not.toBeNull();
     });
 
+    it('gives the proxy stage its own 8s budget instead of the 3s direct timeout', () => {
+        draw(COVER);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        expect(img()?.getAttribute('src')).toBe(PROXY);
+        act(() => {
+            vi.advanceTimersByTime(7999);
+        });
+        expect(img()?.getAttribute('src')).toBe(PROXY);
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
+        expect(place.querySelector('img')).toBeNull();
+        expect(place.querySelector('[data-testid="cover-fallback"]')).not.toBeNull();
+    });
+
     it('advances to the proxy when the direct load hangs without erroring', () => {
         draw(COVER);
         expect(img()?.getAttribute('src')).toBe(DIRECT);
