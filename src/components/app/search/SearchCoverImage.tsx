@@ -17,7 +17,10 @@ import { getCoverProxyUrl, getSizedCoverUrl } from '../../../utils/coverUrl';
 // 一天缓存，同样立刻就出来）。失败不记：失败是暂时的，下次挂载照常从
 // 直连重新试；某一步后来又失败了，记的那条就作废，下次挂载同样重来。
 // 从记忆的代理起步、代理又失败时，本次挂载内回头试一次直连（两步都试过
-// 才变占位），不把用户留在灰色占位上等下一次重挂。
+// 才变占位），不把用户留在灰色占位上等下一次重挂。记忆只认“最后一次真
+// 加载成功的那一步”：单次报错不删记忆——同一张封面可能同时出现在几行
+// 里，一行的偶发失败不能删掉另一行刚记下的可用条目；只有某一步彻底没
+// 回音（挂住超时），才说明这条路现在不通，记的那条作废。
 
 /**
  * 每张封面最后一次真正加载成功时走的是哪一步（直连还是代理），记在模块里。
@@ -88,10 +91,11 @@ const SearchCoverImage: React.FC<SearchCoverImageProps> = ({ coverUrl, size, fal
         setStage(nextStage);
     }, [coverUrl, directUrl]);
 
-    const advance = useCallback(() => {
-        // 这一步没走通：只删掉“正在失败的这一步”记的条目——同一张封面可能同时
-        // 出现在几行里，另一行刚记下的可用条目不能被这一行的失败删掉。
-        if (directUrl && settledStageByDirectUrl.get(directUrl) === stage) {
+    const advance = useCallback((reason: 'error' | 'timeout') => {
+        // 偶发的一次报错不删记忆：同一张封面可能同时出现在几行里，另一行刚记下的
+        // 可用条目不能被这一行的单次失败删掉。只有某一步彻底没回音（挂住超时），
+        // 才说明这条路现在不通，记的那条作废，下次挂载从直连重试。
+        if (reason === 'timeout' && directUrl && settledStageByDirectUrl.get(directUrl) === stage) {
             forgetSettledStage(directUrl);
         }
         if (stage === 'direct') {
@@ -124,7 +128,7 @@ const SearchCoverImage: React.FC<SearchCoverImageProps> = ({ coverUrl, size, fal
         clearTimer();
         timerRef.current = window.setTimeout(() => {
             timerRef.current = null;
-            if (!settledRef.current) advance();
+            if (!settledRef.current) advance('timeout');
         }, stage === 'direct' ? DIRECT_COVER_LOAD_TIMEOUT_MS : PROXY_COVER_LOAD_TIMEOUT_MS);
         return clearTimer;
     }, [advance, clearTimer, currentSrc, stage]);
@@ -151,7 +155,7 @@ const SearchCoverImage: React.FC<SearchCoverImageProps> = ({ coverUrl, size, fal
             onError={() => {
                 settledRef.current = true;
                 clearTimer();
-                advance();
+                advance('error');
             }}
         />
     );

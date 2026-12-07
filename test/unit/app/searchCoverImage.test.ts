@@ -237,4 +237,56 @@ describe('SearchCoverImage', () => {
         draw(cover);
         expect(img()?.getAttribute('src')).toBe(proxy);
     });
+
+    it('one row failing on the proxy does not erase another row\'s remembered proxy stage', () => {
+        const cover = 'https://p2.music.126.net/shared2/555.jpg';
+        const direct = 'https://p2.music.126.net/shared2/555.jpg?param=120y120';
+        const proxy = '/api/lyric-proxy?coverUrl=' + encodeURIComponent(direct);
+        draw(cover);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        act(() => {
+            img()!.dispatchEvent(new Event('load'));
+        });
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(proxy);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        // Same mount: falls back to direct, but this one-off error must not
+        // delete the remembered proxy stage.
+        expect(img()?.getAttribute('src')).toBe(direct);
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(proxy);
+    });
+
+    it('a proxy hang forgets the remembered proxy stage, so the next mount retries direct', () => {
+        const cover = 'https://p1.music.126.net/hang/666.jpg';
+        const direct = 'https://p1.music.126.net/hang/666.jpg?param=120y120';
+        const proxy = '/api/lyric-proxy?coverUrl=' + encodeURIComponent(direct);
+        draw(cover);
+        act(() => {
+            img()!.dispatchEvent(new Event('error'));
+        });
+        act(() => {
+            img()!.dispatchEvent(new Event('load'));
+        });
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(proxy);
+        act(() => {
+            vi.advanceTimersByTime(8999);
+        });
+        expect(img()?.getAttribute('src')).toBe(proxy);
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
+        expect(img()?.getAttribute('src')).toBe(direct);
+        remount();
+        draw(cover);
+        expect(img()?.getAttribute('src')).toBe(direct);
+    });
 });
