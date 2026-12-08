@@ -304,9 +304,13 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
 
             {/* Main Header Container (Fades out when sliding/interacting) */}
             <div className="transition-opacity duration-300 ease-in-out z-20 opacity-100 select-none">
-                <div className="grid grid-cols-2 md:grid-cols-3 items-center w-full max-w-7xl mx-auto p-4 md:p-8 gap-y-4 md:gap-y-0">
+                {/* 三栏只在 lg 起：768–1023px 宽时中间那颗页签胶囊（五个页签 +
+                    「最近播放」约 460px）比它那一栏 1fr 宽，会漫到右边的搜索框上
+                    把它盖住；这个宽度段先用两排的手机布局（搜索在第一排右边，
+                    页签整排在第二排），到 lg 再三栏并排。 */}
+                <div className="grid grid-cols-2 lg:grid-cols-3 items-center w-full max-w-7xl mx-auto p-4 lg:p-8 gap-y-4 lg:gap-y-0">
                     {/* Left title and settings */}
-                    <div className="flex items-center justify-start order-1 md:order-none">
+                    <div className="flex items-center justify-start order-1 lg:order-none">
                         <h1 className="text-2xl font-bold tracking-tight opacity-90 flex items-center gap-3">
                             Folia
                         </h1>
@@ -385,8 +389,8 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                     </div>
 
                     {/* Center Tab Switcher */}
-                    <div className="flex justify-center order-3 md:order-none col-span-2 md:col-span-1">
-                        <div className={`relative ${navPillBg} backdrop-blur-md p-1 rounded-full scale-90 md:scale-100 origin-center`}>
+                    <div className="flex justify-center order-3 lg:order-none col-span-2 lg:col-span-1">
+                        <div className={`relative ${navPillBg} backdrop-blur-md p-1 rounded-full scale-90 lg:scale-100 origin-center`}>
                             <div className="inline-flex items-center gap-0">
                                 {homeTabs.map((tab) => {
                                     const isActive = homeViewTab === tab.key;
@@ -465,8 +469,8 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                     </div>
 
                     {/* Right Search Bar */}
-                    <div className="flex justify-end order-2 md:order-none">
-                        <form onSubmit={handleSearch} className="relative w-full md:w-56 transition-all focus-within:md:w-72">
+                    <div className="flex justify-end order-2 lg:order-none">
+                        <form onSubmit={handleSearch} className="relative w-full lg:w-56 transition-all focus-within:lg:w-72">
                             {isSearchingActive ? (
                                 <Loader2 className="absolute left-3 top-1/2 w-4 h-4 animate-spin opacity-40 -mt-2" />
                             ) : (

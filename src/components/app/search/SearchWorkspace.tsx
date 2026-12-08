@@ -366,7 +366,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                         </button>
                                     </div>
                                 ) : hasMore && (
-                                    <div className="flex shrink-0 justify-center py-3">
+                                    <div className="search-load-more flex shrink-0 justify-center py-3">
                                         <button
                                             type="button"
                                             disabled={isLoadingMore}
