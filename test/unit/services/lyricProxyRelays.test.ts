@@ -187,6 +187,20 @@ describe('the Cloudflare relay trial-audio branch (worker/lyric-proxy.ts)', () =
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('refuses dzcdn lookalike hosts, without fetching them', async () => {
+        const { fetchMock } = recordAudio(mp3);
+
+        for (const target of [
+            'https://cdnt-preview.dzcdn.net.evil.com/x.mp3',
+            'https://fakecdnt-preview.dzcdn.net/x.mp3',
+            'https://x.cdnt-preview.dzcdn.net/x.mp3',
+        ]) {
+            const response = await handleLyricProxy(audioRequest(target));
+            expect(response.status).toBe(403);
+        }
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('proxies a dzcdn preview clip as audio/mpeg', async () => {
         recordAudio(mp3);
 

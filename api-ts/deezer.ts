@@ -9,8 +9,8 @@
  *
  * 为什么需要中间层：2026-12-01 实测，`api.deezer.com` 的搜索/详情响应头只有
  * `Access-Control-Allow-Headers/Methods/Credentials`，没有 `Access-Control-Allow-Origin`，
- * 浏览器跨域读不到响应；试听音频的 CDN（`cdnt-preview.dzcdn.net`）则带 `Access-Control-Allow-Origin: *`，
- * 音频本身不需要代理。所以只代理 API，不代理音频。
+ * 浏览器跨域读不到响应；试听音频（`cdnt-preview.dzcdn.net`）也走同源 `/api/lyric-proxy`
+ * 中继，不再直连该 CDN（大陆直连不可达）：本文件只代理 API，音频中继见 `lyric-proxy.ts`。
  *
  * Node Runtime：只用全局 `fetch`，不依赖任何 npm 包。Deezer 公开端点免 key、无需认证，
  * 这里不持有任何凭据、不读任何密钥环境变量，也绝不引入 `VITE_` 密钥。

@@ -68,6 +68,8 @@ describe('unwrapTrialAudioProxyUrl', () => {
         expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://evil.example/x.mp3')}`)).toBeNull();
         expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://m702.music.126.net/abc/111.flac')}`)).toBeNull();
         expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://cdnt-preview.dzcdn.net/x.flac')}`)).toBeNull();
+        expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://cdnt-preview.dzcdn.net.evil.com/x.mp3')}`)).toBeNull();
+        expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://fakecdnt-preview.dzcdn.net/x.mp3')}`)).toBeNull();
         expect(unwrapTrialAudioProxyUrl('not a url')).toBeNull();
     });
 });
