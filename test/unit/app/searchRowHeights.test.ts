@@ -36,4 +36,13 @@ describe('SHORT_VIEWPORT_QUERY', () => {
         expect(matches).toHaveLength(1);
         expect(`(max-height: ${matches[0][1]}px)`).toBe(SHORT_VIEWPORT_QUERY);
     });
+
+    it('真读 search.css：底部净空封顶值是 72px，class 挂钩和 CSS 封顶值连起来验', () => {
+        const cssPath = fileURLToPath(new URL('../../../src/components/app/search/search.css', import.meta.url));
+        // 先去注释：注释里会逐字提到这条规则，带注释匹配会命中注释而不是规则本身。
+        const css = readFileSync(cssPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        const match = css.match(/\.search-bottom-clearance\s*\{[^}]*max-height:\s*(\d+)px/);
+        expect(match).not.toBeNull();
+        expect(match![1]).toBe('72');
+    });
 });
