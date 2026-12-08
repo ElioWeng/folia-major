@@ -378,7 +378,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                     </div>
                                 )}
                                 {hasCurrentSong && (
-                                    <motion.div aria-hidden="true" data-testid="search-bottom-clearance" className="shrink-0" style={{ height: playerBarClearancePx }} />
+                                    <motion.div aria-hidden="true" data-testid="search-bottom-clearance" className="search-bottom-clearance shrink-0" style={{ height: playerBarClearancePx }} />
                                 )}
                             </div>
                         )}

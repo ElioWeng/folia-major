@@ -1,6 +1,6 @@
 // src/components/app/search/searchRowHeights.ts
 // 搜索结果列表的行高按视口高度分两档。矮视口（手机横屏，约 390px 高）
-// 下收紧，让列表一次露出三行以上；竖屏保持原样。
+// 下收紧，让列表一次露出多行；竖屏保持原样。
 // 500px 这条线和 search.css 里同一条 (max-height: 500px) 的收紧规则
 // 是同一条线，改一边要改另一边。
 

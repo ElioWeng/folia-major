@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { SHORT_VIEWPORT_QUERY, getSearchRowHeights } from '@/components/app/search/searchRowHeights';
 
 // test/unit/app/searchRowHeights.test.ts
 // 矮视口（手机横屏，约 390px 高）下搜索结果列表的行高收一档，让列表
-// 一次露出三行以上；竖屏保持原样。500px 这条线要和 search.css 里的
+// 一次露出多行；竖屏保持原样。500px 这条线要和 search.css 里的
 // (max-height: 500px) 收紧规则保持同一条。
 
 describe('getSearchRowHeights', () => {
@@ -25,5 +27,13 @@ describe('getSearchRowHeights', () => {
 describe('SHORT_VIEWPORT_QUERY', () => {
     it('和 search.css 里的媒体查询是同一条 (max-height: 500px)', () => {
         expect(SHORT_VIEWPORT_QUERY).toBe('(max-height: 500px)');
+    });
+
+    it('真读 search.css：只改一边时这里失败，行高档位和页眉收紧规则不同步', () => {
+        const cssPath = fileURLToPath(new URL('../../../src/components/app/search/search.css', import.meta.url));
+        const css = readFileSync(cssPath, 'utf8');
+        const matches = Array.from(css.matchAll(/@media\s*\(max-height:\s*(\d+)px\)/g));
+        expect(matches).toHaveLength(1);
+        expect(`(max-height: ${matches[0][1]}px)`).toBe(SHORT_VIEWPORT_QUERY);
     });
 });

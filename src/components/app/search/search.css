@@ -668,16 +668,21 @@
 /* 横屏只有约 390px 高：竖屏那套页眉（搜索框、来源、种类、计数行）加
    上下内边距和「加载更多」要吃掉 300px 上下，只剩一行的高度给列表，
    滚起来永远半行半行地跳，看着像行与行重叠、错位。矮视口下把页眉
-   收紧、行高也收一点（行高那档在 SearchResultsList.tsx 里），让列表
-   一次露出三行以上；竖屏（高 > 500px）完全不动。
-   500px 这条线和 SearchResultsList.tsx 里的 SHORT_VIEWPORT_QUERY 是
-   同一条，改一边要改另一边。 */
+   收紧、行高也收一点（行高那档在 SearchResultsList.tsx 里）、计数行
+   隐藏、有歌在播时的底部净空封顶，让列表一次露出多行；竖屏
+   （高 > 500px）完全不动。390px 横屏的预算：没歌在播时约 3.1 行，
+   有歌在播时约 2 行（底部净空 72px + 计数行隐藏后）。
+   500px 这条线和 searchRowHeights.ts 里的 SHORT_VIEWPORT_QUERY 是
+   同一条，改一边要改另一边，test/unit/app/searchRowHeights.test.ts
+   会读这份 CSS 核对。 */
 @media (max-height: 500px) {
     /* 两个类名叠写：py-5 / sm:py-7 与 lg-safe-* 都是单类规则，叠写才能
-       不管样式表顺序都赢下来。横屏下安全区上下都是 0，丢掉 env() 没损失。 */
+       不管样式表顺序都赢下来。横屏下顶部安全区是 0，但底部安全区不是 0
+       （iPhone 横屏约 21px，Home Indicator）：底部内边距取 max(8px, env)，
+       不能一刀切成 8px，否则「加载更多」会压到 Home Indicator 上。 */
     .search-workspace.search-workspace {
         padding-top: 8px;
-        padding-bottom: 8px;
+        padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
     }
 
     /* header 自身的 gap-5 也是单类规则，父子选择器比它高一级。 */
@@ -687,9 +692,21 @@
 
     .search-kind-label { font-size: 20px; }
 
+    /* 计数行（来源名 + 共 N 条）在矮视口下隐藏：省一行高度。代价是横屏
+       下看不到总数，列表本身不受影响；竖屏恢复显示。 */
+    .search-workspace .search-meta { display: none; }
+
     .search-workspace .search-plane { margin-top: 4px; }
 
     .search-workspace .search-load-more { padding-top: 4px; padding-bottom: 4px; }
 
     .search-flat-button { min-height: 32px; }
+
+    /* 有歌在播时底部净空（MotionValue 行内高度，基线 112px）在这里封顶
+       到 72px：搜索页的纸面盖住了字幕层，挡路的只有浮在搜索页之上的
+       播放条胶囊；横屏宽度进紧凑档，胶囊高 56、底距 16，顶边离底 72px，
+       72px 净空正好把「加载更多」顶到胶囊上面。不封顶的话横屏列表
+       只剩约 1.3 行，边听边搜时原问题原样保留。胶囊被用户往上拖过时
+       封顶仍是 72px，「加载更多」下沿可能轻触抬高的胶囊，属边缘情况。 */
+    .search-workspace .search-bottom-clearance { max-height: 72px; }
 }

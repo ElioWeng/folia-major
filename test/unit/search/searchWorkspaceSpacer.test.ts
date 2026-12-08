@@ -136,6 +136,8 @@ describe('the search page bottom clearance spacer', () => {
         expect(el).not.toBeNull();
         expect(el!.style.height).toBe(`${PLAYER_BOTTOM_BAR_BASE_OFFSET_PX + PLAYER_BOTTOM_BAR_SUBTITLE_CLEARANCE_PX}px`);
         expect(el!.style.height).toBe('112px');
+        // 矮视口下 search.css 用 max-height 把它封顶到 72px：class 是 CSS 规则的挂钩。
+        expect(el!.classList.contains('search-bottom-clearance')).toBe(true);
     });
 
     it('does not exist when nothing is playing', () => {
