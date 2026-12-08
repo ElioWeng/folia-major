@@ -27,7 +27,11 @@ import { createQishuiClient, resolveQishuiApiBase } from './qishui.js';
 export const config = { runtime: 'nodejs' };
 /** 默认的上游调用时限（毫秒）：留在平台默认函数时长之内。 */
 export const DEFAULT_TRACK_TIMEOUT_MS = 8000;
-/** 网易云后端（api-enhanced）默认地址：与 vercel.json 的 /api/netease rewrite 同源。 */
+/**
+ * 网易云后端（api-enhanced）默认地址：与 vercel.json 的 /api/netease rewrite 同源。
+ * 服务端之间才连这个域名：浏览器只调同源 /api/netease，改自定义域名不用改这里；
+ * 要换后端实例时用 `NETEASE_API_BASE` 环境变量。
+ */
 export const DEFAULT_NETEASE_API_BASE = 'https://api-enhanced-pied-rho.vercel.app';
 /** iTunes Lookup 基地址（公开接口，免 key）。 */
 export const ITUNES_LOOKUP_BASE_URL = 'https://itunes.apple.com/lookup';

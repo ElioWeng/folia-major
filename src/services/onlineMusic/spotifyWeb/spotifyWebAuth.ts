@@ -26,11 +26,23 @@ import { navigateThisTabTo, openOutsideLink, opensThroughDesktopApp } from '../.
 /** Spotify 授权端点（accounts.spotify.com）。 */
 export const SPOTIFY_WEB_ACCOUNTS_BASE = 'https://accounts.spotify.com';
 /**
- * 回跳地址的后备值：生产部署域名根路径。正常运行时回跳地址取当前页面的
- * origin（见 `getSpotifyWebRedirectUri`），这个常量只在没有 `window` 的
- * 环境（测试、服务端）里用。
+ * 回跳地址的后备值：只在没有 `window` 的环境（测试、服务端）里用。浏览器里
+ * 回跳地址永远取当前页面的 origin（见 `getSpotifyWebRedirectUri`），换自定义
+ * 域名不用改代码，但要把新域名的根路径登记进 Spotify 开发者应用的 Redirect
+ * URIs，否则登录回跳会被 Spotify 拒绝。`VITE_SPOTIFY_REDIRECT_URI` 能改这个
+ * 后备值；不设时沿用旧的生产域名。
  */
-export const SPOTIFY_WEB_REDIRECT_URI = 'https://folia-major-rho-topaz.vercel.app/';
+const readSpotifyWebRedirectUriFallback = (): string => {
+    const viteEnv = typeof import.meta !== 'undefined' ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env : undefined;
+    const fromVite = viteEnv?.VITE_SPOTIFY_REDIRECT_URI?.trim();
+    if (fromVite) return fromVite;
+    if (typeof process !== 'undefined' && typeof process.env.VITE_SPOTIFY_REDIRECT_URI === 'string' && process.env.VITE_SPOTIFY_REDIRECT_URI.trim()) {
+        return process.env.VITE_SPOTIFY_REDIRECT_URI.trim();
+    }
+    return 'https://folia-major-rho-topaz.vercel.app/';
+};
+
+export const SPOTIFY_WEB_REDIRECT_URI = readSpotifyWebRedirectUriFallback();
 
 /**
  * 这次运行的回跳地址：当前页面的 origin 根路径。Spotify 只认开发者应用里
@@ -38,7 +50,7 @@ export const SPOTIFY_WEB_REDIRECT_URI = 'https://folia-major-rho-topaz.vercel.ap
  * 按 origin 隔离）——写死生产地址时，在预览站上登录会回跳到生产站，那边的
  * localStorage 里没有这次登录的 PKCE 记录，换 token 换不到，登录永远等不到
  * 结果。所以用运行时的 origin，使用前须把该地址登记进 Spotify 开发者应用
- * （预览站：`https://folia-major-git-preview-lg-ui-wengzikang.vercel.app/`）。
+ * （例如自定义域名或预览站的根路径）。
  */
 export const getSpotifyWebRedirectUri = (): string => {
     if (typeof window !== 'undefined' && window.location?.origin) {

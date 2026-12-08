@@ -95,6 +95,14 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(url.searchParams.get('state')).toBe(key);
     });
 
+    it('lets VITE_SPOTIFY_REDIRECT_URI override the no-window redirect fallback', async () => {
+        // 后备值只在没有 window 的环境里用：模块加载时读一次环境变量。
+        vi.stubEnv('VITE_SPOTIFY_REDIRECT_URI', 'https://music.example.com/');
+        vi.resetModules();
+        const fresh = await import('@/services/onlineMusic/spotifyWeb/spotifyWebAuth');
+        expect(fresh.SPOTIFY_WEB_REDIRECT_URI).toBe('https://music.example.com/');
+    });
+
     it('navigates this tab to the authorize page in the web build, and does not open a popup', async () => {
         const navigate = vi.mocked(navigateThisTabTo);
         const open = vi.fn();
