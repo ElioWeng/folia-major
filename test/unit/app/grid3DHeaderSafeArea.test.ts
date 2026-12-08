@@ -22,7 +22,7 @@ describe('首页顶栏的安全区', () => {
     it('Grid3D.tsx 的顶栏挂着 grid3d-header 这个类', () => {
         const tsxPath = fileURLToPath(new URL('../../../src/library/suites/grid/home/Grid3D.tsx', import.meta.url));
         const tsx = readFileSync(tsxPath, 'utf8');
-        expect(tsx).toContain("grid3d-header grid grid-cols-2 lg:grid-cols-3");
+        expect(tsx).toContain('grid3d-header grid grid-cols-2 lg:grid-cols-3');
         expect(tsx).toContain("import './Grid3D.css';");
     });
 });
