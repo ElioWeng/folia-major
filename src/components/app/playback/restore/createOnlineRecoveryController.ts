@@ -1,6 +1,7 @@
 import type { MutableRefObject, RefObject } from 'react';
 import { applyOnlineAudioSourceMetadata } from '../../../../services/onlinePlayback';
 import { isTrialAudioProxyHost, unwrapTrialAudioProxyUrl } from '../../../../services/lyricProxy';
+import { omni } from '../../../../services/onlineMusic/omni';
 import type { SongResult } from '../../../../types';
 import type { AudioQualityPreference } from '../../../../types/onlineMusic';
 import {
@@ -98,6 +99,19 @@ export const getOnlineRecoveryKey = (src: string | null | undefined): string | n
     } catch {
         return src;
     }
+};
+
+// Whether an address the player holds is a trial clip of its song, not a whole
+// track. The address must be one a provider handed out as a clip — through the
+// relay, or straight from the audio CDN — AND the provider's own record must say
+// it is a clip. The host alone cannot tell them apart: a whole NetEase track
+// plays straight from the same CDN host as its trial clip. Where the record has
+// been forgotten (a URL handed out too long ago), this answers false: a recovery
+// then runs the rescue again, which is slow but never wrong.
+export const isTrialPlaybackSource = (src: string | null | undefined): boolean => {
+    if (!src) return false;
+    if (unwrapTrialAudioProxyUrl(src) === null && !isTrialAudioProxyHost(src)) return false;
+    return omni.isPreviewAudioSource(src);
 };
 
 // The file a trial address points at: the last segment of its path, a hash of
@@ -201,8 +215,7 @@ export const createOnlineRecoveryController = ({
                 // then a recovery that itself takes 20 s). A whole track that
                 // failed still gets its rescue: only trials skip it.
                 const failedSrcForTrialCheck = failedSrc || audioElement.currentSrc || audioSrc || '';
-                const failedIsTrial = unwrapTrialAudioProxyUrl(failedSrcForTrialCheck) !== null
-                    || isTrialAudioProxyHost(failedSrcForTrialCheck);
+                const failedIsTrial = isTrialPlaybackSource(failedSrcForTrialCheck);
                 const audioResult = await loadOnlineSongAudio(song, audioQuality, null, {
                     bypassMediaCache,
                     forceRefresh,

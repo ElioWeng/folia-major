@@ -1,11 +1,11 @@
 import type { SongResult } from '../../../types';
 import { distrustCachedSongAudio } from '../../../services/playbackRecovery/mediaCacheGuard';
 import { logOnlineFailure, mediaFailureOf, type OnlineFailure } from '../../../services/onlineMusic/failure/onlineFailureCase';
-import { isTrialAudioProxyHost, unwrapTrialAudioProxyUrl } from '../../../services/lyricProxy';
+import { unwrapTrialAudioProxyUrl } from '../../../services/lyricProxy';
 import type { OnlineFailureStage } from '../../../types/onlineMusic';
 import { getOnlineProviderIdForSong, getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
 import { startOfAskedSong } from './currentSong';
-import type { OnlineRecovery, OnlineRecoveryOptions } from './restore/createOnlineRecoveryController';
+import { isTrialPlaybackSource, type OnlineRecovery, type OnlineRecoveryOptions } from './restore/createOnlineRecoveryController';
 import type { PlaybackFailureSkipOptions } from './start/usePlaybackQueueController';
 
 // src/components/app/playback/handleOnlineMediaFailure.ts
@@ -41,14 +41,17 @@ export const handleOnlineMediaFailure = async ({
     const failedSongKey = getPlaybackSongKey(song);
     // Which leg the failure died at, for the prompt: a trial through the relay
     // is the relay not answering, a trial straight from the CDN is the direct
-    // leg, anything else is the element failing to load the audio. The
+    // leg, anything else is the element failing to load the audio. Whether an
+    // address is a trial is the provider's own record (isTrialPlaybackSource),
+    // not the host: a whole NetEase track plays straight from the same CDN host
+    // as its trial clip, and calling its failure "直连失败" would be wrong. The
     // element's own snapshot goes to the log with it: without the code, the
     // network/ready state and the duration, the next failure like this cannot
     // be told apart from this one. The address itself is never logged: it
     // carries a signature.
-    const stage: OnlineFailureStage = unwrapTrialAudioProxyUrl(failedSrc) !== null
-        ? 'relay'
-        : isTrialAudioProxyHost(failedSrc) ? 'direct' : 'load';
+    const stage: OnlineFailureStage = !isTrialPlaybackSource(failedSrc)
+        ? 'load'
+        : unwrapTrialAudioProxyUrl(failedSrc) !== null ? 'relay' : 'direct';
     let bufferedEndSeconds = 0;
     try {
         const buffered = audioElement.buffered;

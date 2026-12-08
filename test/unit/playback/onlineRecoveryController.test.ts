@@ -23,6 +23,7 @@ import {
     type OnlineRecovery,
 } from '@/components/app/playback/restore/createOnlineRecoveryController';
 import { onlineFailureOf } from '@/services/onlineMusic/failure/onlineFailureCase';
+import { omni } from '@/services/onlineMusic/omni';
 import { askForSong } from '@/components/app/playback/currentSong';
 import type { SongResult } from '@/types';
 
@@ -456,6 +457,10 @@ describe('online playback recovery trial relay fallback', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         loadAudioSourceMock.mockReset();
+        // The fixtures are trial clips: the provider's record has to say so,
+        // or isTrialPlaybackSource answers false for them (as it would for a
+        // whole track from the same host).
+        omni.markAudioSourceAsPreview(relayed(firstTrial));
     });
 
     const relayed = (inner: string) => `https://folia.example/api/lyric-proxy?audioUrl=${encodeURIComponent(inner)}`;
@@ -479,6 +484,7 @@ describe('online playback recovery trial relay fallback', () => {
         // as the same clip.
         const rotatedFailed = 'https://m802.music.126.net/20261208090900/fb68276f9a5dc8797521e3dc90ed5608/jd-musicrep-ts/9963/a54a/da7b/28021374c52e3802699b14645868501e.mp3?vuutv=one';
         const rotatedFresh = 'https://m702.music.126.net/20261208091128/a02895858cd085eadc4ade8a094c4e97/jd-musicrep-ts/9963/a54a/da7b/28021374c52e3802699b14645868501e.mp3?vuutv=two';
+        omni.markAudioSourceAsPreview(relayed(rotatedFailed));
         const { controller } = createController(relayed(rotatedFailed));
         loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: relayed(rotatedFresh) });
 
@@ -508,6 +514,24 @@ describe('online playback recovery trial relay fallback', () => {
         loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: streamUrl('vkey-two') });
 
         await expect(controller.recoverOnlinePlaybackSource({ failedSrc: streamUrl('vkey-one'), autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            null,
+            expect.objectContaining({ allowCrossSourceRescue: true }),
+        );
+    });
+
+    it('still allows the rescue when a NetEase whole track fails on its direct address', async () => {
+        // A whole NetEase track plays straight from the same CDN host as its
+        // trial clip: the host alone must not mark it a trial, or recovery
+        // would skip the rescue and only ever play the 30-second clip.
+        const wholeTrack = 'https://m702.music.126.net/20261208091128/a02895858cd085eadc4ade8a094c4e97/jd-musicrep-ts/9963/a54a/da7b/28021374c52e3802699b14645868501e.mp3?vuutv=whole';
+        const { controller } = createController(wholeTrack);
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: wholeTrack });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: wholeTrack, autoplay: true }))
             .resolves.toEqual({ recovered: true });
         expect(loadAudioSourceMock).toHaveBeenCalledWith(
             expect.anything(),

@@ -4,6 +4,7 @@ import { askForSong, startOfAskedSong } from '@/components/app/playback/currentS
 import type { OnlineRecovery, OnlineRecoveryOptions } from '@/components/app/playback/restore/createOnlineRecoveryController';
 import type { PlaybackFailureSkipOptions } from '@/components/app/playback/start/usePlaybackQueueController';
 import { mediaFailureOf, onlineFailureOf, type OnlineFailure } from '@/services/onlineMusic/failure/onlineFailureCase';
+import { omni } from '@/services/onlineMusic/omni';
 import {
     clearCachedSongAudioDistrust,
     isCachedSongAudioDistrusted,
@@ -128,6 +129,27 @@ describe('handleOnlineMediaFailure', () => {
         expect(deps.skip).toHaveBeenCalledWith(
             mediaFailureOf({ code: 2 }, 'qq', 'load'),
             { failedSongKey: songKey, failedStart: start, retry: expect.any(Function) },
+        );
+    });
+
+    it('says a relayed trial failed at the relay, and a whole track at loading', async () => {
+        const relayedTrial = `https://folia.example/api/lyric-proxy?audioUrl=${encodeURIComponent('https://m702.music.126.net/abc/111.mp3?vuutv=one')}`;
+        omni.markAudioSourceAsPreview(relayedTrial);
+        const deps = setup([{ recovered: false }]);
+        await handle(audioWithError(3), relayedTrial, true, deps);
+        expect(deps.skip).toHaveBeenCalledWith(
+            expect.objectContaining({ case: 'audio-unplayable', facts: expect.objectContaining({ stage: 'relay' }) }),
+            expect.anything(),
+        );
+
+        // A whole NetEase track plays straight from the same CDN host as its
+        // trial clip: its failure is a load failure, not a direct-leg one.
+        const wholeTrack = 'https://m702.music.126.net/abc/111.mp3?vuutv=whole';
+        const deps2 = setup([{ recovered: false }]);
+        await handle(audioWithError(3), wholeTrack, true, deps2);
+        expect(deps2.skip).toHaveBeenCalledWith(
+            expect.objectContaining({ case: 'audio-unplayable', facts: expect.objectContaining({ stage: 'load' }) }),
+            expect.anything(),
         );
     });
 
