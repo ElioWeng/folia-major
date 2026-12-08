@@ -31,7 +31,6 @@ const O = {
     autoUpdate: option(UPDATE, 'enableAutoUpdate', 'options.enableAutoUpdate'),
     updateChannel: option(UPDATE, 'updateChannel', 'options.updateChannel'),
     ponderHints: option(PONDER, 'ponderHintVisibility', 'options.ponderHints'),
-    ponderTouchButton: option(PONDER, 'ponderTouchButton', 'options.ponderTouchButton'),
 };
 
 export const OPTIONS: SettingsOptionDef[] = Object.values(O);
@@ -165,9 +164,6 @@ const GeneralPage: React.FC = () => {
                         ]}
                         onChange={ponder.setPonderHintVisibility}
                     />
-                </Row>
-                <Row option={O.ponderTouchButton} hint={t('options.ponderTouchButtonDesc')}>
-                    <Toggle checked={ponder.showPonderTouchButton} onChange={ponder.setShowPonderTouchButton} />
                 </Row>
             </Group>
         </>

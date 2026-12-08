@@ -5,7 +5,7 @@ import type { PonderSceneScript, PonderTargetDefinition } from '../../../../type
 // 思索自己怎么用。
 //
 // 从 help-page 拆出来的详细说明：入门页只概述思索能做什么，「悬停出提示、长按 G、整页 Ctrl+G、
-// 触屏那颗灯泡、看够了怎么关」这些都是具体操作，属于导航页上的一条，不属于总览。
+// 看够了怎么关」这些都是具体操作，属于导航页上的一条，不属于总览。
 
 const illustration = ONBOARDING_ILLUSTRATION;
 
@@ -54,18 +54,14 @@ const insidePonder: PonderSceneScript = {
 };
 
 /**
- * 第二章：整页的教程，以及触屏上那颗灯泡。
- *
- * 灯泡单独说，因为它只在触屏上存在 —— 桌面上照着找是找不到的，而上一版的文案
- * 把这件事写成了一句附带，读的人只会以为自己没看见。
+ * 第二章：整页的教程。
  */
 const wholePage: PonderSceneScript = {
     id: 'help-page-whole-page',
     titleKey: 'ponder.scenes.helpPageWholePage',
     anchors: illustration,
     steps: [
-        // 这一章不切到 ponder-open：整屏接管的样子上一章末尾刚演过，再演一遍没有新东西，
-        // 而它是整屏替换 —— 切过去之后右下角那颗灯泡就不在画面上了，第二段没法指。
+        // 这一章不切到 ponder-open：整屏接管的样子上一章末尾刚演过，再演一遍没有新东西。
         { kind: 'keypress', id: 'ctrlG', keys: ['Mod G'], at: { anchor: 'page', y: 1, offset: { y: 20 } }, durationMs: 1100, keyframe: true },
         { kind: 'highlight', id: 'markPage', anchor: 'page', intensity: [0, 0.35], durationMs: 460, withPrevious: true },
         {
@@ -74,15 +70,6 @@ const wholePage: PonderSceneScript = {
             pointTo: { anchor: 'page' }, durationMs: 5800, withPrevious: true,
         },
         { kind: 'pause', id: 'readWholePage' },
-
-        { kind: 'highlight', id: 'dimPage', anchor: 'page', intensity: [0.35, 0], durationMs: 400, keyframe: true },
-        { kind: 'highlight', id: 'markBulb', anchor: 'touchBulb', intensity: [0, 0.9], durationMs: 440, withPrevious: true },
-        {
-            kind: 'caption', id: 'touch',
-            textKey: 'ponder.captions.onboarding.touchBulb',
-            pointTo: { anchor: 'touchBulb' }, durationMs: 6200, withPrevious: true,
-        },
-        { kind: 'pause', id: 'readTouch' },
     ],
 };
 

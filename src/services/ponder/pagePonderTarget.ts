@@ -1,6 +1,6 @@
 import { useAppViewStore, type AppView } from '../../stores/useAppViewStore';
 import { usePonderStore } from '../../stores/usePonderStore';
-import { openSettings, useSettingsModalStore, type VisualizerSettingsSection } from '../../stores/useSettingsModalStore';
+import { closeSettings, openSettings, type VisualizerSettingsSection } from '../../stores/useSettingsModalStore';
 import { settingsAnchorSubview, type SettingsAnchorId } from '../../components/modal/settings/navigation/settingsAnchorModel';
 import type { PonderTargetId } from '../../types/ponder';
 
@@ -65,7 +65,7 @@ export const readVisiblePagePonderScope = (): PagePonderScope | null => {
  * 「从头看一遍」。导航页上按 Ctrl+G 才是总览 —— 那一屏声明了 help-page 作为页面 scope。
  */
 export const openPonderNavigation = (): void => {
-    useSettingsModalStore.getState().closeSettings();
+    closeSettings();
     usePonderStore.getState().openNavigation();
 };
 
@@ -93,32 +93,19 @@ export const openVisualizerSettingsFromPonder = (section: VisualizerSettingsSect
     openSettings('options', 'visualizer', section);
 };
 
-/** Opens Ponder for the foremost page and completes the non-dismissible shortcut lesson if present. */
+/** Opens Ponder for the foremost page. */
 export const openCurrentPagePonder = (): PonderTargetId | null => {
-    const modal = useSettingsModalStore.getState();
     const targetId = readCurrentPagePonderTarget();
     if (targetId === null) return null;
-
-    if (modal.isUserGuideModalOpen) {
-        if (typeof __APP_VERSION__ !== 'undefined') {
-            modal.setLastSeenGuideVersion(__APP_VERSION__);
-        }
-        modal.setIsUserGuideModalOpen(false);
-    }
 
     usePonderStore.getState().openPonder(targetId);
     return targetId;
 };
 
-/** Resolves the same target for shortcut feedback, touch and command entry points. */
-export const readCurrentPagePonderTarget = (): PonderTargetId | null => {
-    const modal = useSettingsModalStore.getState();
-    // 第一次那道门是压在首页上的，按页面 scope 解析出来的是海报墙 —— 而它要教的是
-    // 「Folia 大致怎么转」。这一条比页面 scope 优先。
-    return modal.isUserGuideModalOpen
-        ? 'help-page'
-        : resolvePagePonderTarget(
-            useAppViewStore.getState().view,
-            readVisiblePagePonderScope(),
-        );
-};
+/** Resolves the same target for shortcut feedback and command entry points. */
+export const readCurrentPagePonderTarget = (): PonderTargetId | null => (
+    resolvePagePonderTarget(
+        useAppViewStore.getState().view,
+        readVisiblePagePonderScope(),
+    )
+);

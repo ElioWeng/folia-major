@@ -5,18 +5,15 @@ import { resolveStartupExperienceStep } from '../../../src/hooks/useStartupExper
 
 const readyState = {
     isCurrentRelease: true,
-    hasSeenPonder: false,
-    hasFinishedThisRelease: false,
     hasSeenReleaseNotes: false,
     isReleaseNotesOpen: false,
     hasChosenPlaybackEntryView: false,
     needsLibrarySuitePrompt: false,
     isPlaybackEntryViewPromptOpen: false,
-    isPonderOnboardingOpen: false,
 };
 
 describe('startup experience gate', () => {
-    it('orders release notes, playback entry choice, then Ponder onboarding', () => {
+    it('orders release notes, then the playback entry choice, then nothing', () => {
         expect(resolveStartupExperienceStep(readyState)).toBe('release-notes');
 
         expect(resolveStartupExperienceStep({
@@ -28,7 +25,7 @@ describe('startup experience gate', () => {
             ...readyState,
             hasSeenReleaseNotes: true,
             hasChosenPlaybackEntryView: true,
-        })).toBe('ponder');
+        })).toBeNull();
     });
 
     it('waits for each blocking surface to close before advancing', () => {
@@ -40,7 +37,6 @@ describe('startup experience gate', () => {
         expect(resolveStartupExperienceStep({
             ...readyState,
             hasSeenReleaseNotes: true,
-            hasChosenPlaybackEntryView: true,
             isPlaybackEntryViewPromptOpen: true,
         })).toBeNull();
     });
@@ -48,13 +44,13 @@ describe('startup experience gate', () => {
     it('does nothing once the sequence has finished for this release', () => {
         expect(resolveStartupExperienceStep({
             ...readyState,
-            hasSeenPonder: true,
-            hasFinishedThisRelease: true,
+            hasSeenReleaseNotes: true,
+            hasChosenPlaybackEntryView: true,
         })).toBeNull();
     });
 
-    it('shows Ponder only once per install, while each release still gets its notes', () => {
-        const upgraded = { ...readyState, hasChosenPlaybackEntryView: true, hasSeenPonder: true };
+    it('gives each release its notes, while the playback choice stays once per install', () => {
+        const upgraded = { ...readyState, hasChosenPlaybackEntryView: true };
         expect(resolveStartupExperienceStep(upgraded)).toBe('release-notes');
         expect(resolveStartupExperienceStep({ ...upgraded, hasSeenReleaseNotes: true })).toBeNull();
     });
@@ -70,7 +66,7 @@ describe('startup experience gate', () => {
         expect(resolveStartupExperienceStep(owed)).toBe('release-notes');
         expect(resolveStartupExperienceStep({ ...owed, hasSeenReleaseNotes: true })).toBe('playback-entry-view');
         // 答过旧版单页提问、这一版的流程也走完了的老安装：仍然问一次。
-        const answered = { ...owed, hasSeenReleaseNotes: true, hasChosenPlaybackEntryView: true, hasSeenPonder: true, hasFinishedThisRelease: true };
+        const answered = { ...owed, hasSeenReleaseNotes: true, hasChosenPlaybackEntryView: true };
         expect(resolveStartupExperienceStep(answered)).toBe('playback-entry-view');
         // 不是自动弹发版说明的那一版也问。
         expect(resolveStartupExperienceStep({ ...owed, isCurrentRelease: false, hasChosenPlaybackEntryView: true })).toBe('playback-entry-view');

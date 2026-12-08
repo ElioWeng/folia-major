@@ -1089,7 +1089,6 @@ export default {
       "ponder-hints-always": { "title": "思索提示：始终显示", "description": "所有可教学的控件都提示长按 G" },
       "ponder-hints-unseen": { "title": "思索提示：仅未看过的区域", "description": "某个控件的教程看过之后就不再提示它" },
       "ponder-hints-off": { "title": "思索提示：关闭", "description": "不再显示长按 G 的提示" },
-      "ponder-touch-button-toggle": { "title": "触屏思索按钮", "description": "显示或隐藏触屏右上角那颗灯泡" },
       "search-current": { "title": "搜索歌曲", "description": "在当前来源搜索歌曲" },
       "search-local": { "title": "搜索本地歌曲", "description": "搜索本地音乐库" },
       "search-navidrome": { "title": "搜索 Navidrome", "description": "搜索 Navidrome 音乐库" },
@@ -2791,8 +2790,6 @@ export default {
     "ponderHintsAlways": "始终显示",
     "ponderHintsUnseen": "仅未看过的区域",
     "ponderHintsOff": "关闭",
-    "ponderTouchButton": "触屏思索按钮",
-    "ponderTouchButtonDesc": "触屏设备右上角的灯泡。",
     "refresh": "刷新",
     "cacheDetails": "缓存详情",
     "settingsGroupInterface": "界面",
@@ -5955,7 +5952,6 @@ export default {
     "prompt": "我正在使用 GitHub 上的 folia-major 音乐播放器，遇到了一个问题，需要你协助排查。\n\nFolia 使用指南：{{guideUrl}}\nFolia 源码仓库：{{repoUrl}}\n\n请把这些资料作为上下文，结合我接下来描述的问题，帮我判断可能原因并给出处理步骤。如果信息不足，请先询问我需要补充什么，不要直接做不确定的假设。"
   },
   "ponder": {
-    "openPage": "思索当前页面",
     "componentsOnPage": "本页可单独思索的组件",
     "navigation": {
       "title": "思索 · 全部教程",
@@ -6031,13 +6027,6 @@ export default {
       "desktop": "桌面端"
     },
     "noComponentsOnPage": "本页暂时没有单独的组件教程。",
-    "onboarding": {
-      "title": "认识思索模式",
-      "description": "按住 {{mod}} + G，等进度走满，打开当前页面介绍。",
-      "touchDescription": "现在点下面的按钮，打开当前页面的介绍。",
-      "shortcut": "按住 {{mod}} + G",
-      "required": "完成一次页面思索后才能继续。"
-    },
     "allChaptersDone": "全部章节都看完了。",
     "nextChapter": "下一章",
     "nextChapterAuto": "即将进入下一章",
@@ -6910,7 +6899,6 @@ export default {
         "hover": "悬停在按钮或组件上会出现提示。按住 G，进度走满后打开对应教程。",
         "hold": "按住不放，进度走满后打开教程；提前松手会取消。",
         "wholePage": "不想找组件也行：在任意页面上按住 {{mod}} + G，打开的是整页的教程 —— 这一页上有什么、各在哪、能怎么操作。",
-        "touchBulb": "触屏没有悬停，所以用右上角灯泡打开本页教程。它出现几秒后会收起，点右上角可再次唤出。鼠标看不到它是正常的。",
         "mediaKeys": "Windows 用 SMTC，Linux 用 MPRIS；系统媒体键和媒体浮窗都可控制或显示当前歌曲。",
         "inAppTransport": "Space 播放/暂停，{{mod}} + ←/→ 切歌；播放页 ←/→ 快退或快进 5 秒。更多操作用命令窗口。",
         "shortcutK": "{{mod}} + K 打开命令窗口，功能和设置都可直接搜索。",

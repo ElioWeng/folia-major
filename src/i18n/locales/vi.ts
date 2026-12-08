@@ -1089,7 +1089,6 @@ export default {
       "ponder-hints-always": { "title": "Gợi ý Khám phá: Luôn hiển thị", "description": "Hiển thị gợi ý giữ G trên mọi nút điều khiển có hướng dẫn" },
       "ponder-hints-unseen": { "title": "Gợi ý Khám phá: Chỉ nơi chưa xem", "description": "Ngừng gợi ý nút điều khiển khi đã xem hướng dẫn" },
       "ponder-hints-off": { "title": "Gợi ý Khám phá: Tắt", "description": "Không bao giờ hiển thị gợi ý giữ G" },
-      "ponder-touch-button-toggle": { "title": "Nút Khám phá trên màn cảm ứng", "description": "Hiện hoặc ẩn bóng đèn ở góc trên phải trên thiết bị cảm ứng" },
       "search-current": { "title": "Tìm bài hát", "description": "Tìm bài hát trong nguồn hiện tại" },
       "search-local": { "title": "Tìm bài hát nội bộ", "description": "Tìm trong thư viện nội bộ" },
       "search-navidrome": { "title": "Tìm bài hát Navidrome", "description": "Tìm trong thư viện Navidrome" },
@@ -2791,8 +2790,6 @@ export default {
     "ponderHintsAlways": "Luôn hiển thị",
     "ponderHintsUnseen": "Chỉ nơi chưa xem",
     "ponderHintsOff": "Tắt",
-    "ponderTouchButton": "Nút Khám phá cảm ứng",
-    "ponderTouchButtonDesc": "Biểu tượng bóng đèn ở góc trên bên phải trên thiết bị cảm ứng: hiện vài giây khi vào trang và chạm góc đó để mở lại. Khi tắt, chỉ có thể mở Khám phá từ cửa sổ lệnh.",
     "refresh": "Làm mới",
     "cacheDetails": "Chi tiết bộ nhớ đệm",
     "settingsGroupInterface": "Giao diện",
@@ -5955,7 +5952,6 @@ export default {
     "prompt": "Tôi đang dùng trình phát nhạc folia-major trên GitHub và gặp sự cố cần hỗ trợ.\n\nHướng dẫn Folia: {{guideUrl}}\nKho mã nguồn Folia: {{repoUrl}}\n\nHãy dùng các tài liệu này làm ngữ cảnh, sau đó giúp tôi hiểu và giải quyết vấn đề được mô tả tiếp theo. Nếu thiếu thông tin, hãy hỏi tôi cần cung cấp thêm gì trước khi đưa ra phỏng đoán không chắc chắn."
   },
   "ponder": {
-    "openPage": "Khám phá trang này",
     "componentsOnPage": "Thành phần có Khám phá riêng",
     "navigation": {
       "title": "Khám phá · Tất cả hướng dẫn",
@@ -6031,13 +6027,6 @@ export default {
       "desktop": "Desktop"
     },
     "noComponentsOnPage": "Trang này chưa có hướng dẫn thành phần riêng.",
-    "onboarding": {
-      "title": "Khám phá Ponder",
-      "description": "Giữ {{mod}} + G đến khi đầy thanh điều khiển (Capsule) để mở hướng dẫn cho trang hiện tại.",
-      "touchDescription": "Nhấn nút bên dưới để mở hướng dẫn cho trang này.",
-      "shortcut": "Giữ {{mod}} + G",
-      "required": "Thử Khám phá trang một lần để tiếp tục."
-    },
     "allChaptersDone": "Đã xem hết tất cả.",
     "nextChapter": "Chương tiếp",
     "nextChapterAuto": "Tiếp theo",
@@ -6910,7 +6899,6 @@ export default {
         "hover": "Rê chuột vào nút hoặc thành phần bất kỳ, huy hiệu nhỏ sẽ hiện ra cạnh bên cho biết hướng dẫn tương ứng. Giữ phím G đến khi thanh quét đầy để mở hướng dẫn thành phần đó.",
         "hold": "Tiếp tục giữ và thanh quét sẽ lấp đầy từ trái sang phải; khi chạm mốc, bạn sẽ vào hướng dẫn toàn màn hình như màn hình này. Nhả tay sớm sẽ hủy bỏ thao tác.",
         "wholePage": "Không cần tìm từng thành phần: giữ {{mod}} + G ở bất kỳ đâu để xem hướng dẫn cả trang — trang có những gì, vị trí từng mục và các thao tác có thể thực hiện.",
-        "touchBulb": "Màn hình cảm ứng không có thao tác rê chuột, nên biểu tượng bóng đèn ở góc trên bên phải sẽ thay thế và chỉ xuất hiện trên thiết bị cảm ứng (dùng chuột sẽ không thấy). Biểu tượng hiện vài giây khi vào trang rồi tự thu gọn; chạm góc trên bên phải để mở lại.",
         "mediaKeys": "Phát nhạc qua phiên media hệ thống — SMTC trên Windows, MPRIS trên Linux. Phím phát / trước / sau trên bàn phím hoạt động trực tiếp mà không cần chuyển về Folia khi đang dùng cửa sổ khác. Khung media nổi của hệ thống cũng hiển thị bài hát hiện tại.",
         "inAppTransport": "Trong ứng dụng: Space để phát/tạm dừng, {{mod}} + ← / → để chuyển bài. Trên trang phát nhạc, phím mũi tên tua 5 giây. Mọi thao tác khác nằm trong cửa sổ lệnh, hoặc gõ dấu hai chấm trong chế độ thực thi.",
         "shortcutK": "{{mod}} + K mở cửa sổ lệnh. Mọi tìm kiếm tính năng đều nằm ở đây — lệnh và cài đặt đều có thể tìm theo tên, không cần nhớ cấp bậc menu.",

@@ -1089,7 +1089,6 @@ export default {
       "ponder-hints-always": { "title": "Ponder hints: always show", "description": "Show the hold-G hint on every teachable control" },
       "ponder-hints-unseen": { "title": "Ponder hints: only where I have not looked", "description": "Stop hinting a control once its tutorial has been watched" },
       "ponder-hints-off": { "title": "Ponder hints: off", "description": "Never show the hold-G hint" },
-      "ponder-touch-button-toggle": { "title": "Ponder button on touch", "description": "Show or hide the lightbulb in the top-right corner on touch devices" },
       "search-current": { "title": "Search songs", "description": "Search songs in the current source" },
       "search-local": { "title": "Search local songs", "description": "Search local library" },
       "search-navidrome": { "title": "Search Navidrome songs", "description": "Search Navidrome library" },
@@ -2791,8 +2790,6 @@ export default {
     "ponderHintsAlways": "Always show",
     "ponderHintsUnseen": "Only where I have not looked yet",
     "ponderHintsOff": "Off",
-    "ponderTouchButton": "Ponder button on touch",
-    "ponderTouchButtonDesc": "The lightbulb in the top-right corner on touch devices.",
     "refresh": "Refresh",
     "cacheDetails": "Cache Details",
     "settingsGroupInterface": "Interface",
@@ -5955,7 +5952,6 @@ export default {
     "prompt": "I am using the folia-major music player on GitHub and need help with a problem.\n\nFolia Guide: {{guideUrl}}\nFolia repository: {{repoUrl}}\n\nPlease use these references as context, then help me understand and solve the problem I describe next. If any information is missing, ask what I should provide before making uncertain assumptions."
   },
   "ponder": {
-    "openPage": "Ponder this page",
     "componentsOnPage": "Components with their own Ponder",
     "navigation": {
       "title": "Ponder \u00b7 All tutorials",
@@ -6031,13 +6027,6 @@ export default {
       "desktop": "Desktop"
     },
     "noComponentsOnPage": "No separate component guides on this page yet.",
-    "onboarding": {
-      "title": "Meet Ponder",
-      "description": "Hold {{mod}} + G now until the capsule fills, and the guide for the page you are on opens.",
-      "touchDescription": "Tap the button below now to open the guide for this page.",
-      "shortcut": "Hold {{mod}} + G",
-      "required": "Try the page Ponder once to continue."
-    },
     "allChaptersDone": "That is all of them.",
     "nextChapter": "Next chapter",
     "nextChapterAuto": "Up next",
@@ -6910,7 +6899,6 @@ export default {
         "hover": "Rest the pointer on one of the less obvious buttons or components and a small badge appears beside it, naming the tutorial it would open. Hold G until the wipe fills and that component\u2019s tutorial starts.",
         "hold": "Keep holding and the wipe fills the capsule from left to right; when it reaches the end you are inside that component\u2019s tutorial \u2014 a full screen like this one. Let go too early and it cancels with nothing happening.",
         "wholePage": "You do not have to find a component: hold {{mod}} + G anywhere and you get the whole page \u2014 what is on it, where each thing sits, what you can do with it.",
-        "touchBulb": "A touch screen has no hover, so that whole route is unavailable. In its place is this lightbulb in the top-right corner, and it only appears on touch devices \u2014 not finding it with a mouse is expected. It shows itself for a few seconds when you land or change pages and then folds away so it is not in the way; tap the top-right corner to call it back.",
         "mediaKeys": "Playback goes through the system media session \u2014 SMTC on Windows, MPRIS on Linux. That means the play / previous / next keys on your keyboard work directly, so you never have to switch back to Folia while you are working in another window. The system media popup shows the current track too.",
         "inAppTransport": "Inside the app: Space plays and pauses, {{mod}} + \u2190 / \u2192 move between tracks. On the player page the bare arrow keys seek five seconds. Everything else lives in the command window, or a colon away in execute mode.",
         "shortcutK": "{{mod}} + K opens the command window. Folia keeps the whole of \u201cfinding a feature\u201d in here \u2014 commands and settings are both searchable by name, so you never have to remember which level something is filed under.",

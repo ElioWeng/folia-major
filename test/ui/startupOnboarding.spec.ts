@@ -92,7 +92,7 @@ test('the two-page prompt moves back and forth and writes each pick as it is mad
     expect(await requestPrompt(page)).toBe(false);
 });
 
-test('a fresh install is asked after the release notes, and the sequence moves on to Ponder', async ({ page }) => {
+test('a fresh install is asked after the release notes, and nothing else follows', async ({ page }) => {
     await boot(page, ({ guideKey, releaseKey, appVersion }) => {
         localStorage.removeItem(guideKey);
         localStorage.removeItem('library_suite_prompt_seen');
@@ -108,7 +108,8 @@ test('a fresh install is asked after the release notes, and the sequence moves o
     expect(await storageOf(page, 'playback_entry_view_chosen')).toBe('true');
     // 没点过卡片也算选了：关掉时把生效的界面（测试构建钉在 grid）记下来，之后改初始选择不会把人带走。
     expect(await storageOf(page, 'library_suite')).toBe('grid');
-    await expect(page.getByTestId('ponder-onboarding')).toBeVisible();
+    // 启动顺序到这里就结束了：思索那道门已经去掉，不再弹出。
+    await expect(page.getByTestId('ponder-onboarding')).toHaveCount(0);
 });
 
 test('an install that answered the old single-page prompt is asked for the library interface once, whatever the release', async ({ page }) => {

@@ -1,8 +1,7 @@
 import { create } from 'zustand';
-import { getStoredString, removeStoredKey, setStoredString } from './storagePrimitives';
+import { getStoredString } from './storagePrimitives';
 import { isPonderHintVisibility, type PonderHintVisibility, type PonderTargetId } from '../types/ponder';
 import { parsePonderSeen, serializePonderSeen, withPonderSeen } from '../utils/ponder/ponderSeenRecord';
-import { parseTouchButtonPosition, serializeTouchButtonPosition, type PonderTouchButtonPosition } from '../utils/ponder/ponderTouchButtonPosition';
 
 // src/stores/usePonderStore.ts
 // 「思索」教程的会话状态与设置。
@@ -12,8 +11,6 @@ import { parseTouchButtonPosition, serializeTouchButtonPosition, type PonderTouc
 // 的 MotionValue、WAAPI 动画和 anime 的 timeline 里，一个都不许经过 React state。
 
 const PONDER_HINT_VISIBILITY_STORAGE_KEY = 'ponder_hint_visibility';
-const PONDER_TOUCH_BUTTON_STORAGE_KEY = 'ponder_touch_button';
-const PONDER_TOUCH_BUTTON_POSITION_KEY = 'ponder_touch_button_position';
 const PONDER_SEEN_STORAGE_KEY = 'folia_ponder_seen';
 
 const readStoredVisibility = (): PonderHintVisibility => {
@@ -24,38 +21,6 @@ const readStoredVisibility = (): PonderHintVisibility => {
         // getStoredString 只挡 SSR，不挡隐私模式下 getItem 直接抛。
         // 这里必须自己兜住：读设置失败不该让整个 store 模块导入失败。
         return 'unseen';
-    }
-};
-
-/**
- * 触屏上那颗思索按钮显不显示。默认显示。
- *
- * 它是触屏用户唯一的入口（没有悬停，也没有 Ctrl+G），所以默认不能关；但它确实是一颗
- * 浮在界面之上的常驻按钮，不想要的人必须能彻底关掉，而不是只能忍它露那几秒。
- */
-const readStoredTouchButton = (): boolean => {
-    try {
-        return getStoredString(PONDER_TOUCH_BUTTON_STORAGE_KEY, 'on') !== 'off';
-    } catch {
-        return true;
-    }
-};
-
-/**
- * 触屏思索按钮被拖到哪了（视口比例）。null 是没拖过，落在右上角默认位。
- *
- * 只在拖完松开那一下写：拖动过程里的每一帧位置只在组件自己的 state 里，不进 store
- *（这个文件头有言在先：每帧值不许进来）。
- */
-const readStoredTouchButtonPosition = (): PonderTouchButtonPosition | null => {
-    if (typeof window === 'undefined') {
-        return null;
-    }
-    try {
-        return parseTouchButtonPosition(getStoredString(PONDER_TOUCH_BUTTON_POSITION_KEY, ''));
-    } catch {
-        // getStoredString 只挡 SSR，不挡隐私模式下 getItem 直接抛：当作没拖过，宁可回默认位也不要让功能整个消失。
-        return null;
     }
 };
 
@@ -81,9 +46,6 @@ type PonderState = {
     isPaused: boolean;
     seenTargetIds: ReadonlySet<string>;
     ponderHintVisibility: PonderHintVisibility;
-    showPonderTouchButton: boolean;
-    /** 触屏思索按钮被拖到哪了（视口比例）；null 是没拖过，落在右上角默认位。 */
-    touchButtonPosition: PonderTouchButtonPosition | null;
     /** 思索导航页开着没有。帮助页那颗按钮开的就是它。 */
     isNavigationOpen: boolean;
 
@@ -95,9 +57,6 @@ type PonderState = {
     setPaused: (paused: boolean) => void;
     markPonderSeen: (targetId: PonderTargetId) => void;
     setPonderHintVisibility: (visibility: PonderHintVisibility) => void;
-    setShowPonderTouchButton: (show: boolean) => void;
-    /** 拖完松开才调：把按钮的新位置落盘（null 是清掉，回右上角默认位）。 */
-    setTouchButtonPosition: (position: PonderTouchButtonPosition | null) => void;
     openNavigation: () => void;
     closeNavigation: () => void;
 };
@@ -108,8 +67,6 @@ export const usePonderStore = create<PonderState>((set, get) => ({
     isPaused: false,
     seenTargetIds: readStoredSeen(),
     ponderHintVisibility: readStoredVisibility(),
-    showPonderTouchButton: readStoredTouchButton(),
-    touchButtonPosition: readStoredTouchButtonPosition(),
     isNavigationOpen: false,
 
     setHoveredTargetId: targetId => {
@@ -162,34 +119,10 @@ export const usePonderStore = create<PonderState>((set, get) => ({
     openNavigation: () => set({ isNavigationOpen: true }),
 
     closeNavigation: () => set({ isNavigationOpen: false }),
-
-    setShowPonderTouchButton: show => {
-        set({ showPonderTouchButton: show });
-        try {
-            localStorage.setItem(PONDER_TOUCH_BUTTON_STORAGE_KEY, show ? 'on' : 'off');
-        } catch {
-            // 同上。
-        }
-    },
-
-    setTouchButtonPosition: position => {
-        set({ touchButtonPosition: position });
-        try {
-            if (position === null) {
-                removeStoredKey(PONDER_TOUCH_BUTTON_POSITION_KEY);
-            } else {
-                setStoredString(PONDER_TOUCH_BUTTON_POSITION_KEY, serializeTouchButtonPosition(position));
-            }
-        } catch {
-            // 同上：设置不落盘也不该让当前会话失效。
-        }
-    },
 }));
 
 /** 设置面板与命令面板共用的一次性订阅。 */
 export const selectPonderSettingsSnapshot = (state: PonderState) => ({
     ponderHintVisibility: state.ponderHintVisibility,
     setPonderHintVisibility: state.setPonderHintVisibility,
-    showPonderTouchButton: state.showPonderTouchButton,
-    setShowPonderTouchButton: state.setShowPonderTouchButton,
 });
