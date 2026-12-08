@@ -1,0 +1,18 @@
+/* src/library/suites/grid/home/Grid3D.css
+   首页顶栏的安全区：viewport-fit=cover + 添加到主屏幕的独立应用模式下，
+   页面顶到状态栏 / 灵动岛下面；顶栏只留 p-4 / lg:p-8 的内边距，标志、
+   设置和搜索框会被状态栏盖住（竖屏只剩页签那排看得见，顶部是一大片
+   黑乎乎的模糊区域）。顶部内边距改成“原来那份 + 安全区”，和搜索页
+   的 lg-safe-top-pad 是同一招；浏览器里安全区是 0，什么都不变。
+   双类名叠写：p-4 / lg:p-8 也是单类规则，叠写才能不管样式表顺序都
+   赢下来。 */
+
+.grid3d-header.grid3d-header {
+    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+}
+
+@media (min-width: 1024px) {
+    .grid3d-header.grid3d-header {
+        padding-top: calc(2rem + env(safe-area-inset-top, 0px));
+    }
+}

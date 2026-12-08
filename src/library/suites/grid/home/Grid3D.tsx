@@ -8,6 +8,7 @@ import { SongResult, LocalSong, LocalPlaylist, LocalLibraryGroup, Theme, type St
 import LocalGrid3DView from './LocalGrid3DView';
 import NavidromeGrid3DView from './NavidromeGrid3DView';
 import { useGrid3DTabKeys } from './useGrid3DTabKeys';
+import './Grid3D.css';
 import DesktopGrid3DSurface from './DesktopGrid3DSurface';
 import OnlineProviderAccountlessPanel from '../account/OnlineProviderAccountlessPanel';
 import HomeLoginPanel from '../../../../components/login/HomeLoginPanel';
@@ -308,7 +309,7 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                     「最近播放」约 460px）比它那一栏 1fr 宽，会漫到右边的搜索框上
                     把它盖住；这个宽度段先用两排的手机布局（搜索在第一排右边，
                     页签整排在第二排），到 lg 再三栏并排。 */}
-                <div className="grid grid-cols-2 lg:grid-cols-3 items-center w-full max-w-7xl mx-auto p-4 lg:p-8 gap-y-4 lg:gap-y-0">
+                <div className="grid3d-header grid grid-cols-2 lg:grid-cols-3 items-center w-full max-w-7xl mx-auto p-4 lg:p-8 gap-y-4 lg:gap-y-0">
                     {/* Left title and settings */}
                     <div className="flex items-center justify-start order-1 lg:order-none">
                         <h1 className="text-2xl font-bold tracking-tight opacity-90 flex items-center gap-3">
