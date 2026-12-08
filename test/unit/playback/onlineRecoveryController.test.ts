@@ -541,6 +541,25 @@ describe('online playback recovery trial relay fallback', () => {
         );
     });
 
+    it('does not run the cross-source rescue again when a direct trial fails', async () => {
+        // A trial playing straight from the CDN (the desktop path, or after
+        // the relay fallback) is still a trial: the provider's record says
+        // so, even though the address is not a relay.
+        omni.markAudioSourceAsPreview(firstTrial);
+        const { controller } = createController(firstTrial);
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: relayed(firstTrial) });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: firstTrial, autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            null,
+            expect.objectContaining({ allowCrossSourceRescue: false }),
+        );
+        expect(setAudioSrcMock).toHaveBeenCalledWith(relayed(firstTrial));
+    });
+
     it('keeps the relayed address when the failure was on the direct address', async () => {
         const { controller } = createController(firstTrial);
         const freshRelayed = relayed('https://m702.music.126.net/abc/111.mp3?vuutv=three');
