@@ -34,7 +34,8 @@ export const DEFAULT_TRACK_TIMEOUT_MS = 8000;
 /**
  * 网易云后端（api-enhanced）默认地址：与 vercel.json 的 /api/netease rewrite 同源。
  * 服务端之间才连这个域名：浏览器只调同源 /api/netease，改自定义域名不用改这里；
- * 要换后端实例时用 `NETEASE_API_BASE` 环境变量。
+ * 要换后端实例时 `NETEASE_API_BASE` 与 vercel.json 里 /api/netease 的 rewrite 目标同步改，
+ * 只改一处会让同源 /api/netease 仍指旧实例（vercel.json 不支持环境变量插值）。
  */
 export const DEFAULT_NETEASE_API_BASE = 'https://api-enhanced-pied-rho.vercel.app';
 

@@ -103,6 +103,16 @@ describe('Spotify Web browser-direct PKCE', () => {
         expect(fresh.SPOTIFY_WEB_REDIRECT_URI).toBe('https://music.example.com/');
     });
 
+    it('falls back to the production default when VITE_SPOTIFY_REDIRECT_URI is empty or blank', async () => {
+        // 空串或纯空白都不算一次有效的覆盖：后备值沿用生产默认值。
+        for (const stubbed of ['', '   ']) {
+            vi.stubEnv('VITE_SPOTIFY_REDIRECT_URI', stubbed);
+            vi.resetModules();
+            const fresh = await import('@/services/onlineMusic/spotifyWeb/spotifyWebAuth');
+            expect(fresh.SPOTIFY_WEB_REDIRECT_URI).toBe('https://folia-major-rho-topaz.vercel.app/');
+        }
+    });
+
     it('navigates this tab to the authorize page in the web build, and does not open a popup', async () => {
         const navigate = vi.mocked(navigateThisTabTo);
         const open = vi.fn();
