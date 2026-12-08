@@ -6328,8 +6328,7 @@ export default {
       "onboarding": {
         "page": "一页界面",
         "component": "指针停着的那个组件",
-        "capsule": "悬停提示",
-        "touchBulb": "触屏上的思索按钮"
+        "capsule": "悬停提示"
       },
       "gridActionButton": {
         "page": "集合页",

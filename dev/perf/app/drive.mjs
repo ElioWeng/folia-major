@@ -21,7 +21,6 @@ export const KEYS = {
 export const AT = {
     releaseNotesClose: { selector: '[data-testid=release-notes-close]' },
     useThisView: { selector: 'button', text: 'Use this', exact: true },
-    ponderOpen: { selector: '[data-testid=ponder-onboarding-open-button]' },
     ponderStage: { selector: '[data-testid=ponder-stage]' },
     folderTab: { selector: 'button', label: 'Folder', text: 'Folder', exact: true },
     importFolder: { selector: 'button', text: 'Import Folder', exact: true },
@@ -100,9 +99,9 @@ export const waitFor = (page, query, options = {}) => waitUntil(() => isThere(pa
 export const waitGone = (page, query, options = {}) => waitUntil(async () => !(await isThere(page, query)), { what: `${JSON.stringify(query)} to go`, ...options });
 
 /**
- * A new user's first minutes: the release notes, the choice of the view Play opens (the default,
- * the visualizer, is kept) and the Ponder introduction. Each is answered the way a person would,
- * so the profile that is measured afterwards is one that has been used.
+ * A new user's first minutes: the release notes and the choice of the view Play opens (the default,
+ * the visualizer, is kept). Each is answered the way a person would, so the profile that is measured
+ * afterwards is one that has been used. If the Ponder introduction is showing anyway, it is left with Escape.
  */
 export const passFirstRun = async (page) => {
     const done = [];
@@ -117,10 +116,6 @@ export const passFirstRun = async (page) => {
         } else if (await isThere(page, AT.ponderStage)) {
             await page.press(KEYS.escape);
             done.push('Ponder introduction left');
-        } else if (await isThere(page, AT.ponderOpen)) {
-            await clickOn(page, AT.ponderOpen);
-            await waitFor(page, AT.ponderStage);
-            done.push('Ponder introduction opened');
         } else {
             quietRounds += 1;
             await sleep(500);

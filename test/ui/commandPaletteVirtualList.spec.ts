@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/commandPaletteVirtualList.spec.ts
 // 「全部命令」列表的虚拟化：既要证明它真的只渲染可视区（否则虚拟化白做），
@@ -8,15 +8,14 @@ import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../he
 // 尺寸不变由 commandPaletteSizing.spec.ts 单独守，这里不重复。
 
 const seedApp = async (page: Page) => {
-    await page.addInitScript(([version, guideKey]) => {
+    await page.addInitScript(() => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'zh-CN');
         localStorage.setItem('open_player_on_launch', 'true');
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY] as const);
+    });
 
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });

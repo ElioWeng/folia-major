@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/modVisualizerRemount.spec.ts
 // A mod visualizer mounts once per song, not once per host re-render. For a song without lyrics the
@@ -10,14 +10,13 @@ import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../he
 const SONG = { id: 1, name: 'Instrumental', artists: [{ id: 10, name: 'Alpha' }], album: { id: 20, name: 'Album' }, durationMs: 180_000 };
 
 test('does not remount a mod visualizer when the player UI changes on a lyric-less song', async ({ page }) => {
-    await page.addInitScript(([version, guideKey]) => {
+    await page.addInitScript(() => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'en');
         localStorage.setItem('open_player_on_launch', 'true');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY] as const);
+    });
     // Every lyric request comes back empty: the song has no lyrics.
     await page.route('**/__mock_netease__/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
 

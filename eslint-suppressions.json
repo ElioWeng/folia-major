@@ -12147,7 +12147,7 @@
   },
   "test/ui/helpers/appFixtures.ts": {
     "@stylistic/indent": {
-      "count": 546
+      "count": 540
     }
   },
   "test/ui/interactionSettingsSection.spec.ts": {

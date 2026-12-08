@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/panelControlsTab.spec.ts
 // 覆盖播放面板控制页的模式取景器：箭头步进、完整列表入口，以及步进经过商籁时不再被拦截。
@@ -11,9 +11,7 @@ const readVisualizerMode = (page: import('@playwright/test').Page) => page.evalu
 });
 
 const openPlayerPage = async (page: import('@playwright/test').Page, bottomBarOffset = 32) => {
-    await page.addInitScript(({ version, guideKey, offset }: {
-        version: string;
-        guideKey: string;
+    await page.addInitScript(({ offset }: {
         offset: number;
     }) => {
         localStorage.clear();
@@ -23,10 +21,7 @@ const openPlayerPage = async (page: import('@playwright/test').Page, bottomBarOf
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
         localStorage.setItem('player_bottom_bar_offset', String(offset));
-        localStorage.setItem(guideKey, version);
     }, {
-        version: APP_VERSION,
-        guideKey: GUIDE_VERSION_STORAGE_KEY,
         offset: bottomBarOffset,
     });
     await page.route('**/__mock_netease__/**', async (route) => {

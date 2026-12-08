@@ -37,7 +37,7 @@ exports[`the stand-ins as recorded before the size table was split > every kind 
   "plain": "69 6029847452b9ed7a",
   "player-bar": "9878 8369613673b8d15a",
   "player-page": "11179 fbf778a9d20e3722",
-  "ponder-onboarding": "7367 2b2199b515547966",
+  "ponder-onboarding": "6657 ee9eea147196ceb2",
   "queue": "5161 e988e43076c8dca9",
   "queue-command": "14789 686c83b948331de6",
   "queue-settings": "1433 56ebafde7ee8f8fe",
@@ -5396,14 +5396,8 @@ exports[`the stand-ins as recorded before the size table was split > every size 
     "topBar": {
       "height": 0.09,
       "left": 0.05,
-      "right": 0.17,
+      "right": 0.05,
       "top": 0.05,
-    },
-    "touchBulb": {
-      "right": 0.035,
-      "square": true,
-      "top": 0.05,
-      "width": 0.075,
     },
   },
   "QUEUE_COMMAND_GEOMETRY": {

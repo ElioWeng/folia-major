@@ -1,5 +1,4 @@
 import { test as base } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY } from '../helpers/appState';
 
 // test/component/fixtures.ts
 
@@ -14,14 +13,13 @@ import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY } from '../helpers/appState';
  */
 export const test = base.extend<{ seededStorage: void }>({
     seededStorage: [async ({ page }, use) => {
-        await page.addInitScript(([version, guideKey]) => {
+        await page.addInitScript(() => {
             localStorage.clear();
             localStorage.setItem('folia_app_language', 'en');
             localStorage.setItem('static_mode', 'true');
-            localStorage.setItem(guideKey, version);
             // 首启提问的「资料库界面」页每个安装问一次、不看版本：种成已问过。
             localStorage.setItem('library_suite_prompt_seen', 'true');
-        }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY]);
+        });
         await use();
     }, { auto: true }],
 });

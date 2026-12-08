@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installBaseState, mockNeteaseApi, openApp } from './helpers/appFixtures';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY } from '../helpers/appState';
+import { APP_VERSION } from '../helpers/appState';
 
 // test/ui/startupOnboarding.spec.ts
 // 首启引导的两页提问（2026-10-10）：第 1 页选资料库界面（Grid / Bravais，2026-11-12 起再加列表与瀑布流，
@@ -30,11 +30,11 @@ const runsStartupSequence = (page: Page) => page.evaluate(async (appVersion) => 
     return USER_GUIDE_AUTO_OPEN_VERSION === appVersion;
 }, APP_VERSION);
 
-/** 起应用；`seed` 在基础状态之后再改 localStorage（基础状态把思索引导记成当前版本已看过，启动顺序因此不动）。 */
-const boot = async (page: Page, seed?: (keys: { guideKey: string; releaseKey: string; appVersion: string }) => void) => {
+/** 起应用；`seed` 在基础状态之后再改 localStorage（例如去掉已答标记，让提问重新弹出）。 */
+const boot = async (page: Page, seed?: (keys: { releaseKey: string; appVersion: string }) => void) => {
     await installBaseState(page, { neteaseMode: 'guest' });
     if (seed) {
-        await page.addInitScript(seed, { guideKey: GUIDE_VERSION_STORAGE_KEY, releaseKey: RELEASE_NOTES_SEEN_KEY, appVersion: APP_VERSION });
+        await page.addInitScript(seed, { releaseKey: RELEASE_NOTES_SEEN_KEY, appVersion: APP_VERSION });
     }
     await mockNeteaseApi(page, 'guest');
     await openApp(page);
@@ -93,8 +93,7 @@ test('the two-page prompt moves back and forth and writes each pick as it is mad
 });
 
 test('a fresh install is asked after the release notes, and nothing else follows', async ({ page }) => {
-    await boot(page, ({ guideKey, releaseKey, appVersion }) => {
-        localStorage.removeItem(guideKey);
+    await boot(page, ({ releaseKey, appVersion }) => {
         localStorage.removeItem('library_suite_prompt_seen');
         localStorage.setItem(releaseKey, appVersion);
     });

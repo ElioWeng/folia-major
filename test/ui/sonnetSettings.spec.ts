@@ -1,20 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { APP_VERSION, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/sonnetSettings.spec.ts
 // Verifies entering Sonnet from the real settings UI and the visibility tuning controls it exposes.
 
-// 新功能弹窗只在 lastSeenGuideVersion 不等于当前版本时弹出，会挡住所有点击。
-// 直接读 package.json 对齐版本号，避免每次发版都要回来改这里。
 test('enters Sonnet from settings and exposes its layer controls', async ({ page }) => {
-    await page.addInitScript((version) => {
+    await page.addInitScript(() => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'en');
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem('folia_last_seen_ponder_onboarding_version', version);
-    }, APP_VERSION);
+    });
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });

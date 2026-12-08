@@ -6328,8 +6328,7 @@ export default {
       "onboarding": {
         "page": "Satu halaman aplikasi",
         "component": "Komponen di bawah penunjuk",
-        "capsule": "Petunjuk hover",
-        "touchBulb": "Tombol Ponder untuk layar sentuh"
+        "capsule": "Petunjuk hover"
       },
       "gridActionButton": {
         "page": "Halaman koleksi",

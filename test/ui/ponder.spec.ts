@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/ponder.spec.ts
 // 思索在真实应用里的验证。这里只做 probe 做不到的那部分：
@@ -10,9 +10,7 @@ import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../he
 // 但「选择器在真实 DOM 里确实命中」只有把应用跑起来才知道，这就是本文件存在的理由。
 
 const openPlayerPage = async (page: Page, slots?: { primary: string; secondary: string }) => {
-    await page.addInitScript(({ version, guideKey, slotPair }: {
-        version: string;
-        guideKey: string;
+    await page.addInitScript(({ slotPair }: {
         slotPair?: { primary: string; secondary: string };
     }) => {
         localStorage.clear();
@@ -21,12 +19,11 @@ const openPlayerPage = async (page: Page, slots?: { primary: string; secondary: 
         localStorage.setItem('open_player_on_launch', 'true');
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
         if (slotPair) {
             localStorage.setItem('player_control_slot_primary', slotPair.primary);
             localStorage.setItem('player_control_slot_secondary', slotPair.secondary);
         }
-    }, { version: APP_VERSION, guideKey: GUIDE_VERSION_STORAGE_KEY, slotPair: slots });
+    }, { slotPair: slots });
 
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });

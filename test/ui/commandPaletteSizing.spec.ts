@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/commandPaletteSizing.spec.ts
 // 命令面板同时是携带 UI 的命令（surface）的画布，所以面板的外框尺寸是一条硬契约：
@@ -33,16 +33,15 @@ const NO_PINNED_COMMANDS: PinnedSlots = [null, null, null];
  * （见最后一条用例），但基线仍然显式钉死这个状态，免得将来结构一变就冒出和虚拟化毫无关系的抖动。
  */
 const seedApp = async (page: Page, pinnedCommandIds: PinnedSlots) => {
-    await page.addInitScript(([version, guideKey, pinnedKey, pinned]) => {
+    await page.addInitScript(([pinnedKey, pinned]) => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'zh-CN');
         localStorage.setItem('open_player_on_launch', 'true');
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
         localStorage.setItem(pinnedKey, JSON.stringify(pinned));
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY, PINNED_COMMANDS_STORAGE_KEY, pinnedCommandIds] as const);
+    }, [PINNED_COMMANDS_STORAGE_KEY, pinnedCommandIds] as const);
 
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });

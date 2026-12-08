@@ -27,10 +27,9 @@ const onIllustration = (rect: PonderRelativeRect, labelKey: string): PonderAncho
     { kind: 'relative', from: 'page', rect, role: 'region', labelKey }
 );
 
-/** 那张讲思索本身的示意图，加上图里三处可以被指到的东西。 */
+/** 那张讲思索本身的示意图，加上图里两处可以被指到的东西。 */
 export const ONBOARDING_ILLUSTRATION: Record<string, PonderAnchorSource> = {
     ...onboardingSurface('ponder.anchors.onboarding.page', 'ponder-onboarding'),
     component: onIllustration(O.cardC, 'ponder.anchors.onboarding.component'),
     capsule: onIllustration(O.capsule, 'ponder.anchors.onboarding.capsule'),
-    touchBulb: onIllustration(O.touchBulb, 'ponder.anchors.onboarding.touchBulb'),
 };

@@ -9,7 +9,7 @@ import type { PonderSurfaceDeclarations } from '../surfaceDeclarations';
 // 入门教程的示意图：思索自己是怎么用的。
 //
 // 它不对应任何一个真实页面。入门教程要讲的是一套机制 —— 指针停在某个组件上会浮出提示、
-// 按住 G 打开它、触屏上换成右下角那颗灯泡 —— 而这套机制没有「所在页面」可言。
+// 按住 G 打开它 —— 而这套机制没有「所在页面」可言。
 // 之前这里借用的是通用页面轮廓，图上只有几个色块，字幕等于对着空白念。
 
 type PonderOnboardingSurfaceProps = {
@@ -94,19 +94,6 @@ const PonderOnboardingSurface: React.FC<PonderOnboardingSurfaceProps> = ({
     <div className="absolute inset-0 overflow-hidden" data-ponder-onboarding-structure>
         <PonderSurfaceBase registerStateNode={registerStateNode}>
             <PageShell accent={accent} line={line} outline={outline} />
-            {/* 图上始终画出来：真实那颗露四秒就收，但示意图要能一直被指着讲。 */}
-            <span
-                data-ponder-onboarding-touch-bulb
-                className="flex items-center justify-center rounded-full border"
-                style={{
-                    ...relativeRectStyle(G.touchBulb),
-                    borderColor: outline,
-                    backgroundColor: 'rgba(24,24,27,0.88)',
-                    color: accent,
-                }}
-            >
-                <Lightbulb className="h-1/2 w-1/2" />
-            </span>
         </PonderSurfaceBase>
 
         {/* 指针停满 600ms：胶囊浮在那个组件旁边。 */}

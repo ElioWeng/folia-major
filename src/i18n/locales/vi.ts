@@ -6328,8 +6328,7 @@ export default {
       "onboarding": {
         "page": "Trang ứng dụng",
         "component": "Thành phần dưới con trỏ",
-        "capsule": "Gợi ý rê chuột",
-        "touchBulb": "Nút Khám phá cảm ứng"
+        "capsule": "Gợi ý rê chuột"
       },
       "gridActionButton": {
         "page": "Trang bộ sưu tập",

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/cursorAutoHide.spec.ts
 // 播放页空闲时的指针隐藏。它没有自己的计时器，跟着控制栏的自动隐藏状态走，所以这里验的是
@@ -19,18 +19,17 @@ const readCursor = (page: Page, locator: ReturnType<typeof surface>) => locator.
 
 /** 播放页 + 控制栏自动隐藏模式；`cursorEnabled` 为 false 时预置附加开关为关。 */
 const openPlayerPage = async (page: Page, cursorEnabled: boolean) => {
-    await page.addInitScript(([version, guideKey, cursor]) => {
+    await page.addInitScript(([cursor]) => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'zh-CN');
         localStorage.setItem('open_player_on_launch', 'true');
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
         localStorage.setItem('auto_hide_player_chrome', 'true');
         localStorage.setItem('player_chrome_visibility_mode', 'auto-hide');
         localStorage.setItem('auto_hide_cursor_with_player_chrome', String(cursor));
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY, cursorEnabled] as const);
+    }, [cursorEnabled] as const);
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });

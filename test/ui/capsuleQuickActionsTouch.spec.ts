@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/capsuleQuickActionsTouch.spec.ts
 // 手机上胶囊上方那排命令：手指没有悬停，播放页上点开胶囊、或者一暂停就直接浮出，4 秒没碰连胶囊一起收起，
@@ -15,15 +15,14 @@ const SONGS = [
 const openPlayerWithSong = async (page: Page) => {
     // 假时钟照常走，只在要看 4 秒那一下时快进，不按真实时间等。
     await page.clock.install();
-    await page.addInitScript(([version, guideKey]) => {
+    await page.addInitScript(() => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'zh-CN');
         localStorage.setItem('open_player_on_launch', 'true');
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY] as const);
+    });
     await page.route('**/__mock_netease__/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     await page.goto('/');
     await waitForAppMounted(page);

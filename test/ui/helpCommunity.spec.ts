@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/helpCommunity.spec.ts
 // 帮助页的「加入社区」：一颗胶囊，点开在 Discord 与 QQ 自助交流群之间选。Discord 打开邀请链接；
@@ -11,12 +11,11 @@ const DISCORD_INVITE_URL = 'https://discord.com/invite/dMDBTHxeKd';
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
 const openHelp = async (page: Page, { denyClipboardApi = false } = {}) => {
-    await page.addInitScript(([version, guideKey, deny]) => {
+    await page.addInitScript(([deny]) => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'en');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
         // 记下 window.open 打开的地址，不真的开新页。
         const opened: string[] = [];
         (window as unknown as { __opened: string[] }).__opened = opened;
@@ -27,7 +26,7 @@ const openHelp = async (page: Page, { denyClipboardApi = false } = {}) => {
         if (deny) {
             navigator.clipboard.writeText = () => Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'));
         }
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY, denyClipboardApi] as const);
+    }, [denyClipboardApi] as const);
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });

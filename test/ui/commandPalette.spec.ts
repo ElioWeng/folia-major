@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/commandPalette.spec.ts
 // 覆盖命令面板的三类入口：默认匹配列表、surface 接管（音量 / 队列 / 模式选择器），
@@ -40,7 +40,7 @@ const readStore = (page: import('@playwright/test').Page, key: string) => page.e
 }, key);
 
 const seedApp = async (page: import('@playwright/test').Page, openPlayerOnLaunch: boolean) => {
-    await page.addInitScript(([version, guideKey, onLaunch]) => {
+    await page.addInitScript(([onLaunch]) => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'zh-CN');
@@ -48,8 +48,7 @@ const seedApp = async (page: import('@playwright/test').Page, openPlayerOnLaunch
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
         localStorage.setItem('auto_use_best_lyric', 'false');
-        localStorage.setItem(guideKey, version);
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY, openPlayerOnLaunch] as const);
+    }, [openPlayerOnLaunch] as const);
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });

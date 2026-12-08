@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/commandPaletteTouch.spec.ts
 // 触屏上打开命令面板不拿输入框的焦点：拿了会先弹出输入法，入场动画一结束又被 blurInputOnTouch
@@ -10,12 +10,11 @@ test.use({ hasTouch: true, viewport: { width: 390, height: 844 }, screenshot: 'o
 const twoFrames = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 
 test('a touch screen opens the palette with its input unfocused, and a tap on the input focuses it', async ({ page }) => {
-    await page.addInitScript(([version, guideKey]) => {
+    await page.addInitScript(() => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'zh-CN');
-        localStorage.setItem(guideKey, version);
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY] as const);
+    });
     await page.goto('/');
     await waitForAppMounted(page);
 

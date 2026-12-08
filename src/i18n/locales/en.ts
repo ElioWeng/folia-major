@@ -6328,8 +6328,7 @@ export default {
       "onboarding": {
         "page": "A page of the app",
         "component": "The component under the pointer",
-        "capsule": "Hover hint",
-        "touchBulb": "The touch-screen Ponder button"
+        "capsule": "Hover hint"
       },
       "gridActionButton": {
         "page": "Collection page",

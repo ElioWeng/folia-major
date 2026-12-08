@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { installBaseState, localImportFixture, mockNeteaseApi, openApp } from './helpers/appFixtures';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/playbackEntryStay.spec.ts
 // 实测反馈 fb3 在真实应用里的接缝（组件探针只记账，到不了这一层：真实的 playSong → navigateToPlaybackView、history、
@@ -168,14 +168,13 @@ test('[grid] the player setting still leaves the grid for the player', async ({ 
 });
 
 test('the settings section offers stay here, and the command palette switches to it', async ({ page }) => {
-    await page.addInitScript(([version, guideKey]) => {
+    await page.addInitScript(() => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'en');
         localStorage.setItem('static_mode', 'true');
         localStorage.setItem('playback_entry_view_chosen', 'true');
-        localStorage.setItem(guideKey, version);
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY]);
+    });
     await page.route('**/__mock_netease__/**', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     await page.goto('/');
     await waitForAppMounted(page);

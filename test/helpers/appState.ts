@@ -15,9 +15,6 @@ export const APP_VERSION: string = JSON.parse(
     readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8'),
 ).version as string;
 
-/** 对应 src/stores/useSettingsModalStore.ts 的 LAST_SEEN_GUIDE_VERSION_STORAGE_KEY */
-export const GUIDE_VERSION_STORAGE_KEY = 'folia_last_seen_ponder_onboarding_version';
-
 /**
  * 应用首帧挂载的超时。dev server 下每个新页面都要逐个拉取几千个未打包的模块：单独跑约 9s，
  * 并行 worker 同时开页时实测 16–19s，超过 expect 默认的 15s。首批用例于是随机挂在

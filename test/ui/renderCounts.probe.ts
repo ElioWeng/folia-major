@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY } from '../helpers/appState';
 
 // test/ui/renderCounts.probe.ts
 // Locks in which subtrees a given interaction is allowed to re-render, using the probe in
@@ -44,17 +43,16 @@ const show = (label: string, counts: Counts) => {
 };
 
 const openApp = async (page: import('@playwright/test').Page, view: 'player' | 'home') => {
-    await page.addInitScript(([version, guideKey, startView]) => {
+    await page.addInitScript(([startView]) => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'zh-CN');
         localStorage.setItem('open_player_on_launch', startView === 'player' ? 'true' : 'false');
         localStorage.setItem('visualizer_mode', 'classic');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
         // Armed from the first script so the mount itself is counted; see the wait after goto.
         (window as unknown as { __renderCounts: Counts }).__renderCounts = {};
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY, view]);
+    }, [view]);
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });
@@ -215,13 +213,12 @@ test('a day/night switch reaches every surface', async ({ page }) => {
 // poster component per visible slot, ~50 of them — and unlike the grid it is mounted while playback
 // is changing, which is when App renders most.
 const openWall = async (page: import('@playwright/test').Page) => {
-    await page.addInitScript(([version, guideKey]) => {
+    await page.addInitScript(() => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'en');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY]);
+    });
     await page.route('**/__mock_netease__/**', route => (
         route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
     ));

@@ -3,20 +3,19 @@ import {
     DIORAMA_PARTICLE_DENSITY_MAX,
     DIORAMA_PARTICLE_DENSITY_MIN,
 } from '../../src/types';
-import { APP_VERSION, GUIDE_VERSION_STORAGE_KEY, waitForAppMounted } from '../helpers/appState';
+import { waitForAppMounted } from '../helpers/appState';
 
 // test/ui/dioramaSettings.spec.ts
 // Verifies Diorama's point-cloud controls - including the mutually-exclusive clouds/corridor mode
 // switch - in the real settings panel without relying on screenshots.
 test('switches between clouds and corridor mode and keeps particle controls interactive', async ({ page }) => {
-    await page.addInitScript(([version, guideKey]) => {
+    await page.addInitScript(() => {
         localStorage.clear();
         localStorage.setItem('library_suite_prompt_seen', 'true');
         localStorage.setItem('folia_app_language', 'en');
         localStorage.setItem('visualizer_mode', 'diorama');
         localStorage.setItem('static_mode', 'true');
-        localStorage.setItem(guideKey, version);
-    }, [APP_VERSION, GUIDE_VERSION_STORAGE_KEY]);
+    });
     await page.route('**/__mock_netease__/**', async (route) => {
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     });
