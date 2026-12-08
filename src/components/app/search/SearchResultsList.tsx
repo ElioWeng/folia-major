@@ -32,6 +32,8 @@ type SearchResultsListProps = SongHandlers & {
     revealKey: string;
     scrollTop: number;
     onScrollTopChange: (scrollTop: number) => void;
+    /** 列表滚动时的实时位置（不经过防抖）：搜索页矮视口下用它把页眉一起收走。 */
+    onListScroll?: (scrollTop: number) => void;
     onOpenCollection: (collection: OmniCollection) => void;
 };
 
@@ -52,6 +54,7 @@ const SearchResultsList: React.FC<SearchResultsListProps> = ({
     revealKey,
     scrollTop,
     onScrollTopChange,
+    onListScroll,
     onPlayTrack,
     onAddTrackToQueue,
     onCollectTrack,
@@ -115,6 +118,7 @@ const SearchResultsList: React.FC<SearchResultsListProps> = ({
 
     const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
         latestScrollTopRef.current = event.currentTarget.scrollTop;
+        onListScroll?.(event.currentTarget.scrollTop);
         if (commitTimerRef.current) {
             clearTimeout(commitTimerRef.current);
         }

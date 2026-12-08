@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { AnimatePresence, motion, useTransform } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +16,8 @@ import {
     useSearchNavigationStore,
 } from '../../../stores/useSearchNavigationStore';
 import SearchResultsList from './SearchResultsList';
+import { SHORT_VIEWPORT_QUERY } from './searchRowHeights';
+import { getSearchHeaderCollapse } from './searchHeaderCollapse';
 import { LIQUID_GLASS_SAFE_BOTTOM_PAD_CLASS, LIQUID_GLASS_SAFE_TOP_PAD_CLASS } from '../liquidGlass/liquidGlass';
 import SearchComposition from './SearchComposition';
 import SearchTabs, { useSearchSourceLabel } from './SearchTabs';
@@ -149,6 +151,24 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     // 见 PLAYER_SUBTITLE_BOTTOM_PX = 112），抬升量跟全局偏移走；没歌时不留，底部不留白。
     // 展开态胶囊高 132px、顶边在视口底上方约 164px，仍会短暂盖住页脚，已接受（展开是暂态，鼠标移开即收）。
     const hasCurrentSong = usePlaybackStore(state => state.currentSong !== null);
+    const sectionRef = useRef<HTMLElement | null>(null);
+    const headerRef = useRef<HTMLElement | null>(null);
+    // 矮视口下列表一滚，页眉就跟着往上收：收起量写进 section 上的 CSS 变量，
+    // CSS 里 transform 把页眉往上顶、负 margin-bottom 把列表平面往上拉同一段，
+    // 页眉底边和平面顶边始终对齐。直接改 DOM 变量，不经过 React state：
+    // 滚动每帧都跑，setState 会让整个搜索页跟着重渲染。竖屏（高 > 500px）
+    // 下也写这个变量，但 CSS 规则只在矮视口媒体查询里，竖屏写了也不生效。
+    const applyHeaderCollapse = useCallback((listScrollTop: number) => {
+        const section = sectionRef.current;
+        const header = headerRef.current;
+        if (!section || !header) return;
+        if (!window.matchMedia(SHORT_VIEWPORT_QUERY).matches) {
+            section.style.setProperty('--search-header-collapse', '0px');
+            return;
+        }
+        const collapse = getSearchHeaderCollapse(listScrollTop, header.offsetTop, header.offsetHeight);
+        section.style.setProperty('--search-header-collapse', `${collapse}px`);
+    }, []);
     const playerBarClearancePx = useTransform(
         playerBottomBarLiveOffset,
         value => value + PLAYER_BOTTOM_BAR_SUBTITLE_CLEARANCE_PX,
@@ -195,6 +215,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
         <AnimatePresence>
             {isSearchOpen && (
                 <motion.section
+                    ref={sectionRef}
                     initial={{ opacity: 0, y: 28 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: 28 }}
@@ -217,7 +238,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                         sourceIndex={sources.indexOf(searchSourceTab)}
                     />
 
-                    <header className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-5">
+                    <header ref={headerRef} className="mx-auto flex w-full max-w-5xl shrink-0 flex-col gap-5">
                         <div className="flex items-center gap-4">
                             {isQishuiPaste ? (
                                 <QishuiSearchForm
@@ -285,7 +306,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                     <div className="search-plane mx-auto mt-3 min-h-0 w-full max-w-5xl flex-1">
                         {isLinkPasteSource ? (
                             <div className="flex h-full flex-col">
-                                <div className="min-h-0 flex-1 overflow-y-auto">
+                                <div className="min-h-0 flex-1 overflow-y-auto" onScroll={event => applyHeaderCollapse(event.currentTarget.scrollTop)}>
                                     {isQishuiPaste ? (
                                         <QishuiTabBody
                                             search={qishuiSearch}
@@ -343,6 +364,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                         revealKey={`${searchSourceTab}:${searchKind}:${submittedQuery}`}
                                         scrollTop={scrollTop}
                                         onScrollTopChange={setSearchScrollTop}
+                                        onListScroll={applyHeaderCollapse}
                                         onPlayTrack={onPlayTrack}
                                         onAddTrackToQueue={onAddTrackToQueue}
                                         onCollectTrack={collectTrack}

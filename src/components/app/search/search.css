@@ -672,6 +672,9 @@
    隐藏、有歌在播时的底部净空封顶，让列表一次露出多行；竖屏
    （高 > 500px）完全不动。390px 横屏的预算：没歌在播时约 3.1 行，
    有歌在播时约 2 行（底部净空 72px + 计数行隐藏后）。
+   还不够：往上滑时页眉也跟着滚走（下面那条 header 规则），完全滚走
+   后列表再多约 1.7 行——没歌在播时约 4.9 行，有歌在播时约 3.8 行；
+   往下滑回顶部时页眉原样回来。
    500px 这条线和 searchRowHeights.ts 里的 SHORT_VIEWPORT_QUERY 是
    同一条，改一边要改另一边，test/unit/app/searchRowHeights.test.ts
    会读这份 CSS 核对。 */
@@ -685,8 +688,17 @@
         padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
     }
 
-    /* header 自身的 gap-5 也是单类规则，父子选择器比它高一级。 */
-    .search-workspace > header { gap: 8px; }
+    /* header 自身的 gap-5 也是单类规则，父子选择器比它高一级。
+       页眉随列表一起滚走：收起量由 SearchWorkspace 在列表滚动时写进
+       --search-header-collapse（0 到页眉完全滑出）。transform 把页眉往上顶，
+       负 margin-bottom 把列表平面往上拉同一段，页眉底边和平面顶边始终
+       对齐；往下滑回顶部时收起量归零，页眉原样回来。竖屏（高 > 500px）
+       没有这条规则，页眉完全不动。 */
+    .search-workspace > header {
+        gap: 8px;
+        transform: translateY(calc(-1 * var(--search-header-collapse, 0px)));
+        margin-bottom: calc(-1 * var(--search-header-collapse, 0px));
+    }
 
     .search-field input { padding: 8px 0; font-size: 18px; }
 
