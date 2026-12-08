@@ -9,7 +9,7 @@ import { isStructuralVersionTitle } from '../utils/lyrics/matchScore';
 import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
 import { settlesOnOwnWordTiming } from '../utils/lyrics/ownWordTiming';
 import { createSafeObjectUrl } from '../utils/blobGuards';
-import type { AudioQualityPreference, MediaId, OmniProviderId, ProviderAudioSource } from '../types/onlineMusic';
+import type { AudioQualityPreference, MediaId, OmniProviderId, OnlineFailureStage, ProviderAudioSource } from '../types/onlineMusic';
 import { decideTrialToFullRescue, type CrossSourceAudioMatch } from './onlineMusic/crossSourceAudioMatch';
 import { OnlineProviderError } from '../types/onlineMusic';
 import { getTitlePrefixArtist } from '../utils/lyrics/searchQuery';
@@ -154,7 +154,7 @@ export async function loadOnlineSongAudioSource(
             return null;
         }
         if (options.isCurrent && !options.isCurrent()) return null;
-        console.log(`[OnlinePlayback] Trial-to-full rescue playing a whole copy of "${song.name}" from ${match.providerId} (score ${match.score})`);
+        console.log(`[OnlinePlayback] Trial-to-full rescue found a whole copy of "${song.name}" from ${match.providerId} (score ${match.score}); saved for the next play`);
         updatePrefetchedAudioUrl(song, match.audioUrl, audioQuality, match.replayGain);
         return {
             kind: 'ok',
@@ -165,10 +165,23 @@ export async function loadOnlineSongAudioSource(
         };
     };
 
+    // A trial clip is handed to the player at once; looking for a free whole copy
+    // of it runs behind the play instead of in front of it. Awaiting the rescue
+    // here held the song for up to 25 s before a byte played — longer than the
+    // failure window on a phone, so the song died before it ever started. The
+    // rescue still writes a whole copy it finds to the prefetch cache (inside
+    // rescueTrialToFull), so the next play of this song can use it; this play
+    // stays on the trial. A rescue that throws is already swallowed inside
+    // rescueTrialToFull; the catch here covers the cache write after a match.
+    const startTrialToFullRescueInBackground = (): void => {
+        void rescueTrialToFull().catch((error: unknown) => {
+            console.warn('[OnlinePlayback] Background trial-to-full rescue failed', error);
+        });
+    };
+
     if (prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB' && isUrlValid(prefetched.audioUrlFetchedAt)) {
         if (omni.isPreviewAudioSource(prefetched.audioUrl)) {
-            const rescued = await rescueTrialToFull();
-            if (rescued) return rescued;
+            startTrialToFullRescueInBackground();
         }
         return {
             kind: 'ok',
@@ -179,9 +192,15 @@ export async function loadOnlineSongAudioSource(
     }
 
     // No address: what went wrong is logged, also where a copy of another level then plays.
+    // A failure surfaced to the listener says which stage it died at ('link': the
+    // address could not be had), so the prompt is not just "音频无法播放".
+    const withLinkStage = (failure: OnlineFailure): OnlineFailure => {
+        const stage: OnlineFailureStage = 'link';
+        return { ...failure, facts: { ...failure.facts, stage } };
+    };
     const unavailable = async (failure: OnlineFailure, error?: unknown) => {
         logOnlineFailure(failure, error);
-        return await playCopyOfAnyLevel() ?? { kind: 'unavailable' as const, failure };
+        return await playCopyOfAnyLevel() ?? { kind: 'unavailable' as const, failure: withLinkStage(failure) };
     };
     const sleep = options.retry?.sleep ?? sleepBeforeRetry;
     for (let attempt = 0; ; attempt += 1) {
@@ -211,11 +230,10 @@ export async function loadOnlineSongAudioSource(
         if (url) {
             const replayGain = applyOnlineAudioSourceMetadata(song, source?.replayGain).replayGain;
             if (source?.preview === true) {
-                // Only a trial clip came back: before it plays, look for a free whole
-                // copy of the same song elsewhere. No match plays the trial as before;
-                // a retry would only return the same trial, so there is no loop here.
-                const rescued = await rescueTrialToFull();
-                if (rescued) return rescued;
+                // Only a trial clip came back: the trial plays at once, and the
+                // look for a free whole copy runs behind it (see above) instead
+                // of holding the song for up to 25 s first.
+                startTrialToFullRescueInBackground();
             }
             updatePrefetchedAudioUrl(song, url, audioQuality, replayGain);
             return { kind: 'ok', audioSrc: url, replayGain, preview: omni.isPreviewAudioSource(url) };

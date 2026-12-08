@@ -85,6 +85,14 @@ describe('a media element that cannot play an online song', () => {
     it('keeps the browser\'s own words', () => {
         expect(mediaFailureOf({ code: 4, message: 'Format error at https://cdn.example.com/a.mp3' }).facts.message).toBe('Format error at https://cdn.example.com/a.mp3');
     });
+
+    it('carries which stage the failure died at', () => {
+        expect(mediaFailureOf({ code: 3 }, 'qq', 'relay')).toEqual({
+            case: 'audio-unplayable', operation: 'media', providerId: 'qq', facts: { code: '3', stage: 'relay' },
+        });
+        expect(mediaFailureOf({ code: 3 }, 'qq', 'direct').facts.stage).toBe('direct');
+        expect(mediaFailureOf({ code: 3 }, 'qq').facts.stage).toBeUndefined();
+    });
 });
 
 describe('the table', () => {

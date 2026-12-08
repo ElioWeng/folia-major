@@ -1,6 +1,8 @@
 import type { SongResult } from '../../../types';
 import { distrustCachedSongAudio } from '../../../services/playbackRecovery/mediaCacheGuard';
 import { logOnlineFailure, mediaFailureOf, type OnlineFailure } from '../../../services/onlineMusic/failure/onlineFailureCase';
+import { isTrialAudioProxyHost, unwrapTrialAudioProxyUrl } from '../../../services/lyricProxy';
+import type { OnlineFailureStage } from '../../../types/onlineMusic';
 import { getOnlineProviderIdForSong, getPlaybackSongKey } from '../../../utils/appPlaybackGuards';
 import { startOfAskedSong } from './currentSong';
 import type { OnlineRecovery, OnlineRecoveryOptions } from './restore/createOnlineRecoveryController';
@@ -37,9 +39,35 @@ export const handleOnlineMediaFailure = async ({
     if (mediaError?.code === MEDIA_ERR_ABORTED) return;
     const resumeAt = audioElement.currentTime;
     const failedSongKey = getPlaybackSongKey(song);
+    // Which leg the failure died at, for the prompt: a trial through the relay
+    // is the relay not answering, a trial straight from the CDN is the direct
+    // leg, anything else is the element failing to load the audio. The
+    // element's own snapshot goes to the log with it: without the code, the
+    // network/ready state and the duration, the next failure like this cannot
+    // be told apart from this one. The address itself is never logged: it
+    // carries a signature.
+    const stage: OnlineFailureStage = unwrapTrialAudioProxyUrl(failedSrc) !== null
+        ? 'relay'
+        : isTrialAudioProxyHost(failedSrc) ? 'direct' : 'load';
+    let bufferedEndSeconds = 0;
+    try {
+        const buffered = audioElement.buffered;
+        if (buffered.length > 0) bufferedEndSeconds = buffered.end(buffered.length - 1);
+    } catch {
+        bufferedEndSeconds = 0;
+    }
+    console.warn('[App] Online media failed', {
+        stage,
+        code: mediaError?.code ?? null,
+        networkState: audioElement.networkState,
+        readyState: audioElement.readyState,
+        duration: audioElement.duration,
+        currentTime: resumeAt,
+        bufferedEndSeconds,
+    });
     // The same song played again keeps its key but is another start: this failure is not about it.
     const failedStart = startOfAskedSong();
-    const mediaFailure = mediaFailureOf(mediaError, getOnlineProviderIdForSong(song) ?? undefined);
+    const mediaFailure = mediaFailureOf(mediaError, getOnlineProviderIdForSong(song) ?? undefined, stage);
     logOnlineFailure(mediaFailure);
 
     // A copy from the media cache that cannot be decoded is not trusted again in this session: the

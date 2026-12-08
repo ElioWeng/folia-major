@@ -249,7 +249,7 @@ describe('online playback recovery results', () => {
         loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: streamUrl('two') });
 
         await controller.recoverOnlinePlaybackSource({ failedSrc: 'blob:folia/cached', autoplay: true, bypassMediaCache: true });
-        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: true, forceRefresh: false, isCurrent: expect.any(Function) });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: true, forceRefresh: false, allowCrossSourceRescue: true, isCurrent: expect.any(Function) });
     });
 
     it('passes forceRefresh through to the loader on a media-error recovery', async () => {
@@ -257,7 +257,7 @@ describe('online playback recovery results', () => {
         loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: streamUrl('two') });
 
         await controller.recoverOnlinePlaybackSource({ failedSrc: streamUrl('one'), autoplay: true, forceRefresh: true });
-        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: false, forceRefresh: true, isCurrent: expect.any(Function) });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(song, 'high', null, { bypassMediaCache: false, forceRefresh: true, allowCrossSourceRescue: true, isCurrent: expect.any(Function) });
     });
 
     it('hands on a loader failure as it was, touching neither queue nor cache', async () => {
@@ -470,6 +470,51 @@ describe('online playback recovery trial relay fallback', () => {
         await expect(controller.recoverOnlinePlaybackSource({ failedSrc: relayed(firstTrial), autoplay: true }))
             .resolves.toEqual({ recovered: true });
         expect(setAudioSrcMock).toHaveBeenCalledWith('https://m702.music.126.net/abc/111.mp3?vuutv=three');
+    });
+
+    it('plays the same trial direct when the re-signed clip rotated host and path segments', async () => {
+        // The CDN mints a fresh address per fetch: the host (m702/m802) and the
+        // leading timestamp/hash segments rotate, while the file name — a hash
+        // of the audio — stays the same. The fallback must still recognise it
+        // as the same clip.
+        const rotatedFailed = 'https://m802.music.126.net/20261208090900/fb68276f9a5dc8797521e3dc90ed5608/jd-musicrep-ts/9963/a54a/da7b/28021374c52e3802699b14645868501e.mp3?vuutv=one';
+        const rotatedFresh = 'https://m702.music.126.net/20261208091128/a02895858cd085eadc4ade8a094c4e97/jd-musicrep-ts/9963/a54a/da7b/28021374c52e3802699b14645868501e.mp3?vuutv=two';
+        const { controller } = createController(relayed(rotatedFailed));
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: relayed(rotatedFresh) });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: relayed(rotatedFailed), autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        expect(setAudioSrcMock).toHaveBeenCalledWith(rotatedFresh);
+    });
+
+    it('does not run the cross-source rescue again when recovering a failed trial', async () => {
+        const { controller } = createController(relayed(firstTrial));
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: relayed('https://m702.music.126.net/abc/111.mp3?vuutv=three') });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: relayed(firstTrial), autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        // The rescue takes up to 25 s: re-running it here rebuilds the wait
+        // that killed the song, so a trial recovery asks for a fresh link only.
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            null,
+            expect.objectContaining({ allowCrossSourceRescue: false }),
+        );
+    });
+
+    it('still allows the rescue when recovering a failed whole track', async () => {
+        const { controller } = createController(streamUrl('vkey-one'));
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: streamUrl('vkey-two') });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: streamUrl('vkey-one'), autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        expect(loadAudioSourceMock).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.anything(),
+            null,
+            expect.objectContaining({ allowCrossSourceRescue: true }),
+        );
     });
 
     it('keeps the relayed address when the failure was on the direct address', async () => {

@@ -54,6 +54,15 @@ const LIKELY_NOTES = {
     region: 'failure.noteMaybeRegion',
 } as const;
 
+// 失败发生在哪一个环节（OnlineFailureDetail.stage），说在该做什么那一行：
+// 只在没有更具体的说法时出现，所以一种情况自己的 note 优先于它。
+const STAGE_NOTES = {
+    link: 'failure.stageLink',
+    relay: 'failure.stageRelay',
+    direct: 'failure.stageDirect',
+    load: 'failure.stageLoad',
+} as const;
+
 // MediaError 的码和它的名字。
 const MEDIA_ERROR_NAMES: Record<string, string> = {
     1: 'MEDIA_ERR_ABORTED',
@@ -76,7 +85,7 @@ export const onlineFailureQuote = (shown: OnlineFailure): { text: string; code?:
 
 /** 一次失败给用的人看的标题、该做什么和引的话，都已经翻好。 */
 export const onlineFailureMessage = (shown: OnlineFailure, t: Translate): { title: string; note?: string; quote?: { text: string; code?: string } } => {
-    const { signedOut, retryAfterMs, likelyCause } = shown.facts;
+    const { signedOut, retryAfterMs, likelyCause, stage } = shown.facts;
     const signInFirst = shown.case === 'sign-in-needed' && signedOut === true;
     const seconds = shown.case === 'retry-later' && retryAfterMs !== undefined && retryAfterMs > 0
         ? Math.max(1, Math.ceil(retryAfterMs / 1000))
@@ -94,8 +103,9 @@ export const onlineFailureMessage = (shown: OnlineFailure, t: Translate): { titl
             : provider ? t(texts.title, { ...values, provider }) : texts.bare ? t(texts.bare, values) : t(failed);
     const quote = onlineFailureQuote(shown);
     const own = TEXTS[shown.case];
+    const stageNote = stage ? STAGE_NOTES[stage] : undefined;
     const note = likelyCause
         ? LIKELY_NOTES[likelyCause]
-        : signInFirst || seconds !== undefined ? undefined : own.note ?? (provider ? undefined : own.bareNote);
+        : signInFirst || seconds !== undefined ? undefined : own.note ?? (provider ? undefined : own.bareNote) ?? stageNote;
     return { title, ...(note ? { note: t(note) } : {}), ...(quote ? { quote } : {}) };
 };

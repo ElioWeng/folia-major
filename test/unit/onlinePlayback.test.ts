@@ -116,7 +116,7 @@ describe('online audio ReplayGain plumbing', () => {
     ] as const)('preserves %s for the queue as %s and does not cache audio', async (code, caseId) => {
         sourceMock.mockRejectedValueOnce(new OnlineProviderError(code, 'Playback unavailable', 'bodian'));
         const result = await loadOnlineSongAudioSource(song, 'high', null);
-        expect(result).toEqual({ kind: 'unavailable', failure: { case: caseId, operation: 'audio', providerId: 'kugou', facts: { errorCode: code } } });
+        expect(result).toEqual({ kind: 'unavailable', failure: { case: caseId, operation: 'audio', providerId: 'kugou', facts: { errorCode: code, stage: 'link' } } });
         expect(updatePrefetchedAudioUrlMock).not.toHaveBeenCalled();
     });
 
@@ -135,7 +135,7 @@ describe('online audio ReplayGain plumbing', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         sourceMock.mockResolvedValueOnce(null);
         await expect(loadOnlineSongAudioSource(song, 'high', null)).resolves.toEqual({
-            kind: 'unavailable', failure: { case: 'no-audio', operation: 'audio', providerId: 'kugou', facts: { case: 'no-audio' } },
+            kind: 'unavailable', failure: { case: 'no-audio', operation: 'audio', providerId: 'kugou', facts: { case: 'no-audio', stage: 'link' } },
         });
         expect(warn).toHaveBeenCalledOnce();
         warn.mockRestore();
@@ -238,27 +238,26 @@ describe('trial-to-full rescue', () => {
         useOnlineProviderAccountStore.setState({ accounts: {} });
     });
 
-    it('plays the rescued whole copy when the provider returns only a trial clip', async () => {
+    it('returns the trial at once and lets the rescue run behind it, caching a whole copy it finds', async () => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => {});
         sourceMock.mockResolvedValue(trialSource);
         rescueMock.mockResolvedValue(rescuedMatch);
 
         const result = await loadOnlineSongAudioSource(song, 'high', null);
 
-        expect(result).toEqual({
-            kind: 'ok',
-            audioSrc: fullUrl,
-            replayGain: { trackGain: -5 },
-            preview: false,
-            rescuedFrom: { providerId: 'qq', matchedSongId: 'qq-song', score: 95 },
-        });
+        // The trial is what plays: the rescue must not hold the song for up to
+        // 25 s before a byte plays.
+        expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
         expect(sourceMock).toHaveBeenCalledTimes(1);
-        expect(rescueMock).toHaveBeenCalledWith(song, 'high');
-        // Only the rescued URL is written to the prefetch cache: the trial URL never is.
-        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledTimes(1);
-        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 });
-        // The rescue is on the record, so a rescued play is distinguishable afterwards.
-        expect(log.mock.calls.some(call => String(call[0]).includes('Trial-to-full rescue playing a whole copy') && String(call[0]).includes('qq'))).toBe(true);
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, trialUrl, 'high', undefined);
+        // The rescue runs behind the play: once it lands, the whole copy it
+        // found is written to the prefetch cache, for the next play.
+        await vi.waitFor(() => {
+            expect(rescueMock).toHaveBeenCalledWith(song, 'high');
+            expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 });
+        });
+        // The rescue is on the record, so a trial that plays is distinguishable afterwards.
+        expect(log.mock.calls.some(call => String(call[0]).includes('Trial-to-full rescue found a whole copy') && String(call[0]).includes('qq'))).toBe(true);
         log.mockRestore();
     });
 
@@ -271,8 +270,11 @@ describe('trial-to-full rescue', () => {
         expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
         expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, trialUrl, 'high', undefined);
         // The attempt is on the record: a trial that plays after this line is a rescue
-        // that ran and found nothing, not a rescue that never ran.
-        expect(log.mock.calls.some(call => String(call[0]).includes('Trial-to-full rescue found no free whole copy') && String(call[0]).includes('Song'))).toBe(true);
+        // that ran and found nothing, not a rescue that never ran. The rescue runs
+        // behind the play, so the log lands after the trial is returned.
+        await vi.waitFor(() => {
+            expect(log.mock.calls.some(call => String(call[0]).includes('Trial-to-full rescue found no free whole copy') && String(call[0]).includes('Song'))).toBe(true);
+        });
         log.mockRestore();
     });
 
@@ -300,6 +302,9 @@ describe('trial-to-full rescue', () => {
         const result = await loadOnlineSongAudioSource(song, 'high', null, { isCurrent: () => false });
 
         expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
+        // The background rescue is started after the trial returns: give it a
+        // turn to prove it never runs for a superseded play.
+        await new Promise(resolve => setTimeout(resolve, 0));
         expect(rescueMock).not.toHaveBeenCalled();
     });
 
@@ -314,6 +319,11 @@ describe('trial-to-full rescue', () => {
         const result = await loadOnlineSongAudioSource(song, 'high', null, { isCurrent: () => current });
 
         expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
+        // The rescue runs behind the play and is superseded mid-run: it writes
+        // no rescued URL, so only the trial URL reaches the prefetch cache.
+        await vi.waitFor(() => {
+            expect(rescueMock).toHaveBeenCalledWith(song, 'high');
+        });
         expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledTimes(1);
         expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, trialUrl, 'high', undefined);
     });
@@ -326,24 +336,24 @@ describe('trial-to-full rescue', () => {
         const result = await loadOnlineSongAudioSource(song, 'high', null);
 
         expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
-        expect(warn).toHaveBeenCalledOnce();
+        // The rescue runs behind the play, so its warning lands after the trial.
+        await vi.waitFor(() => {
+            expect(warn).toHaveBeenCalledOnce();
+        });
         warn.mockRestore();
     });
 
-    it('rescues a prefetched trial clip without asking the provider again', async () => {
+    it('returns a prefetched trial clip at once and rescues behind it, without asking the provider again', async () => {
         const prefetched = { audioUrl: trialUrl, audioUrlFetchedAt: Date.now() } as any;
         rescueMock.mockResolvedValue(rescuedMatch);
 
         const result = await loadOnlineSongAudioSource(song, 'high', prefetched);
 
-        expect(result).toEqual({
-            kind: 'ok',
-            audioSrc: fullUrl,
-            replayGain: { trackGain: -5 },
-            preview: false,
-            rescuedFrom: { providerId: 'qq', matchedSongId: 'qq-song', score: 95 },
-        });
+        expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
         expect(sourceMock).not.toHaveBeenCalled();
+        await vi.waitFor(() => {
+            expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 });
+        });
     });
 
     it('plays the prefetched trial when no free whole copy exists', async () => {

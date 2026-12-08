@@ -126,7 +126,7 @@ describe('handleOnlineMediaFailure', () => {
         });
         await handle(audio as unknown as HTMLAudioElement, streamUrl, true, deps);
         expect(deps.skip).toHaveBeenCalledWith(
-            mediaFailureOf({ code: 2 }, 'qq'),
+            mediaFailureOf({ code: 2 }, 'qq', 'load'),
             { failedSongKey: songKey, failedStart: start, retry: expect.any(Function) },
         );
     });

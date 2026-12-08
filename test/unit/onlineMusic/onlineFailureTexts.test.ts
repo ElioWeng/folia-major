@@ -78,6 +78,27 @@ describe('the texts of the cases', () => {
         }
     });
 
+    it('says which stage a failure died at, where the case has no note of its own', () => {
+        const stages: [NonNullable<OnlineFailureDetail['stage']>, string][] = [
+            ['link', '获取链接失败'],
+            ['relay', '代理无响应'],
+            ['direct', '直连失败'],
+            ['load', '音频加载失败'],
+        ];
+        for (const [stage, text] of stages) {
+            const shown = mediaFailureOf({ code: 3 }, 'netease', stage);
+            expect(onlineFailureMessage(shown, zhT).note, stage).toBe(text);
+            // The key the note names has to exist in every locale: a missing one
+            // renders as the key itself in the panel.
+            const key = `failure.stage${stage[0].toUpperCase()}${stage.slice(1)}`;
+            for (const texts of [en, zh, id]) {
+                expect(textOf(texts, key), `${key} in locale`).toBeTruthy();
+            }
+        }
+        // A case with its own note keeps it: the stage does not override the advice.
+        expect(onlineFailureMessage(failure({ case: 'unreachable', stage: 'link' }), zhT).note).toBe('请检查网络');
+    });
+
     it('keeps the refusals\' own sentences, and says 播放失败 or 加载失败 when nothing is known', () => {
         expect(onlineFailureMessage(failure({ case: 'subscription-required' }), keys)).toEqual({ title: 'status.songSubscriptionRequired' });
         expect(onlineFailureMessage(failure({ case: 'preview-only' }), keys)).toEqual({ title: 'status.songPreviewOnly' });

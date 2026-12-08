@@ -393,7 +393,14 @@ export interface OnlineFailureDetail {
     likelyCause?: 'sign-in' | 'subscription' | 'region';
     // 发出请求时这个平台没有登录的账号：要登录的失败说「登录后才能播放」，不说「登录已失效」。
     signedOut?: boolean;
+    // 失败发生在哪一个环节，界面在标题之外多说的一句（onlineFailureTexts.ts）：
+    // 'link' 是没拿到播放地址，'relay' 是试听中转没响应，'direct' 是直连音频没放出来，
+    // 'load' 是媒体元素加载音频失败。只在调用的地方知道时才有。
+    stage?: OnlineFailureStage;
 }
+
+/** 一次播放失败发生在哪一个环节（OnlineFailureDetail.stage）。 */
+export type OnlineFailureStage = 'link' | 'relay' | 'direct' | 'load';
 
 export type ProviderErrorCode =
     | 'auth-required'

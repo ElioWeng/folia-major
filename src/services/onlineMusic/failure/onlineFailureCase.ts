@@ -1,5 +1,5 @@
 import { OnlineProviderError } from '../../../types/onlineMusic';
-import type { OnlineFailureCaseId, OnlineFailureDetail, OnlineFailureOperation, OnlineProviderId, ProviderErrorCode } from '../../../types/onlineMusic';
+import type { OnlineFailureCaseId, OnlineFailureDetail, OnlineFailureOperation, OnlineFailureStage, OnlineProviderId, ProviderErrorCode } from '../../../types/onlineMusic';
 import { codeText } from '../../../utils/errorText';
 import { OnlineRequestTimeout } from './onlineRequestLimit';
 
@@ -148,6 +148,7 @@ export const onlineFailureOf = (
         retryAfterMs: typeof wait === 'number' && Number.isFinite(wait) && wait >= 0 ? wait : undefined,
         likelyCause: detail.likelyCause && LIKELY_CAUSES.has(detail.likelyCause) ? detail.likelyCause : undefined,
         signedOut: at.signedOut === true || detail.signedOut === true ? true : undefined,
+        stage: detail.stage,
         // 共用的代号是几个固定的词；一个 mod 自己造的错可以在这里放任何东西，只收字符串和数。
         errorCode: thrown ? codeText(thrown.code) as ProviderErrorCode | undefined : undefined,
         timedOut: error instanceof OnlineRequestTimeout ? true : undefined,
@@ -160,13 +161,13 @@ export const onlineFailureOf = (
  * 4（格式不支持）和没有码的，是这首歌的音频放不了。码记在 `code`；浏览器自己的那句话记在 `message`，
  * 只进日志，界面引的是码和它的名字。
  */
-export const mediaFailureOf = (media: { code?: number; message?: string } | null, providerId?: OnlineProviderId): OnlineFailure => {
+export const mediaFailureOf = (media: { code?: number; message?: string } | null, providerId?: OnlineProviderId, stage?: OnlineFailureStage): OnlineFailure => {
     const code = Number.isInteger(media?.code) ? String(media?.code) : undefined;
     return withoutEmpty({
         case: code === '2' ? 'unreachable' as const : 'audio-unplayable' as const,
         operation: 'media' as const,
         providerId,
-        facts: withoutEmpty<OnlineFailureFacts>({ code, message: media?.message || undefined }),
+        facts: withoutEmpty<OnlineFailureFacts>({ code, message: media?.message || undefined, stage }),
     });
 };
 

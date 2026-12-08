@@ -578,10 +578,13 @@ export const createAudioHandler = (options: CreateAudioHandlerOptions = {}) => {
             if ('stream' in result && res.write) {
                 // Streamed: headers go out now, the first chunk follows as soon
                 // as the upstream sends it, and the client starts buffering
-                // while the rest is still on its way.
-                const write = res.write;
+                // while the rest is still on its way. `res.write` is called on
+                // `res`, not detached from it: detached, `this` is undefined
+                // under ESM strict mode and the first chunk throws, which the
+                // pump reads as a stalled stream and the answer dies with zero
+                // bytes after headers already promised a body.
                 res.writeHead(result.status, audioHeaders);
-                const outcome = await pumpAudioStream(result.stream, result.controller, timeoutMs, chunk => write(chunk), deadlineAt);
+                const outcome = await pumpAudioStream(result.stream, result.controller, timeoutMs, chunk => { res.write?.(chunk); }, deadlineAt);
                 if (outcome === 'complete') {
                     res.end();
                     return;

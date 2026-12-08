@@ -1,6 +1,6 @@
 import type { MutableRefObject, RefObject } from 'react';
 import { applyOnlineAudioSourceMetadata } from '../../../../services/onlinePlayback';
-import { unwrapTrialAudioProxyUrl } from '../../../../services/lyricProxy';
+import { isTrialAudioProxyHost, unwrapTrialAudioProxyUrl } from '../../../../services/lyricProxy';
 import type { SongResult } from '../../../../types';
 import type { AudioQualityPreference } from '../../../../types/onlineMusic';
 import {
@@ -100,6 +100,24 @@ export const getOnlineRecoveryKey = (src: string | null | undefined): string | n
     }
 };
 
+// The file a trial address points at: the last segment of its path, a hash of
+// the audio. The CDN mints a fresh address per fetch — host and leading
+// timestamp/hash segments rotate every few minutes — so only this segment tells
+// "the same clip fetched again" from "a different clip". Null where the address
+// has no file segment, or is not a remote address at all.
+export const getTrialAudioFileKey = (src: string | null | undefined): string | null => {
+    if (!src) return null;
+    try {
+        const parsed = new URL(src);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+        const segments = parsed.pathname.split('/').filter(Boolean);
+        const file = segments[segments.length - 1] ?? '';
+        return file === '' ? null : file;
+    } catch {
+        return null;
+    }
+};
+
 // Creates online-stream refresh and recovery helpers without tying them to a React hook.
 export const createOnlineRecoveryController = ({
     audioQuality,
@@ -176,9 +194,19 @@ export const createOnlineRecoveryController = ({
             }
 
             try {
+                // A failed trial is recovered by asking for a fresh link, not by
+                // running the cross-source rescue again: the rescue takes up to
+                // 25 s, and re-running it here rebuilds the same wait that
+                // killed the song in the first place (15 s stall watchdog,
+                // then a recovery that itself takes 20 s). A whole track that
+                // failed still gets its rescue: only trials skip it.
+                const failedSrcForTrialCheck = failedSrc || audioElement.currentSrc || audioSrc || '';
+                const failedIsTrial = unwrapTrialAudioProxyUrl(failedSrcForTrialCheck) !== null
+                    || isTrialAudioProxyHost(failedSrcForTrialCheck);
                 const audioResult = await loadOnlineSongAudio(song, audioQuality, null, {
                     bypassMediaCache,
                     forceRefresh,
+                    allowCrossSourceRescue: !failedIsTrial,
                     // The rescue (trial-to-full) is checked against this too: a recovery
                     // superseded mid-rescue never writes its rescued URL in.
                     isCurrent: () => askedSongKeyRef.current === songKey && startOfAskedSong() === start && Boolean(audioRef.current),
@@ -250,7 +278,13 @@ export const createOnlineRecoveryController = ({
                 // is the one remaining legitimate route — the same 30-second clip,
                 // nothing more. The guard above already refuses a second automatic
                 // recovery for this same media, so a direct address that fails too
-                // still ends in the skip, not in a loop.
+                // still ends in the skip, not in a loop. "The same clip" is judged
+                // by the file name, not the whole address: the CDN mints a fresh
+                // address per fetch — the host (m702/m802) and the leading
+                // timestamp/hash segments rotate every few minutes — while the
+                // file name, a hash of the audio, stays the same. Comparing whole
+                // origin+path used to say "different file" for the same clip
+                // fetched a minute later, and the fallback silently never ran.
                 let recoveredAudioSrc = audioResult.audioSrc;
                 const failedRelayInner = unwrapTrialAudioProxyUrl(
                     failedSrc || audioElement.currentSrc || audioSrc || '',
@@ -259,7 +293,8 @@ export const createOnlineRecoveryController = ({
                 if (
                     failedRelayInner
                     && freshRelayInner
-                    && getOnlineRecoveryKey(audioResult.audioSrc) === normalizedFailedSrc
+                    && getTrialAudioFileKey(freshRelayInner) !== null
+                    && getTrialAudioFileKey(freshRelayInner) === getTrialAudioFileKey(failedRelayInner)
                 ) {
                     recoveredAudioSrc = freshRelayInner;
                     console.log(`[App] Trial relay failed for "${song.name}"; playing the trial direct instead`);
