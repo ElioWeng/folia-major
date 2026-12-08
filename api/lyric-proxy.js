@@ -220,19 +220,36 @@ const coverHandler = createCoverHandler();
 // Content-Range。试听一段约 481KB，体积上限 2MB，超过的一律 502，整曲永远
 // 不走这里。成功回答不缓存（no-store）：地址带签名，本来就有有效期。
 //
-// 超时：8 秒总时限，超时回 504。错误：入参不合法 400；域名不在白名单 403；
+// 试听是边取边送的流式回答：上游一有第一块字节就发给客户端，客户端边下边播，
+// 不用等整段 481KB 在服务端下完才收到第一个字节。原来整段下完才回，慢链路的
+// 手机上首字节能拖几秒、整段下完就更久，播放器 15 秒收不到一个字节就当成死
+// 地址报错。2MB 上限在流式中照样执行（上游报的总长先拦一道，流中途超了就
+// 掐断回答）。
+//
+// 超时：等上游第一个字节 8 秒，之后每两块之间停满 8 秒也算超时，都回 504
+//（头已发出时只能掐断回答，改不成错误码）。整段从处理开始 9 秒内必须送完，
+// 超了也掐断：Hobby 函数 10 秒上限，慢速但不断流的传输不能无限拖下去，否则
+// 平台在 10 秒时中途杀掉函数，客户端拿到的是与声明长度不符的截断音频。
+// 错误：入参不合法 400；域名不在白名单 403；
 // 非 GET 405；上游取不到音频 502；超时 504。
-/** 试听音频一次取回的总时限（毫秒）：须留在 Hobby 函数 10 秒上限之内，与封面代理的 8 秒惯例一致。 */
+/** 等上游第一个字节、以及每两块之间停顿的时限（毫秒）。不是整段的总时限：整段的总预算见 TOTAL_AUDIO_PROXY_BUDGET_MS。 */
 export const DEFAULT_AUDIO_PROXY_TIMEOUT_MS = 8000;
+/** 一段试听从处理开始到送完的总预算（毫秒）：须留在 Hobby 函数 10 秒上限之内，留 1 秒余量。 */
+export const TOTAL_AUDIO_PROXY_BUDGET_MS = 9000;
 /** 单段试听的最大体积：试听一段约 481KB，整曲永远不走这里。 */
 export const MAX_AUDIO_PROXY_BYTES = 2 * 1024 * 1024;
 const isAllowedAudioHost = (hostname) => {
     const host = hostname.toLowerCase();
     return host === 'music.126.net' || host.endsWith('.music.126.net');
 };
-const fetchTrialAudio = async (targetUrl, range, fetchImpl, timeoutMs) => {
+const fetchTrialAudio = async (targetUrl, range, fetchImpl, timeoutMs, deadlineAt) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // The first-byte wait is the shorter of the per-chunk timeout and the
+    // time left in the whole answer's budget.
+    const firstByteBudgetMs = deadlineAt === undefined
+        ? timeoutMs
+        : Math.max(0, Math.min(timeoutMs, deadlineAt - Date.now()));
+    const timer = setTimeout(() => controller.abort(), firstByteBudgetMs);
     try {
         const response = await fetchImpl(targetUrl, {
             signal: controller.signal,
@@ -261,6 +278,31 @@ const fetchTrialAudio = async (targetUrl, range, fetchImpl, timeoutMs) => {
         if (Number.isFinite(total) && total > MAX_AUDIO_PROXY_BYTES) {
             return { ok: false, status: 502, code: 'upstream_too_large', message: 'The audio answer is larger than a trial clip' };
         }
+        // The clip is streamed, not downloaded whole first: the first byte
+        // reaches the client as soon as the upstream answers, and the rest
+        // follows chunk by chunk. A client on a slow link starts buffering in
+        // about a second instead of waiting for the whole clip (and the whole
+        // 8 s budget) with zero bytes, which the player's stall watchdog reads
+        // as a dead address. Streaming needs a length the client can trust (the
+        // upstream's Content-Length, checked above against the trial cap) and a
+        // body to read from; without either, the whole body is read first, as before.
+        const stream = response.body ?? null;
+        const headerLength = Number(response.headers.get('content-length') ?? NaN);
+        if (stream && Number.isFinite(headerLength)) {
+            // Headers are in: the first-byte wait is over. The caller owns the
+            // wait from here (a stall timer per chunk); the controller stays
+            // alive so it can abort a stalled stream.
+            clearTimeout(timer);
+            return {
+                ok: true,
+                status: response.status,
+                contentType: 'audio/mpeg',
+                contentLength: headerLength,
+                contentRange,
+                stream,
+                controller,
+            };
+        }
         const body = await response.arrayBuffer();
         if (body.byteLength > MAX_AUDIO_PROXY_BYTES) {
             return { ok: false, status: 502, code: 'upstream_too_large', message: 'The audio answer is larger than a trial clip' };
@@ -284,6 +326,74 @@ const fetchTrialAudio = async (targetUrl, range, fetchImpl, timeoutMs) => {
         clearTimeout(timer);
     }
 };
+/**
+ * Reads an upstream audio body chunk by chunk, handing each chunk to `onChunk`
+ * as it arrives. The wait is per chunk, not for the whole body: a slow but
+ * moving transfer is never cut off for one quiet gap, while a stream that goes
+ * quiet for `timeoutMs` is aborted. The whole answer still has a deadline
+ * (`deadlineAt`, an absolute timestamp): a slow-but-steady transfer that would
+ * run past the function's own time budget is cut off there instead of being
+ * killed mid-body by the platform, so the failure stays deterministic and
+ * logged. Returns whether the whole body arrived; a body that grows past the
+ * trial cap aborts the same way (the header pre-check only catches an
+ * upstream that tells the truth about its size).
+ */
+const pumpAudioStream = async (stream, controller, timeoutMs, onChunk, deadlineAt) => {
+    const reader = stream.getReader();
+    let streamedBytes = 0;
+    let stallTimer;
+    const abortPump = () => {
+        controller.abort();
+        void reader.cancel().catch(() => undefined);
+    };
+    const armStallTimer = () => {
+        clearTimeout(stallTimer);
+        // The wait is the shorter of the per-chunk timeout and the time left
+        // in the whole answer's budget; nothing left means stop now.
+        const remainingMs = deadlineAt === undefined ? timeoutMs : deadlineAt - Date.now();
+        if (remainingMs <= 0) {
+            abortPump();
+            return;
+        }
+        stallTimer = setTimeout(abortPump, Math.min(timeoutMs, remainingMs));
+    };
+    try {
+        armStallTimer();
+        for (;;) {
+            const { done, value } = await reader.read();
+            // A cancelled read resolves as done: the signal is what tells a
+            // stream aborted mid-body apart from one that really finished.
+            if (controller.signal.aborted) {
+                clearTimeout(stallTimer);
+                return 'stalled';
+            }
+            if (done) {
+                clearTimeout(stallTimer);
+                return 'complete';
+            }
+            clearTimeout(stallTimer);
+            streamedBytes += value.byteLength;
+            if (streamedBytes > MAX_AUDIO_PROXY_BYTES) {
+                abortPump();
+                return 'too-large';
+            }
+            onChunk(value);
+            armStallTimer();
+        }
+    }
+    catch {
+        // Aborted by the stall timer, or the upstream died mid-body: the
+        // caller abandons the answer either way.
+        clearTimeout(stallTimer);
+        return 'stalled';
+    }
+    finally {
+        try {
+            reader.releaseLock();
+        }
+        catch { /* already cancelled */ }
+    }
+};
 export const createAudioHandler = (options = {}) => {
     const fetchImpl = options.fetchImpl ?? (async (url, init) => {
         const response = await fetch(url, init);
@@ -292,10 +402,15 @@ export const createAudioHandler = (options = {}) => {
             status: response.status,
             headers: { get: (name) => response.headers.get(name) },
             arrayBuffer: () => response.arrayBuffer(),
+            body: response.body,
         };
     });
     const timeoutMs = options.timeoutMs ?? DEFAULT_AUDIO_PROXY_TIMEOUT_MS;
+    const totalBudgetMs = options.totalBudgetMs ?? TOTAL_AUDIO_PROXY_BUDGET_MS;
     return async (req, res) => {
+        // The whole answer's budget runs from here, so a slow-but-steady
+        // transfer cannot outlive the function's own time limit.
+        const deadlineAt = Date.now() + totalBudgetMs;
         const sendError = (status, code, message) => {
             res.writeHead(status, {
                 'Content-Type': 'application/json',
@@ -346,19 +461,55 @@ export const createAudioHandler = (options = {}) => {
             }
             const rangeHeader = req.headers?.range;
             const range = Array.isArray(rangeHeader) ? rangeHeader[0] : rangeHeader;
-            const result = await fetchTrialAudio(target.toString(), range, fetchImpl, timeoutMs);
+            const result = await fetchTrialAudio(target.toString(), range, fetchImpl, timeoutMs, deadlineAt);
             if (!result.ok) {
                 sendError(result.status, result.code, result.message);
                 return;
             }
-            res.writeHead(result.status, {
+            const audioHeaders = {
                 'Content-Type': result.contentType,
                 'Content-Length': String(result.contentLength),
                 ...(result.contentRange ? { 'Content-Range': result.contentRange } : {}),
                 'Accept-Ranges': 'bytes',
                 'Cache-Control': 'no-store',
                 'Access-Control-Allow-Origin': '*',
-            });
+            };
+            if ('stream' in result && res.write) {
+                // Streamed: headers go out now, the first chunk follows as soon
+                // as the upstream sends it, and the client starts buffering
+                // while the rest is still on its way.
+                const write = res.write;
+                res.writeHead(result.status, audioHeaders);
+                const outcome = await pumpAudioStream(result.stream, result.controller, timeoutMs, chunk => write(chunk), deadlineAt);
+                if (outcome === 'complete') {
+                    res.end();
+                    return;
+                }
+                console.error('[audio] streamed answer abandoned:', outcome);
+                try {
+                    res.destroy?.();
+                }
+                catch { /* fall through to end */ }
+                if (!res.destroy)
+                    res.end();
+                return;
+            }
+            if ('stream' in result) {
+                // A caller that only takes a whole body: collect the stream, then
+                // answer as before. Headers are still unsent here, so a stalled
+                // or oversized stream is still a clean error answer.
+                const chunks = [];
+                const outcome = await pumpAudioStream(result.stream, result.controller, timeoutMs, chunk => chunks.push(chunk), deadlineAt);
+                if (outcome !== 'complete') {
+                    sendError(outcome === 'too-large' ? 502 : 504, outcome === 'too-large' ? 'upstream_too_large' : 'upstream_timeout', outcome === 'too-large' ? 'The audio answer is larger than a trial clip' : 'The audio host did not answer in time');
+                    return;
+                }
+                const body = Buffer.concat(chunks);
+                res.writeHead(result.status, { ...audioHeaders, 'Content-Length': String(body.byteLength) });
+                res.end(body);
+                return;
+            }
+            res.writeHead(result.status, audioHeaders);
             res.end(Buffer.from(result.body));
         }
         catch (error) {

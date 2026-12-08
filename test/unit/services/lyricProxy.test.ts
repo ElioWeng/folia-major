@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lyricProxyWebUrl, requestLyricProxyOnDesktop } from '@/services/lyricProxy';
+import { lyricProxyWebUrl, requestLyricProxyOnDesktop, trialAudioProxyWebUrl, unwrapTrialAudioProxyUrl } from '@/services/lyricProxy';
 
 // test/unit/services/lyricProxy.test.ts
 // The app's own relay: the web address it builds and when the desktop bridge is called.
@@ -44,5 +44,23 @@ describe('lyricProxy', () => {
 
         vi.stubGlobal('window', undefined);
         expect(requestLyricProxyOnDesktop('https://m.kugou.com/app/i/getSongInfo.php')).toBeNull();
+    });
+});
+
+describe('unwrapTrialAudioProxyUrl', () => {
+    const inner = 'https://m702.music.126.net/abc/111.mp3?vuutv=token';
+
+    it('unwraps a relayed trial address to the audio address inside it', () => {
+        expect(unwrapTrialAudioProxyUrl(trialAudioProxyWebUrl(inner))).toBe(inner);
+        expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent(inner)}`)).toBe(inner);
+    });
+
+    it('returns null where the address is not a relayed trial of the audio CDN', () => {
+        expect(unwrapTrialAudioProxyUrl('https://m702.music.126.net/abc/111.mp3?vuutv=token')).toBeNull();
+        expect(unwrapTrialAudioProxyUrl('/api/lyric-proxy?url=https%3A%2F%2Fexample.com%2Fx')).toBeNull();
+        expect(unwrapTrialAudioProxyUrl('/api/lyric-proxy?audioUrl=')).toBeNull();
+        expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://evil.example/x.mp3')}`)).toBeNull();
+        expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://m702.music.126.net/abc/111.flac')}`)).toBeNull();
+        expect(unwrapTrialAudioProxyUrl('not a url')).toBeNull();
     });
 });

@@ -16,6 +16,7 @@ const audioResponse = (
     status = 200,
     extraHeaders: Record<string, string> = {},
     contentLengthOverride?: number,
+    stream?: ReadableStream<Uint8Array> | null,
 ): AudioProxyFetchResponse => ({
     ok: status >= 200 && status < 300,
     status,
@@ -28,6 +29,7 @@ const audioResponse = (
         },
     },
     arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer,
+    ...(stream === undefined ? {} : { body: stream }),
 });
 
 const mp3 = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0x00, 0x00]);
@@ -36,6 +38,33 @@ type CapturedResponse = {
     status: number;
     headers: Record<string, string | string[]>;
     body: string | Uint8Array | undefined;
+    /** Chunks handed to res.write, in order (the streamed path only). */
+    chunks: Uint8Array[];
+    /** Whether res.destroy was called (a streamed answer abandoned mid-body). */
+    destroyed: boolean;
+    /** Whether res.end was called. */
+    ended: boolean;
+};
+
+const streamingRes = (): { res: AudioProxyHttpResponse; captured: CapturedResponse } => {
+    const captured: CapturedResponse = { status: 0, headers: {}, body: undefined, chunks: [], destroyed: false, ended: false };
+    const res: AudioProxyHttpResponse = {
+        writeHead: (status, responseHeaders) => {
+            captured.status = status;
+            captured.headers = responseHeaders ?? {};
+        },
+        write: chunk => {
+            captured.chunks.push(chunk);
+        },
+        destroy: () => {
+            captured.destroyed = true;
+        },
+        end: body => {
+            captured.body = body;
+            captured.ended = true;
+        },
+    };
+    return { res, captured };
 };
 
 const run = async (
@@ -44,7 +73,7 @@ const run = async (
     url: string,
     headers?: Record<string, string>,
 ): Promise<CapturedResponse> => {
-    const captured: CapturedResponse = { status: 0, headers: {}, body: undefined };
+    const captured: CapturedResponse = { status: 0, headers: {}, body: undefined, chunks: [], destroyed: false, ended: false };
     const req: AudioProxyHttpRequest = { method, url, headers };
     const res: AudioProxyHttpResponse = {
         writeHead: (status, responseHeaders) => {
@@ -53,6 +82,7 @@ const run = async (
         },
         end: body => {
             captured.body = body;
+            captured.ended = true;
         },
     };
     await handler(req, res);
@@ -239,7 +269,7 @@ describe('trial audio proxy', () => {
             headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'application/octet-stream' : null) },
             arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer,
         }));
-        const captured: CapturedResponse = { status: 0, headers: {}, body: undefined };
+        const captured: CapturedResponse = { status: 0, headers: {}, body: undefined, chunks: [], destroyed: false, ended: false };
         const req = { method: 'GET', url: audioUrl('https://m702.music.126.net/abc/123.mp3') };
         const res = {
             writeHead: (status: number, headers?: Record<string, string | string[]>) => {
@@ -248,6 +278,7 @@ describe('trial audio proxy', () => {
             },
             end: (body?: string | Uint8Array) => {
                 captured.body = body;
+                captured.ended = true;
             },
             setHeader: vi.fn(),
         };
@@ -263,7 +294,7 @@ describe('trial audio proxy', () => {
 
     it('routes an empty ?audioUrl= to the audio branch, not the lyric branch', async () => {
         const { default: lyricProxyHandler } = await import('../../../api-ts/lyric-proxy');
-        const captured: CapturedResponse = { status: 0, headers: {}, body: undefined };
+        const captured: CapturedResponse = { status: 0, headers: {}, body: undefined, chunks: [], destroyed: false, ended: false };
         const req = { method: 'GET', url: '/api/lyric-proxy?audioUrl=' };
         const res = {
             writeHead: (status: number, headers?: Record<string, string | string[]>) => {
@@ -272,6 +303,7 @@ describe('trial audio proxy', () => {
             },
             end: (body?: string | Uint8Array) => {
                 captured.body = body;
+                captured.ended = true;
             },
             setHeader: vi.fn(),
         };
@@ -280,5 +312,155 @@ describe('trial audio proxy', () => {
         // answered 'Missing url parameter' instead.
         expect(captured.status).toBe(400);
         expect(JSON.parse(String(captured.body)).error).toBe('invalid_request');
+    });
+});
+
+describe('trial audio proxy streaming', () => {
+    // A body that yields its chunks one at a time, waiting `delayMs` between them.
+    const chunkStream = (chunks: Uint8Array[], delayMs = 0): ReadableStream<Uint8Array> => {
+        let index = 0;
+        return new ReadableStream<Uint8Array>({
+            pull: async controller => {
+                if (index >= chunks.length) {
+                    controller.close();
+                    return;
+                }
+                if (delayMs > 0) await new Promise(resolve => setTimeout(resolve, delayMs));
+                controller.enqueue(chunks[index]);
+                index += 1;
+            },
+        });
+    };
+
+    const streamedRun = async (
+        handler: ReturnType<typeof createAudioHandler>,
+        url: string,
+        headers?: Record<string, string>,
+    ): Promise<CapturedResponse> => {
+        const { res, captured } = streamingRes();
+        await handler({ method: 'GET', url, headers }, res);
+        return captured;
+    };
+
+    it('streams chunks as they arrive instead of waiting for the whole clip', async () => {
+        const first = new Uint8Array([1, 2, 3]);
+        const second = new Uint8Array([4, 5, 6]);
+        const total = first.byteLength + second.byteLength;
+        const handler = createAudioHandler({
+            fetchImpl: (async () => audioResponse(new Uint8Array(total), 'audio/mpeg', 200, {}, total, chunkStream([first, second], 10))) as AudioProxyFetch,
+        });
+        const res = await streamedRun(handler, audioUrl());
+        expect(res.status).toBe(200);
+        expect(res.headers['Content-Type']).toBe('audio/mpeg');
+        expect(res.headers['Content-Length']).toBe(String(total));
+        expect(res.chunks).toEqual([first, second]);
+        expect(res.ended).toBe(true);
+        expect(res.destroyed).toBe(false);
+    });
+
+    it('writes the first chunk before the upstream body has finished', async () => {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        const first = new Uint8Array([1, 2, 3]);
+        const second = new Uint8Array([4, 5, 6]);
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(first);
+                void gate.then(() => {
+                    controller.enqueue(second);
+                    controller.close();
+                });
+            },
+        });
+        const handler = createAudioHandler({
+            fetchImpl: (async () => audioResponse(new Uint8Array(6), 'audio/mpeg', 200, {}, 6, stream)) as AudioProxyFetch,
+        });
+        const { res, captured } = streamingRes();
+        const done = handler({ method: 'GET', url: audioUrl() }, res);
+        // The stream is still open, but the first chunk must already be out.
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(captured.chunks).toEqual([first]);
+        expect(captured.ended).toBe(false);
+        release();
+        await done;
+        expect(captured.chunks).toEqual([first, second]);
+        expect(captured.ended).toBe(true);
+    });
+
+    it('abandons a stream that grows past the trial cap even when its headers claim a small clip', async () => {
+        const big = new Uint8Array(1024 * 1024);
+        const handler = createAudioHandler({
+            fetchImpl: (async () => audioResponse(new Uint8Array(6), 'audio/mpeg', 200, {}, 6, chunkStream([big, big, big]))) as AudioProxyFetch,
+        });
+        const res = await streamedRun(handler, audioUrl());
+        expect(res.status).toBe(200);
+        // Headers went out before the overrun was seen, so there is no clean
+        // error answer: the answer is abandoned instead.
+        expect(res.destroyed).toBe(true);
+        expect(res.ended).toBe(false);
+    });
+
+    it('abandons a stream that goes quiet instead of waiting for the whole clip', async () => {
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(new Uint8Array([1, 2, 3]));
+                // Never enqueues again and never closes: the stall timer must cut it off.
+            },
+        });
+        const handler = createAudioHandler({
+            timeoutMs: 50,
+            fetchImpl: (async () => audioResponse(new Uint8Array(6), 'audio/mpeg', 200, {}, 6, stream)) as AudioProxyFetch,
+        });
+        const res = await streamedRun(handler, audioUrl());
+        expect(res.status).toBe(200);
+        expect(res.chunks).toHaveLength(1);
+        expect(res.destroyed).toBe(true);
+        expect(res.ended).toBe(false);
+    });
+
+    it('collects the stream for a caller without res.write and still answers the whole clip', async () => {
+        const first = new Uint8Array([1, 2, 3]);
+        const second = new Uint8Array([4, 5, 6]);
+        const handler = createAudioHandler({
+            fetchImpl: (async () => audioResponse(new Uint8Array(6), 'audio/mpeg', 200, {}, 6, chunkStream([first, second]))) as AudioProxyFetch,
+        });
+        const res = await run(handler, 'GET', audioUrl());
+        expect(res.status).toBe(200);
+        expect(res.headers['Content-Length']).toBe('6');
+        expect(res.body).toBeInstanceOf(Buffer);
+        expect((res.body as Buffer).length).toBe(6);
+    });
+});
+
+describe('trial audio proxy total budget', () => {
+    it('cuts off a slow-but-steady transfer at the whole-answer budget instead of letting it run past the function limit', async () => {
+        // Chunks arrive every 50 ms — never long enough to trip the 8 s
+        // per-chunk wait — but the whole answer would take far longer than
+        // the 200 ms budget passed here.
+        const chunks = Array.from({ length: 20 }, () => new Uint8Array([1, 2, 3]));
+        const stream = new ReadableStream<Uint8Array>({
+            pull: async controller => {
+                if (chunks.length === 0) {
+                    controller.close();
+                    return;
+                }
+                await new Promise(resolve => setTimeout(resolve, 50));
+                controller.enqueue(chunks.shift()!);
+            },
+        });
+        const handler = createAudioHandler({
+            timeoutMs: 8000,
+            totalBudgetMs: 200,
+            fetchImpl: (async () => audioResponse(new Uint8Array(60), 'audio/mpeg', 200, {}, 60, stream)) as AudioProxyFetch,
+        });
+        const { res, captured } = streamingRes();
+        await handler({ method: 'GET', url: audioUrl() }, res);
+        expect(captured.status).toBe(200);
+        // Some chunks got out before the budget ran out, but the answer was
+        // abandoned instead of running to completion.
+        expect(captured.chunks.length).toBeGreaterThan(0);
+        expect(captured.chunks.length).toBeLessThan(20);
+        expect(captured.destroyed).toBe(true);
+        expect(captured.ended).toBe(false);
     });
 });

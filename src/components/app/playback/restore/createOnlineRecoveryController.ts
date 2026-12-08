@@ -1,5 +1,6 @@
 import type { MutableRefObject, RefObject } from 'react';
 import { applyOnlineAudioSourceMetadata } from '../../../../services/onlinePlayback';
+import { unwrapTrialAudioProxyUrl } from '../../../../services/lyricProxy';
 import type { SongResult } from '../../../../types';
 import type { AudioQualityPreference } from '../../../../types/onlineMusic';
 import {
@@ -241,7 +242,29 @@ export const createOnlineRecoveryController = ({
                 if (audioResult.audioSrc && !audioResult.audioSrc.startsWith('blob:')) {
                     lastAudioRecoverySourceRef.current = getOnlineRecoveryKey(audioResult.audioSrc);
                 }
-                setAudioSrc(audioResult.audioSrc);
+                // A trial clip that just failed through the relay, and came back as the
+                // same clip through the relay again, has no other route left through
+                // the relay: play the clip straight from the audio CDN instead. The
+                // relay is only a workaround for clients that cannot reach the CDN,
+                // so where the relay itself is the leg that fails, the direct address
+                // is the one remaining legitimate route — the same 30-second clip,
+                // nothing more. The guard above already refuses a second automatic
+                // recovery for this same media, so a direct address that fails too
+                // still ends in the skip, not in a loop.
+                let recoveredAudioSrc = audioResult.audioSrc;
+                const failedRelayInner = unwrapTrialAudioProxyUrl(
+                    failedSrc || audioElement.currentSrc || audioSrc || '',
+                );
+                const freshRelayInner = unwrapTrialAudioProxyUrl(audioResult.audioSrc);
+                if (
+                    failedRelayInner
+                    && freshRelayInner
+                    && getOnlineRecoveryKey(audioResult.audioSrc) === normalizedFailedSrc
+                ) {
+                    recoveredAudioSrc = freshRelayInner;
+                    console.log(`[App] Trial relay failed for "${song.name}"; playing the trial direct instead`);
+                }
+                setAudioSrc(recoveredAudioSrc);
                 return { recovered: true };
             } catch (error) {
                 console.error('[App] Failed to recover online playback source', error);

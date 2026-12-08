@@ -272,3 +272,37 @@ describe('the Cloudflare relay trial-audio branch (worker/lyric-proxy.ts)', () =
         expect((await response.json() as { error: string }).error).toBe('upstream_failed');
     });
 });
+
+describe('the Cloudflare relay trial-audio stall guard (worker/lyric-proxy.ts)', () => {
+    const audioRequest = (target: string) => new Request(
+        `https://folia.example/api/lyric-proxy?audioUrl=${encodeURIComponent(target)}`,
+        { method: 'GET' },
+    );
+    const trialUrl = 'https://m702.music.126.net/abc/123.mp3?vuutv=token';
+
+    it('cuts off a trial stream that goes quiet after the first chunk instead of hanging forever', async () => {
+        vi.useFakeTimers();
+        try {
+            const stream = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(new Uint8Array([1, 2, 3]));
+                    // Never enqueues again and never closes: the stall guard must cut it off.
+                },
+            });
+            vi.stubGlobal('fetch', vi.fn(async () => new Response(stream, {
+                status: 200,
+                headers: { 'content-type': 'audio/mpeg', 'content-length': '6' },
+            })));
+            const response = await handleLyricProxy(audioRequest(trialUrl));
+            expect(response.status).toBe(200);
+            const reader = response.body!.getReader();
+            const first = await reader.read();
+            expect(first.done).toBe(false);
+            expect(first.value).toEqual(new Uint8Array([1, 2, 3]));
+            await vi.advanceTimersByTimeAsync(8000);
+            await expect(reader.read()).rejects.toThrow('upstream_timeout');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});

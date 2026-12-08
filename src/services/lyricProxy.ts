@@ -49,6 +49,27 @@ export const isTrialAudioProxyHost = (url: string): boolean => {
 };
 
 /**
+ * The audio address inside a relayed trial address (`/api/lyric-proxy?audioUrl=`),
+ * or null where the address is not a relayed trial of the audio CDN. The relay
+ * only ever carries .mp3 addresses of that CDN, so anything else is not one.
+ */
+export const unwrapTrialAudioProxyUrl = (url: string): string | null => {
+    try {
+        const parsed = new URL(url, 'http://localhost');
+        if (parsed.pathname !== '/api/lyric-proxy') return null;
+        const inner = parsed.searchParams.get('audioUrl')?.trim() || '';
+        if (!inner) return null;
+        const innerUrl = new URL(inner);
+        if (innerUrl.protocol !== 'http:' && innerUrl.protocol !== 'https:') return null;
+        if (!innerUrl.pathname.toLowerCase().endsWith('.mp3')) return null;
+        if (!isTrialAudioProxyHost(inner)) return null;
+        return inner;
+    } catch {
+        return null;
+    }
+};
+
+/**
  * Sends one request through the desktop bridge. Returns null, without sending anything, when
  * the bridge is not there (the web, or a desktop preload without it), so the caller can take
  * its other route.

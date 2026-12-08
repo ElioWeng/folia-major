@@ -451,3 +451,57 @@ describe('online playback recovery results', () => {
             .resolves.toEqual({ recovered: false });
     });
 });
+
+describe('online playback recovery trial relay fallback', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        loadAudioSourceMock.mockReset();
+    });
+
+    const relayed = (inner: string) => `https://folia.example/api/lyric-proxy?audioUrl=${encodeURIComponent(inner)}`;
+    const firstTrial = 'https://m702.music.126.net/abc/111.mp3?vuutv=one';
+    const secondTrial = 'https://m802.music.126.net/abc/222.mp3?vuutv=two';
+
+    it('plays the same trial direct when it just failed through the relay and came back relayed again', async () => {
+        const { controller } = createController(relayed(firstTrial));
+        // A fresh signature for the same clip, still through the relay.
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: relayed('https://m702.music.126.net/abc/111.mp3?vuutv=three') });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: relayed(firstTrial), autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        expect(setAudioSrcMock).toHaveBeenCalledWith('https://m702.music.126.net/abc/111.mp3?vuutv=three');
+    });
+
+    it('keeps the relayed address when the failure was on the direct address', async () => {
+        const { controller } = createController(firstTrial);
+        const freshRelayed = relayed('https://m702.music.126.net/abc/111.mp3?vuutv=three');
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: freshRelayed });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: firstTrial, autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        // The relay is the untried route here, so it stays.
+        expect(setAudioSrcMock).toHaveBeenCalledWith(freshRelayed);
+    });
+
+    it('keeps the relayed address when the fresh clip is a different file', async () => {
+        const { controller } = createController(relayed(firstTrial));
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: relayed(secondTrial) });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: relayed(firstTrial), autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        expect(setAudioSrcMock).toHaveBeenCalledWith(relayed(secondTrial));
+    });
+
+    it('refuses a second automatic recovery after the direct fallback also fails', async () => {
+        const { controller } = createController(relayed(firstTrial));
+        loadAudioSourceMock.mockResolvedValue({ kind: 'ok', audioSrc: relayed('https://m702.music.126.net/abc/111.mp3?vuutv=three') });
+
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: relayed(firstTrial), autoplay: true }))
+            .resolves.toEqual({ recovered: true });
+        expect(setAudioSrcMock).toHaveBeenCalledWith('https://m702.music.126.net/abc/111.mp3?vuutv=three');
+        // The direct address fails too: the same media must not be asked for again.
+        await expect(controller.recoverOnlinePlaybackSource({ failedSrc: firstTrial, autoplay: true }))
+            .resolves.toEqual({ recovered: false });
+        expect(loadAudioSourceMock).toHaveBeenCalledTimes(1);
+    });
+});

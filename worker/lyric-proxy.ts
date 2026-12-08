@@ -11,8 +11,8 @@
  * application/octet-stream, which some browsers refuse to play as audio. The relay
  * always answers audio/mpeg, forwards Range, and only serves short clips from the
  * audio CDN (music.126.net), never whole tracks. Same rules as the Vercel relay
- * (api-ts/lyric-proxy.ts): 8 s timeout, 2 MB cap, no redirect following, a 206 must
- * carry Content-Range, success answers no-store.
+ * (api-ts/lyric-proxy.ts): 8 s to the first byte and 8 s between chunks, 2 MB cap,
+ * no redirect following, a 206 must carry Content-Range, success answers no-store.
  */
 
 const AUDIO_PROXY_TIMEOUT_MS = 8000;
@@ -82,19 +82,58 @@ async function handleTrialAudio(request: Request, corsHeaders: Record<string, st
         if (Number.isFinite(total) && total > MAX_AUDIO_PROXY_BYTES) {
             return audioError(502, 'upstream_too_large', 'The audio answer is larger than a trial clip');
         }
-        const body = await response.arrayBuffer();
-        if (body.byteLength > MAX_AUDIO_PROXY_BYTES) {
-            return audioError(502, 'upstream_too_large', 'The audio answer is larger than a trial clip');
-        }
+        // The clip streams through instead of being downloaded whole first: the
+        // first byte reaches the client as soon as the upstream answers, and the
+        // rest follows chunk by chunk — a client on a slow link starts buffering
+        // in about a second instead of waiting for the whole clip with zero
+        // bytes, which the player's stall watchdog reads as a dead address.
+        // The header pre-check above only catches an upstream that tells the
+        // truth about its size, so the cap is enforced again mid-stream; and
+        // the stall guard below is the per-chunk wait the Vercel relay enforces
+        // too — without it a stream that goes quiet after the first byte would
+        // hang forever, and the client would only hear about it from its own
+        // stall watchdog, which is the symptom this relay exists to fix.
+        clearTimeout(timer);
+        const upstreamLength = response.headers.get('content-length');
         const headers: Record<string, string> = {
             ...corsHeaders,
             'Content-Type': 'audio/mpeg',
-            'Content-Length': String(body.byteLength),
             'Accept-Ranges': 'bytes',
             'Cache-Control': 'no-store',
         };
+        if (upstreamLength) headers['Content-Length'] = upstreamLength;
         if (contentRange) headers['Content-Range'] = contentRange;
-        return new Response(body, { status: response.status, headers });
+        if (!response.body) {
+            return audioError(502, 'upstream_failed', 'The audio host did not return audio');
+        }
+        let streamedBytes = 0;
+        let stallTimer: ReturnType<typeof setTimeout> | undefined;
+        let stallController: TransformStreamDefaultController<Uint8Array> | null = null;
+        const armStallTimer = () => {
+            clearTimeout(stallTimer);
+            stallTimer = setTimeout(() => stallController?.error(new Error('upstream_timeout')), AUDIO_PROXY_TIMEOUT_MS);
+        };
+        const capped = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+            start(controller) {
+                stallController = controller;
+                armStallTimer();
+            },
+            transform(chunk, controller) {
+                clearTimeout(stallTimer);
+                streamedBytes += chunk.byteLength;
+                if (streamedBytes > MAX_AUDIO_PROXY_BYTES) {
+                    clearTimeout(stallTimer);
+                    controller.error(new Error('The audio answer is larger than a trial clip'));
+                    return;
+                }
+                controller.enqueue(chunk);
+                armStallTimer();
+            },
+            flush() {
+                clearTimeout(stallTimer);
+            },
+        }));
+        return new Response(capped, { status: response.status, headers });
     } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') {
             return audioError(504, 'upstream_timeout', 'The audio host did not answer in time');
