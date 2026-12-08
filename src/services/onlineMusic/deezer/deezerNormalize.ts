@@ -1,7 +1,7 @@
 // src/services/onlineMusic/deezer/deezerNormalize.ts
 // Deezer 公开 API 的 track / collection 归一化：只读官方元数据字段。
-// Track 的 `preview` 是 30 秒试听 MP3（`cdnt-preview.dzcdn.net`，带 Access-Control-Allow-Origin: *，
-// 可直接在浏览器 <audio> 里播）；`link` 是 deezer.com 上的全曲页面，全曲只在 Deezer 侧由 Premium
+// Track 的 `preview` 是 30 秒试听 MP3（`cdnt-preview.dzcdn.net`）；播放时经同源
+// `/api/lyric-proxy` 中继后在浏览器 `<audio>` 里播，不再直连该 CDN；`link` 是 deezer.com 上的全曲页面，全曲只在 Deezer 侧由 Premium
 // 用户播放，官方指南明文禁止经 API 暴露全曲 URL，这里不编、不猜任何全曲地址。
 // `duration` 单位是秒（实测响应：181 秒的歌 `duration: 181`），归一化成毫秒。
 // 歌词不由 Deezer 提供，这里不写任何歌词字段；歌词走 Folia 现有的跨源自动匹配，并标注实际提供方。

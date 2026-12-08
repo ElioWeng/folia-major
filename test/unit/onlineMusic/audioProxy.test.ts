@@ -156,6 +156,16 @@ describe('trial audio proxy', () => {
         expect((await run(handler, 'GET', audioUrl('https://m702.music.126.net/x.mp3'))).status).toBe(200);
     });
 
+    it('proxies a dzcdn preview clip and refuses its lookalikes', async () => {
+        const handler = createAudioHandler({
+            fetchImpl: (async () => audioResponse(mp3)) as AudioProxyFetch,
+        });
+        const preview = 'https://cdnt-preview.dzcdn.net/api/1/1/6/4/7/0/647d7f6b6e422d9585e1c28fb4cae95f.mp3?hdnea=exp=1796748940~hmac=abc';
+        expect((await run(handler, 'GET', audioUrl(preview))).status).toBe(200);
+        expect((await run(handler, 'GET', audioUrl('https://cdnt-preview.dzcdn.net.evil.com/x.mp3'))).status).toBe(403);
+        expect((await run(handler, 'GET', audioUrl('https://fakecdnt-preview.dzcdn.net/x.mp3'))).status).toBe(403);
+    });
+
     it('does not follow a redirect off the allowlisted host', async () => {
         const seenInit: unknown[] = [];
         const handler = createAudioHandler({

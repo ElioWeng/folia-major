@@ -226,6 +226,20 @@ describe('the audio of an online trial clip', () => {
         expect(audio.fetchedAt).toBe(5000);
     });
 
+    it('relays a Deezer preview clip through the same relay', async () => {
+        const previewUrl = 'https://cdnt-preview.dzcdn.net/api/1/1/6/4/7/0/647d7f6b6e422d9585e1c28fb4cae95f.mp3?hdnea=exp=1796748940~hmac=abc';
+        env.audioResult = { kind: 'ok', audioSrc: previewUrl, preview: true };
+
+        const audio = await loadOnlineSongAudio(onlineSong, 'high');
+        expect(audio.kind).toBe('ok');
+        if (audio.kind !== 'ok') return;
+        expect(audio.preview).toBe(true);
+        const relayed = new URL(audio.audioSrc, 'http://localhost');
+        expect(relayed.pathname).toBe('/api/lyric-proxy');
+        expect(relayed.searchParams.get('audioUrl')).toBe(previewUrl);
+        expect(omni.isPreviewAudioSource(audio.audioSrc)).toBe(true);
+    });
+
     it('leaves a whole track direct', async () => {
         const fullUrl = 'https://m701.music.126.net/abc/456.mp3?vuutv=token';
         env.audioResult = { kind: 'ok', audioSrc: fullUrl, preview: false };

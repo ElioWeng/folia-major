@@ -259,7 +259,7 @@ const coverHandler = createCoverHandler();
 // 浏览器不认作音频、直接报播不了。同源代理在服务端代取（Vercel 出口能到
 // CDN），再以 audio/mpeg 交出去，两边的问题一起解决。
 //
-// 只放行音频 CDN（music.126.net），其余域名一律 403，不做通用代理。只接受
+// 只放行试听音频 CDN（music.126.net 与 cdnt-preview.dzcdn.net），其余域名一律 403，不做通用代理。只接受
 // .mp3 地址；回答必须是音频（audio/mpeg 直接过，application/octet-stream
 // 改写成 audio/mpeg，其余一律 502）；重定向不跟随（302 即 502），206 必须带
 // Content-Range。试听一段约 481KB，体积上限 2MB，超过的一律 502，整曲永远
@@ -323,7 +323,8 @@ export interface CreateAudioHandlerOptions {
 
 const isAllowedAudioHost = (hostname: string): boolean => {
     const host = hostname.toLowerCase();
-    return host === 'music.126.net' || host.endsWith('.music.126.net');
+    return host === 'music.126.net' || host.endsWith('.music.126.net')
+        || host === 'cdnt-preview.dzcdn.net';
 };
 
 type AudioFetchResult =

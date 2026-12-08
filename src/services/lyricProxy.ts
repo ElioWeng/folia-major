@@ -38,11 +38,12 @@ export const trialAudioProxyWebUrl = (targetUrl: string): string => {
     return path;
 };
 
-/** Whether a trial clip's address is one the relay can serve (the audio CDN only). */
+/** Whether a trial clip's address is one the relay can serve: the trial-audio CDNs only (`music.126.net` and `cdnt-preview.dzcdn.net`). */
 export const isTrialAudioProxyHost = (url: string): boolean => {
     try {
         const host = new URL(url).hostname.toLowerCase();
-        return host === 'music.126.net' || host.endsWith('.music.126.net');
+        return host === 'music.126.net' || host.endsWith('.music.126.net')
+            || host === 'cdnt-preview.dzcdn.net';
     } catch {
         return false;
     }
@@ -50,8 +51,8 @@ export const isTrialAudioProxyHost = (url: string): boolean => {
 
 /**
  * The audio address inside a relayed trial address (`/api/lyric-proxy?audioUrl=`),
- * or null where the address is not a relayed trial of the audio CDN. The relay
- * only ever carries .mp3 addresses of that CDN, so anything else is not one.
+ * or null where the address is not a relayed trial of the trial-audio CDNs. The relay
+ * only ever carries .mp3 addresses of those CDNs, so anything else is not one.
  */
 export const unwrapTrialAudioProxyUrl = (url: string): string | null => {
     try {

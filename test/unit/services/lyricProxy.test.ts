@@ -55,12 +55,19 @@ describe('unwrapTrialAudioProxyUrl', () => {
         expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent(inner)}`)).toBe(inner);
     });
 
+    it('unwraps a relayed dzcdn preview clip to the audio address inside it', () => {
+        const preview = 'https://cdnt-preview.dzcdn.net/api/1/1/6/4/7/0/647d7f6b6e422d9585e1c28fb4cae95f.mp3?hdnea=exp=1796748940~hmac=abc';
+        expect(unwrapTrialAudioProxyUrl(trialAudioProxyWebUrl(preview))).toBe(preview);
+        expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent(preview)}`)).toBe(preview);
+    });
+
     it('returns null where the address is not a relayed trial of the audio CDN', () => {
         expect(unwrapTrialAudioProxyUrl('https://m702.music.126.net/abc/111.mp3?vuutv=token')).toBeNull();
         expect(unwrapTrialAudioProxyUrl('/api/lyric-proxy?url=https%3A%2F%2Fexample.com%2Fx')).toBeNull();
         expect(unwrapTrialAudioProxyUrl('/api/lyric-proxy?audioUrl=')).toBeNull();
         expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://evil.example/x.mp3')}`)).toBeNull();
         expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://m702.music.126.net/abc/111.flac')}`)).toBeNull();
+        expect(unwrapTrialAudioProxyUrl(`/api/lyric-proxy?audioUrl=${encodeURIComponent('https://cdnt-preview.dzcdn.net/x.flac')}`)).toBeNull();
         expect(unwrapTrialAudioProxyUrl('not a url')).toBeNull();
     });
 });

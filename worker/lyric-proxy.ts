@@ -10,7 +10,7 @@
  * because the CDN's Content-Type for a trial flips between audio/mpeg and
  * application/octet-stream, which some browsers refuse to play as audio. The relay
  * always answers audio/mpeg, forwards Range, and only serves short clips from the
- * audio CDN (music.126.net), never whole tracks. Same rules as the Vercel relay
+ * trial-audio CDNs (music.126.net and cdnt-preview.dzcdn.net), never whole tracks. Same rules as the Vercel relay
  * (api-ts/lyric-proxy.ts): 8 s to the first byte and 8 s between chunks, 2 MB cap,
  * no redirect following, a 206 must carry Content-Range, success answers no-store.
  */
@@ -20,7 +20,8 @@ const MAX_AUDIO_PROXY_BYTES = 2 * 1024 * 1024;
 
 const isAllowedAudioHost = (hostname: string): boolean => {
     const host = hostname.toLowerCase();
-    return host === 'music.126.net' || host.endsWith('.music.126.net');
+    return host === 'music.126.net' || host.endsWith('.music.126.net')
+        || host === 'cdnt-preview.dzcdn.net';
 };
 
 /** One trial clip through the relay: the Vercel relay's audio branch, in Worker shape. */

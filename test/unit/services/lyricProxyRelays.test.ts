@@ -187,6 +187,18 @@ describe('the Cloudflare relay trial-audio branch (worker/lyric-proxy.ts)', () =
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('proxies a dzcdn preview clip as audio/mpeg', async () => {
+        recordAudio(mp3);
+
+        const response = await handleLyricProxy(audioRequest(
+            'https://cdnt-preview.dzcdn.net/api/1/1/6/4/7/0/647d7f6b6e422d9585e1c28fb4cae95f.mp3?hdnea=exp=1796748940~hmac=abc',
+        ));
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toBe('audio/mpeg');
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(mp3);
+    });
+
     it('answers 502 when the upstream does not answer audio', async () => {
         recordAudio(new Uint8Array([1]), 'text/html', 200);
 
