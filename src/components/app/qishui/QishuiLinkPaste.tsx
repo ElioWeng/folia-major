@@ -68,6 +68,8 @@ export const QishuiSearchForm: React.FC<QishuiSearchFormProps> = ({ value, onCha
 type QishuiTabBodyProps = {
     /** 顶栏统一输入框共用的搜索状态（useQishuiSearch），由搜索页持有。 */
     search: QishuiSearch;
+    /** 歌单或推荐歌单的滚动位置：交给搜索页收起矮视口下的页眉。 */
+    onListScroll?: (scrollTop: number) => void;
     onPlayTrack: (track: UnifiedSong) => void;
     onAddTrackToQueue: (track: UnifiedSong) => void;
     onCollectTrack?: (track: UnifiedSong) => void;
@@ -87,6 +89,7 @@ type QishuiTabBodyProps = {
  */
 export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
     search,
+    onListScroll,
     onPlayTrack,
     onAddTrackToQueue,
     onCollectTrack,
@@ -138,6 +141,7 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
                             revealKey={`qishui-search:${submitted}:${source ?? ''}`}
                             scrollTop={scrollTop}
                             onScrollTopChange={setScrollTop}
+                            onListScroll={onListScroll}
                             onPlayTrack={onPlayTrack}
                             onAddTrackToQueue={onAddTrackToQueue}
                             onCollectTrack={onCollectTrack}
@@ -154,7 +158,7 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
                         </div>
                     )
                 ) : (
-                    <QishuiRecommendedPlaylists onOpenCollection={onOpenCollection} />
+                    <QishuiRecommendedPlaylists onOpenCollection={onOpenCollection} onListScroll={onListScroll} />
                 )}
             </div>
         </div>
@@ -163,9 +167,11 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
 
 type QishuiRecommendedPlaylistsProps = {
     onOpenCollection: (collection: OmniCollection) => void;
+    /** 歌单网格的滚动位置：交给搜索页收起矮视口下的页眉。 */
+    onListScroll?: (scrollTop: number) => void;
 };
 
-export const QishuiRecommendedPlaylists: React.FC<QishuiRecommendedPlaylistsProps> = ({ onOpenCollection }) => {
+export const QishuiRecommendedPlaylists: React.FC<QishuiRecommendedPlaylistsProps> = ({ onOpenCollection, onListScroll }) => {
     const { t } = useTranslation();
     const [collections, setCollections] = useState<ProviderCollection[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -223,7 +229,7 @@ export const QishuiRecommendedPlaylists: React.FC<QishuiRecommendedPlaylistsProp
                     <p className="text-sm font-semibold opacity-60">{t('qishui.recommendedEmpty')}</p>
                 </div>
             ) : (
-                <div className="grid grid-cols-2 gap-4 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-4 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4" onScroll={event => onListScroll?.(event.currentTarget.scrollTop)}>
                     {collections.map(collection => (
                         <button
                             key={collection.id}

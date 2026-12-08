@@ -153,6 +153,11 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     const hasCurrentSong = usePlaybackStore(state => state.currentSong !== null);
     const sectionRef = useRef<HTMLElement | null>(null);
     const headerRef = useRef<HTMLElement | null>(null);
+    // 页眉收起的封顶值（页眉顶边到 section 顶边的距离 + 页眉高）：页眉尺寸
+    // 只在来源/种类切换或窗口尺寸变时才变，缓存起来，滚动每帧不再读
+    // offsetTop/offsetHeight（读布局会强制一次样式与布局计算）；尺寸变化
+    // 时由 ResizeObserver 与窗口 resize 重测。
+    const headerCapRef = useRef({ top: 0, height: 0 });
     // 矮视口下列表一滚，页眉就跟着往上收：收起量写进 section 上的 CSS 变量，
     // CSS 里 transform 把页眉往上顶、负 margin-bottom 把列表平面往上拉同一段，
     // 页眉底边和平面顶边始终对齐。直接改 DOM 变量，不经过 React state：
@@ -160,15 +165,47 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
     // 下也写这个变量，但 CSS 规则只在矮视口媒体查询里，竖屏写了也不生效。
     const applyHeaderCollapse = useCallback((listScrollTop: number) => {
         const section = sectionRef.current;
-        const header = headerRef.current;
-        if (!section || !header) return;
-        if (!window.matchMedia(SHORT_VIEWPORT_QUERY).matches) {
+        if (!section) return;
+        // 没有 matchMedia 的环境（如 jsdom 单测）算作非矮视口：页眉不收起。
+        if (typeof window.matchMedia !== 'function' || !window.matchMedia(SHORT_VIEWPORT_QUERY).matches) {
             section.style.setProperty('--search-header-collapse', '0px');
             return;
         }
-        const collapse = getSearchHeaderCollapse(listScrollTop, header.offsetTop, header.offsetHeight);
+        const { top, height } = headerCapRef.current;
+        const collapse = getSearchHeaderCollapse(listScrollTop, top, height);
         section.style.setProperty('--search-header-collapse', `${collapse}px`);
     }, []);
+
+    // 页眉尺寸一变就重测收起封顶：打开搜索页时量一次，之后靠 ResizeObserver
+    //（来源/种类切换改了页眉高）与窗口 resize（断点改了 section 的 padding、
+    // 也就是页眉的 offsetTop）跟上。只读布局、只写 ref，不碰 React state。
+    useEffect(() => {
+        if (!isSearchOpen) return;
+        const header = headerRef.current;
+        if (!header) return;
+        const measure = () => {
+            headerCapRef.current = { top: header.offsetTop, height: header.offsetHeight };
+        };
+        measure();
+        window.addEventListener('resize', measure);
+        if (typeof ResizeObserver === 'undefined') {
+            return () => window.removeEventListener('resize', measure);
+        }
+        const observer = new ResizeObserver(measure);
+        observer.observe(header);
+        return () => {
+            window.removeEventListener('resize', measure);
+            observer.disconnect();
+        };
+    }, [isSearchOpen]);
+
+    // 新搜索一提交，页眉就回来：新结果从顶部开始渲染，不会产生滚动事件，
+    // 光靠滚动驱动收不回上一次收起的页眉；新结果少到滚不动、或走到无滚动
+    // 容器的失败分支时，触屏上再没有任何操作能把页眉滑回来（桌面有 Esc，
+    // 手机横屏没有）。来源/种类切换与来源回落也是新搜索，同样复位。
+    useEffect(() => {
+        applyHeaderCollapse(0);
+    }, [applyHeaderCollapse, isSearching, qishuiSearch.isSearching, qishuiSearch.submitted, searchKind, searchSourceTab, submittedQuery]);
     const playerBarClearancePx = useTransform(
         playerBottomBarLiveOffset,
         value => value + PLAYER_BOTTOM_BAR_SUBTITLE_CLEARANCE_PX,
@@ -306,10 +343,17 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                     <div className="search-plane mx-auto mt-3 min-h-0 w-full max-w-5xl flex-1">
                         {isLinkPasteSource ? (
                             <div className="flex h-full flex-col">
-                                <div className="min-h-0 flex-1 overflow-y-auto" onScroll={event => applyHeaderCollapse(event.currentTarget.scrollTop)}>
+                                <div className="min-h-0 flex-1 overflow-y-auto" onScroll={event => {
+                                    // 只认外层容器自己滚：汽水的歌单与推荐歌单各有自己的滚动容器，
+                                    // 它们的滚动事件也会冒到这里，currentTarget 的 scrollTop 恒为 0，
+                                    // 不挡会把页眉的收起量清掉；那两处改走 onListScroll 传进来。
+                                    if (event.target !== event.currentTarget) return;
+                                    applyHeaderCollapse(event.currentTarget.scrollTop);
+                                }}>
                                     {isQishuiPaste ? (
                                         <QishuiTabBody
                                             search={qishuiSearch}
+                                            onListScroll={applyHeaderCollapse}
                                             onPlayTrack={onPlayTrack}
                                             onAddTrackToQueue={onAddTrackToQueue}
                                             onCollectTrack={collectTrack}
