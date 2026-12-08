@@ -54,6 +54,9 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
             setResults([]);
             setSource(null);
             setError('');
+            // 新搜索从顶上开始：列表按旧滚动位置恢复会把新结果打开在中部，
+            // 页眉收起也跟着旧位置走；空提交同样清掉，下一次搜索不沿用。
+            setScrollTop(0);
             return;
         }
         setIsSearching(true);
@@ -62,6 +65,11 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
             // 汽水先答，答不上来由另一家能搜的平台顶上；谁答的写谁，不把别家的歌说成汽水的。
             const { page, providerId: answeredId, primaryError, fallbackError } = await omni.searchProviderSongsWithFallback('qishui', q, { limit: 20, offset: 0 });
             if (requestId !== searchRequestIdRef.current) return;
+            // 新结果从顶上开始：和 submitSearch 一样，落点与 isSearching
+            // 翻 false 同一批把 scrollTop 清零；不这样做，列表卸载时
+            // cleanup 会把旧滚动位置写回来，恢复 effect 再把新结果
+            // 挂回旧位置，页眉收起也跟着旧位置走。
+            setScrollTop(0);
             setResults(page.items);
             setSource(answeredId);
             // 凭证过期时先说过期：这是唯一可行的指引（去设置里重新绑定），别让它淹没在通用失败里。
@@ -73,6 +81,7 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
             }
         } catch {
             if (requestId !== searchRequestIdRef.current) return;
+            setScrollTop(0);
             setResults([]);
             setSource(null);
             setError('failed');
