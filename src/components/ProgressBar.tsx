@@ -99,8 +99,13 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
             progressRef.current.style.clipPath = edgeStyle === 'square'
                 ? `inset(0 ${hiddenPercent}% 0 0)`
                 : `inset(0 ${hiddenPercent}% 0 0 round 999px)`;
-            // The thumb is invisible unless a mod styles it. Its full-width carrier moves by
-            // translateX (percent of its own width = the track), so this stays compositor-only.
+            // The thumb is the visible handle on a full bar: a 12px circle centred on the
+            // track (top-1/2 + -translate-1/2), so the progress position reads as a handle
+            // sitting on the track instead of the fill's rounded cap floating above it.
+            // The thin 'line' bar keeps it hidden: a 12px dot on a 3px line is not a handle.
+            // A mod can still restyle it through the public progress.thumb part.
+            // Its full-width carrier moves by translateX (percent of its own width = the
+            // track), so this stays compositor-only.
             if (thumbRef.current) {
                 thumbRef.current.style.transform = `translateX(${(progress * 100).toFixed(4)}%)`;
             }
@@ -241,7 +246,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
                     style={{ transform: 'translateX(0%)', willChange: 'transform' }}
                 >
                     <div
-                        className="absolute top-1/2 left-0 w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-0 bg-[var(--folium-progress-fill)]"
+                        className={`absolute top-1/2 left-0 w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--folium-progress-fill)] ${isLine ? 'opacity-0' : 'opacity-100'}`}
                         data-folium-part="progress.thumb"
                     />
                 </div>
