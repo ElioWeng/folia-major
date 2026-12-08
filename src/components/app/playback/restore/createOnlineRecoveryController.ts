@@ -104,8 +104,8 @@ export const getOnlineRecoveryKey = (src: string | null | undefined): string | n
 // Whether an address the player holds is a trial clip of its song, not a whole
 // track. The address must be one a provider handed out as a clip — through the
 // relay, or straight from the audio CDN — AND the provider's own record must say
-// it is a clip. The host alone cannot tell them apart: a whole NetEase track
-// plays straight from the same CDN host as its trial clip. Where the record has
+// it is a clip. The host alone cannot tell them apart: a whole track from
+// that provider plays straight from the same CDN host as its trial clip. Where the record has
 // been forgotten (a URL handed out too long ago), this answers false: a recovery
 // then runs the rescue again, which is slow but never wrong.
 export const isTrialPlaybackSource = (src: string | null | undefined): boolean => {

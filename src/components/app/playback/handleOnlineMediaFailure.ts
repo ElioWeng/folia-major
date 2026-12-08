@@ -43,7 +43,7 @@ export const handleOnlineMediaFailure = async ({
     // is the relay not answering, a trial straight from the CDN is the direct
     // leg, anything else is the element failing to load the audio. Whether an
     // address is a trial is the provider's own record (isTrialPlaybackSource),
-    // not the host: a whole NetEase track plays straight from the same CDN host
+    // not the host: a whole track from that provider plays straight from the same CDN host
     // as its trial clip, and calling its failure "直连失败" would be wrong. The
     // element's own snapshot goes to the log with it: without the code, the
     // network/ready state and the duration, the next failure like this cannot
