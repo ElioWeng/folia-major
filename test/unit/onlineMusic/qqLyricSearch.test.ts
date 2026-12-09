@@ -55,4 +55,31 @@ describe('searchQQSongs', () => {
         expect(songs).toHaveLength(1);
         expect(songs[0]).not.toHaveProperty('pay');
     });
+
+    it('gives up on a hanging search after the search limit and aborts it', async () => {
+        vi.useFakeTimers();
+        let signal: AbortSignal | undefined;
+        vi.stubGlobal('fetch', vi.fn((_url: unknown, init?: RequestInit) => {
+            signal = init?.signal ?? undefined;
+            return new Promise<Response>(() => undefined);
+        }));
+        const { QQ_SEARCH_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/qq/qqTransport');
+        const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+        expect(QQ_SEARCH_REQUEST_LIMIT_MS).toBe(15_000);
+
+        const pending = searchQQSongs('海阔天空', 1, 20);
+        const outcome = pending.then(
+            () => { throw new Error('expected searchQQSongs to reject'); },
+            (caught: unknown) => caught,
+        );
+        await vi.advanceTimersByTimeAsync(QQ_SEARCH_REQUEST_LIMIT_MS - 1);
+        expect(signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+
+        const error = await outcome;
+        expect(error).toBeInstanceOf(OnlineRequestTimeout);
+        expect(error).toMatchObject({ code: 'network' });
+        expect(signal?.aborted).toBe(true);
+        vi.useRealTimers();
+    });
 });

@@ -125,6 +125,34 @@ describe('Bodian Web requests', () => {
         expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
     });
 
+    it('aborts a search that is not answered in 15 seconds', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('window', undefined);
+        let signal: AbortSignal | undefined;
+        vi.stubGlobal('fetch', vi.fn((_url: unknown, init?: RequestInit) => {
+            signal = init?.signal ?? undefined;
+            return new Promise<Response>(() => undefined);
+        }));
+        const { requestBodian, BODIAN_SEARCH_REQUEST_LIMIT_MS } = await loadTransport();
+        const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+        expect(BODIAN_SEARCH_REQUEST_LIMIT_MS).toBe(15_000);
+
+        const pending = requestBodian('search', { query: '海阔天空', limit: 5 });
+        // Attach the rejection handler before advancing the clock: the timer fires
+        // while the clock moves, and an unhandled rejection would escape the test.
+        const outcome = pending.then(
+            () => { throw new Error('expected requestBodian to reject'); },
+            (caught: unknown) => caught,
+        );
+        await vi.advanceTimersByTimeAsync(BODIAN_SEARCH_REQUEST_LIMIT_MS - 1);
+        expect(signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        const error = await outcome;
+        expect(error).toBeInstanceOf(OnlineRequestTimeout);
+        expect(error).toMatchObject({ code: 'network' });
+        expect(signal?.aborted).toBe(true);
+    });
+
     it('sends the stored session in the body, never in the URL', async () => {
         vi.stubGlobal('window', undefined);
         storeSession();

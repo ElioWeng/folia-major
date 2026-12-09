@@ -3,6 +3,7 @@ import { OnlineProviderError } from '../../../types/onlineMusic';
 import { readProviderSessionValue, removeProviderSessionValue, writeProviderSessionValue } from '../providerStorage';
 import { lyricProxyWebUrl, requestLyricProxyOnDesktop } from '../../lyricProxy';
 import { withLoginRequestLimit } from '../login/loginRequestLimit';
+import { withOnlineRequestLimit } from '../failure/onlineRequestLimit';
 
 // src/services/onlineMusic/kugou/kugouTransport.ts
 
@@ -22,6 +23,12 @@ export type KugouParams = Record<string, string | number | boolean | undefined>;
 
 // The requests a sign-in waits for. They get the sign-in's time limit; no other request does.
 const LOGIN_REQUESTS: ReadonlySet<KugouOperation> = new Set(['login_qr_key', 'login_qr_create', 'login_qr_check']);
+
+// The limit of a search request, anonymous or signed-in. A search is user-facing and interactive —
+// the search page waits on it — so it gets the 15 s the other search transports use: without any
+// limit a stalled connection left the search page spinning forever, because nothing ever settled
+// the request.
+export const KUGOU_SEARCH_REQUEST_LIMIT_MS = 15_000;
 
 const ENDPOINTS: Record<KugouOperation, string> = {
     register_dev: '/register/dev',
@@ -293,7 +300,9 @@ export const requestKugouAnonymousSearch = async (
     const requestUrl = typeof window !== 'undefined' && window.electron
         ? targetUrl.toString()
         : lyricProxyWebUrl(targetUrl.toString());
-    const response = await fetch(requestUrl, {
+    // A search gets the search limit: a stalled connection must fail with a retry instead of
+    // leaving the search page spinning forever.
+    const response = await withOnlineRequestLimit(signal => fetch(requestUrl, {
         method: 'GET',
         // The web route goes through the app's own function, which is behind the
         // deployment's protection: it needs the session cookie, so same-origin.
@@ -307,7 +316,8 @@ export const requestKugouAnonymousSearch = async (
             mid,
             'x-router': 'complexsearch.kugou.com',
         },
-    });
+        signal,
+    }), KUGOU_SEARCH_REQUEST_LIMIT_MS);
     if (!response.ok) {
         throw new OnlineProviderError(
             'network',
@@ -573,7 +583,8 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
         // The desktop side cannot be told to stop: past the limit its answer is no longer waited for.
         // A confirmation that arrives after that is still kept by the main process while the dialog
         // says there was no answer; the account then shows at the next read of it.
-        const response = await (limited ? withLoginRequestLimit(send) : send());
+        const response = await (limited ? withLoginRequestLimit(send)
+            : operation === 'search' ? withOnlineRequestLimit(send, KUGOU_SEARCH_REQUEST_LIMIT_MS) : send());
         persistElectronAccountHint(operation, response);
         return response as T;
     }
@@ -601,7 +612,9 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
             }
         };
         // Every request made for a sign-in operation is limited, the device registration it may need too.
-        const responseBody = await (limited ? withLoginRequestLimit(send) : send());
+        // So is a search: the search page waits on it.
+        const responseBody = await (limited ? withLoginRequestLimit(send)
+            : operation === 'search' ? withOnlineRequestLimit(send, KUGOU_SEARCH_REQUEST_LIMIT_MS) : send());
         // What a sign-out is answered with is the session that just left: it is not written back.
         if (targetOperation !== 'logout') persistWebSession(targetOperation, responseBody);
         const body = responseBody?.body ?? responseBody;

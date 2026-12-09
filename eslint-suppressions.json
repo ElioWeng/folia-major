@@ -9477,11 +9477,6 @@
       "count": 7
     }
   },
-  "src/services/onlineMusic/bodian/bodianTransport.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "src/services/onlineMusic/catalogRefs.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 6

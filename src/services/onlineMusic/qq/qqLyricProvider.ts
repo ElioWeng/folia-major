@@ -13,13 +13,16 @@ import { applyDetectedChorusEffects, applyChorusRangesByTime } from '../../../ut
 import type { ChorusRange } from '../../../utils/lyrics/chorusEffects';
 import { getOriginalCoverUrl } from '../../../utils/coverUrl';
 import { lyricProxyWebUrl } from '../../lyricProxy';
+import { withOnlineRequestLimit } from '../failure/onlineRequestLimit';
+import { QQ_SEARCH_REQUEST_LIMIT_MS } from './qqTransport';
 
 const isElectron = typeof window !== 'undefined' && (window as any).electron;
 
 /**
  * Sends a POST request to u.y.qq.com via proxy or directly in Electron.
+ * `signal` aborts the fetch; the caller decides whether the request gets a time limit at all.
  */
-async function requestQQ(method: string, module: string, param: any): Promise<any> {
+async function requestQQ(method: string, module: string, param: any, signal?: AbortSignal): Promise<any> {
   const payload = {
     comm: {
       ct: 11,
@@ -52,6 +55,7 @@ async function requestQQ(method: string, module: string, param: any): Promise<an
       'User-Agent': 'okhttp/3.14.9',
     },
     body: JSON.stringify(payload),
+    ...(signal ? { signal } : {}),
   });
 
   if (!response.ok) {
@@ -115,7 +119,12 @@ export async function searchQQSongs(keyword: string, page = 1, pageSize = 20): P
     grp: 1,
   };
 
-  const data = await requestQQ("DoSearchForQQMusicLite", "music.search.SearchCgiService", param);
+  // A search gets the search limit: a stalled connection must fail (the caller shows an error
+  // with a retry, or treats it as no candidates) instead of hanging forever.
+  const data = await withOnlineRequestLimit(
+    signal => requestQQ("DoSearchForQQMusicLite", "music.search.SearchCgiService", param, signal),
+    QQ_SEARCH_REQUEST_LIMIT_MS,
+  );
   const songs = data?.body?.item_song || [];
 
   return songs.map((info: any) => {

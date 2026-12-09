@@ -594,4 +594,25 @@ describe('useSearchNavigationStore', () => {
             searchSpy.mockRestore();
         }
     });
+
+    it('a search that times out ends the spinner with an error, so the page can offer a retry', async () => {
+        // 超时本身在 transport 层证明（neteaseSearchTimeout.test.ts）；这里证明超时到了
+        // 搜索页的状态：不再转圈、记下失败，界面据此画错误与重试按钮。
+        const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+        cloudSearchMock.mockRejectedValueOnce(new OnlineRequestTimeout(15_000));
+
+        const didSearch = await useSearchNavigationStore.getState().submitSearch({
+            query: '一句再见',
+            sourceTab: 'netease',
+            kind: 'song',
+            deps,
+        });
+
+        expect(didSearch).toBe(true);
+        const state = useSearchNavigationStore.getState();
+        expect(state.isSearching).toBe(false);
+        expect(state.searchResults).toEqual([]);
+        expect(typeof state.searchError).toBe('string');
+        expect(state.searchError).toContain('15 s');
+    });
 });

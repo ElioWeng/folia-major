@@ -91,6 +91,13 @@ export const httpErrorStatusOf = (answer: unknown): number | undefined => (
 // There is no worst case of its own to stay above, so each of the two gets half a minute.
 export const NETEASE_ONLINE_REQUEST_LIMIT_MS = 60_000;
 
+// The limit of a search request (`cloudSearch`) and the anonymous registration it may need first.
+// A search is user-facing and interactive — the search page waits on it — so it gets the 15 s the
+// other search transports use, not the 60 s above: without any limit a stalled connection left the
+// search page spinning forever (2026-12-09, China Mobile 5G, 70+ s with no result and no error),
+// because nothing ever settled the request.
+export const NETEASE_SEARCH_REQUEST_LIMIT_MS = 15_000;
+
 const NETEASE_PORT_POLL_INTERVAL_MS = 250;
 // Backstop only. The main process bounds every startup network call, so `starting` always resolves
 // well inside this; the deadline exists so a wedged backend cannot hang a request forever.
@@ -182,7 +189,9 @@ const eitherSignal = (caller: AbortSignal | null | undefined, limit: AbortSignal
 // local backend's port above is not counted. 'sign-in': one of the requests a sign-in waits for, with
 // the sign-in's limit; an HTTP error answer to it throws NeteaseLoginHttpError instead of being read as
 // an answer. 'online': a song's address or a collection's tracks, with the limit of online requests.
-const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online') => {
+// 'search': a search request (`cloudSearch`), with the search limit above; the anonymous registration
+// it may need first is part of that request and gets the same limit.
+const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search') => {
   const base = await getApiBase();
   const url = `${base}${endpoint}`;
   // Ensure we send credentials to persist session (cookies)
@@ -223,7 +232,9 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
         try {
           // The registration is part of the request it is made for: it gets the same limit.
           const register = (signal?: AbortSignal) => fetch(`${base}/register/anonimous?timestamp=${Date.now()}`, signal ? { signal } : undefined).then(r => r.json());
-          const anonRes = await (limit === 'online' ? withOnlineRequestLimit(register, NETEASE_ONLINE_REQUEST_LIMIT_MS) : register());
+          const anonRes = await (limit === 'search'
+            ? withOnlineRequestLimit(register, NETEASE_SEARCH_REQUEST_LIMIT_MS)
+            : limit === 'online' ? withOnlineRequestLimit(register, NETEASE_ONLINE_REQUEST_LIMIT_MS) : register());
           if (anonRes && typeof anonRes.cookie === 'string' && anonRes.cookie) {
             anonCookie = anonRes.cookie;
             writeProviderSessionValue('netease', 'anonymous_cookie', anonRes.cookie);
@@ -272,7 +283,9 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
     if (!res.ok && typeof body === 'object' && body !== null) errorStatuses.set(body, res.status);
     return body;
   };
-  const data = await (limit === 'sign-in' ? withLoginRequestLimit(send) : limit === 'online' ? withOnlineRequestLimit(send, NETEASE_ONLINE_REQUEST_LIMIT_MS) : send());
+  const data = await (limit === 'sign-in' ? withLoginRequestLimit(send)
+    : limit === 'search' ? withOnlineRequestLimit(send, NETEASE_SEARCH_REQUEST_LIMIT_MS)
+    : limit === 'online' ? withOnlineRequestLimit(send, NETEASE_ONLINE_REQUEST_LIMIT_MS) : send());
 
   if (!storedCookie && cookieToUse && (data?.code === 301 || data?.code === 401 || data?.code === 403)) {
     removeProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie']);
@@ -987,7 +1000,7 @@ export const neteaseApi = {
   // `type`: 1 songs (the default, left out of the URL), 10 albums, 1000 playlists.
   cloudSearch: async (keywords: string, limit = 30, offset = 0, type: 1 | 10 | 1000 = 1) => {
     const typeParam = type === 1 ? '' : `&type=${type}`;
-    const res = await fetchWithCreds(`/cloudsearch?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}${typeParam}`);
+    const res = await fetchWithCreds(`/cloudsearch?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}${typeParam}`, {}, 'search');
     if (res.result && type === 1) {
       res.result.songs = mergeSongsWithPrivileges(res.result.songs, res.result.privileges ?? res.privileges);
     }

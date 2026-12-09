@@ -64,4 +64,24 @@ describe('Bodian transport failures', () => {
         vi.stubGlobal('window', { electron: { bodianRequest: vi.fn().mockResolvedValue({ ok: false, error: bridgeError }) } });
         await expect(requestBodian('user_albums')).rejects.toMatchObject({ code: 'auth-required', message: 'Bodian sign-in is required' });
     });
+
+    it('gives up on a hanging desktop search after the search limit', async () => {
+        // 桌面桥调不认 signal：过了时限只是不再等它，底层的桥调用照旧跑完。
+        vi.useFakeTimers();
+        vi.stubGlobal('window', { electron: { bodianRequest: vi.fn(() => new Promise(() => undefined)) } });
+        const { BODIAN_SEARCH_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/bodian/bodianTransport');
+        const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+        expect(BODIAN_SEARCH_REQUEST_LIMIT_MS).toBe(15_000);
+
+        const pending = requestBodian('search', { query: '海阔天空', limit: 5 });
+        const outcome = pending.then(
+            () => { throw new Error('expected requestBodian to reject'); },
+            (caught: unknown) => caught,
+        );
+        await vi.advanceTimersByTimeAsync(BODIAN_SEARCH_REQUEST_LIMIT_MS);
+        const error = await outcome;
+        expect(error).toBeInstanceOf(OnlineRequestTimeout);
+        expect(error).toMatchObject({ code: 'network' });
+        vi.useRealTimers();
+    });
 });

@@ -702,4 +702,54 @@ describe('KuGou Web transport', () => {
             expect((error as { cause?: unknown }).cause).toBeInstanceOf(SyntaxError);
         });
     });
+
+    describe('search timeout', () => {
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('gives up on a hanging anonymous search after the search limit and aborts it', async () => {
+            vi.useFakeTimers();
+            vi.stubGlobal('window', undefined);
+            let signal: AbortSignal | undefined;
+            vi.stubGlobal('fetch', vi.fn((_url: unknown, init?: RequestInit) => {
+                signal = init?.signal ?? undefined;
+                return new Promise<Response>(() => undefined);
+            }));
+            const { requestKugouAnonymousSearch, KUGOU_SEARCH_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/kugou/kugouTransport');
+            const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+            expect(KUGOU_SEARCH_REQUEST_LIMIT_MS).toBe(15_000);
+
+            const pending = requestKugouAnonymousSearch('一句再见', 1, 20);
+            const outcome = pending.then(
+                () => { throw new Error('expected requestKugouAnonymousSearch to reject'); },
+                (caught: unknown) => caught,
+            );
+            await vi.advanceTimersByTimeAsync(KUGOU_SEARCH_REQUEST_LIMIT_MS - 1);
+            expect(signal?.aborted).toBe(false);
+            await vi.advanceTimersByTimeAsync(1);
+            const error = await outcome;
+            expect(error).toBeInstanceOf(OnlineRequestTimeout);
+            expect(error).toMatchObject({ code: 'network' });
+            expect(signal?.aborted).toBe(true);
+        });
+
+        it('gives up on a hanging signed-in search after the search limit', async () => {
+            vi.useFakeTimers();
+            vi.stubGlobal('window', undefined);
+            vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+            const { requestKugou, KUGOU_SEARCH_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/kugou/kugouTransport');
+            const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+
+            const pending = requestKugou('search', { keywords: '一句再见', keyword: '一句再见', type: 'song', page: 1, pagesize: 20 });
+            const outcome = pending.then(
+                () => { throw new Error('expected requestKugou to reject'); },
+                (caught: unknown) => caught,
+            );
+            await vi.advanceTimersByTimeAsync(KUGOU_SEARCH_REQUEST_LIMIT_MS);
+            const error = await outcome;
+            expect(error).toBeInstanceOf(OnlineRequestTimeout);
+            expect(error).toMatchObject({ code: 'network' });
+        });
+    });
 });

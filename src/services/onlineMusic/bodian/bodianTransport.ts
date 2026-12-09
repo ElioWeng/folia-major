@@ -3,6 +3,7 @@ import type { ProviderErrorCode } from '../../../types/onlineMusic';
 import type { BodianOperation, BodianParams, BodianResult, BodianSession } from 'bodian-music-api';
 import { readProviderSessionValue, removeProviderSessionValue, writeProviderSessionValue } from '../providerStorage';
 import { withLoginRequestLimit } from '../login/loginRequestLimit';
+import { withOnlineRequestLimit } from '../failure/onlineRequestLimit';
 
 // src/services/onlineMusic/bodian/bodianTransport.ts
 
@@ -26,6 +27,11 @@ export const BODIAN_OPERATIONS = [
 
 // The requests a sign-in waits for. They get the sign-in's time limit; no other request does.
 const LOGIN_REQUESTS: ReadonlySet<BodianOperation> = new Set(['login_qr_key', 'login_qr_create', 'login_qr_check']);
+
+// The limit of a search request. A search is user-facing and interactive — the search page waits
+// on it — so it gets the 15 s the other search transports use: without any limit a stalled
+// connection left the search page spinning forever, because nothing ever settled the request.
+export const BODIAN_SEARCH_REQUEST_LIMIT_MS = 15_000;
 
 const ENDPOINTS: Record<BodianOperation, string> = {
     search: '/search',
@@ -223,8 +229,11 @@ const requestBodianOnWeb = async <T = unknown>(operation: BodianOperation, param
         rememberWebSession(asBodianSession(envelope.session));
         return envelope.body as T;
     };
-    // Every request made for a sign-in operation is limited.
-    return LOGIN_REQUESTS.has(operation) ? withLoginRequestLimit(send) : send();
+    // Every request made for a sign-in operation is limited, and so is a search: the search page
+    // waits on it, and a stalled connection must fail with a retry instead of spinning forever.
+    return LOGIN_REQUESTS.has(operation)
+        ? withLoginRequestLimit(send)
+        : operation === 'search' ? withOnlineRequestLimit(send, BODIAN_SEARCH_REQUEST_LIMIT_MS) : send();
 };
 
 export const getBodianTransportAvailability = () => {
@@ -241,9 +250,17 @@ export async function requestBodian<T = unknown>(operation: BodianOperation, par
         // Omni consumers request 150/1000-row batches; Bodian serves at most 100 and returns its own cursor.
         const boundedParams = Number.isSafeInteger(params.limit) && Number(params.limit) > 100
             ? { ...params, limit: 100 } : params;
-        let result: BodianBridgeResult;
-        try { result = await window.electron.bodianRequest(operation, boundedParams); }
-        catch (error) { throw new OnlineProviderError('network', BODIAN_BRIDGE_FAILED, 'bodian', error); }
+        // The bridge cannot be told to stop: past the limit its answer is no longer waited for,
+        // as with the sign-in limit. Only a search gets one: the search page waits on it.
+        // The bridge is kept in a const so the closure below still sees the guard's narrowing.
+        const bridge = window.electron;
+        const send = async (): Promise<BodianBridgeResult> => {
+            try { return await bridge.bodianRequest(operation, boundedParams); }
+            catch (error) { throw new OnlineProviderError('network', BODIAN_BRIDGE_FAILED, 'bodian', error); }
+        };
+        const result = operation === 'search'
+            ? await withOnlineRequestLimit(send, BODIAN_SEARCH_REQUEST_LIMIT_MS)
+            : await send();
         // The package's code and sentence go on as they are: bodianFailure.ts says what they mean.
         if (!result.ok) throw new OnlineProviderError(result.error.code, result.error.message, 'bodian');
         return result.data as T;

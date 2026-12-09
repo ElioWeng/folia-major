@@ -65,6 +65,33 @@ describe('QQ Music Web transport', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it('gives up on a hanging search after the search limit and aborts it', async () => {
+        vi.useFakeTimers();
+        let signal: AbortSignal | undefined;
+        vi.stubGlobal('fetch', vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+            signal = init?.signal ?? undefined;
+            return new Promise<Response>(() => undefined);
+        }));
+        const { requestQq, QQ_SEARCH_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/qq/qqTransport');
+        const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+        expect(QQ_SEARCH_REQUEST_LIMIT_MS).toBe(15_000);
+
+        const pending = requestQq('search', { keyword: '一句再见', type: 'song', page: 1, limit: 20 });
+        const outcome = pending.then(
+            () => { throw new Error('expected requestQq to reject'); },
+            (caught: unknown) => caught,
+        );
+        await vi.advanceTimersByTimeAsync(QQ_SEARCH_REQUEST_LIMIT_MS - 1);
+        expect(signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+
+        const error = await outcome;
+        expect(error).toBeInstanceOf(OnlineRequestTimeout);
+        expect(error).toMatchObject({ code: 'network' });
+        expect(signal?.aborted).toBe(true);
+        vi.useRealTimers();
+    });
+
     // 没配后端地址是持久的：播放侧显示「未配置」，而不是让用户反复重试。
     it('marks a missing VITE_QQ_API_BASE as a persistent configuration gap', async () => {
         vi.stubEnv('VITE_QQ_API_BASE', '');

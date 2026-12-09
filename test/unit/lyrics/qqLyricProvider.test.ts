@@ -98,4 +98,34 @@ describe('QQ lyric provider', () => {
             },
         });
     });
+
+    it('does not cut a slow lyric fetch off at the search limit', async () => {
+        // 歌词拉取不走搜索时限：15 秒的搜索时限只管搜歌，歌词慢一点也照样拿回来。
+        vi.useFakeTimers();
+        const fetchMock = vi.fn().mockImplementation(() => new Promise<Response>(resolve => {
+            setTimeout(() => resolve(new Response(JSON.stringify({
+                code: 0,
+                request: { code: 0, data: { lyric: 'orig', trans: 'trans', roma: 'roma', roma_t: 1 } },
+            }))), 20_000);
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+        vi.mocked(qrcDecrypt).mockImplementation(async value => ({
+            orig: '[00:01.00]君のことが好き',
+            trans: '[00:01.00]我喜欢你',
+            roma: '[00:01.00]Kimi no koto ga suki',
+        })[String(value)] || '');
+
+        const pending = fetchQQLyrics(song);
+        const outcome = pending.then(
+            value => ({ ok: true as const, value }),
+            (caught: unknown) => ({ ok: false as const, caught }),
+        );
+        await vi.advanceTimersByTimeAsync(20_000);
+        const result = await outcome;
+        expect(result.ok).toBe(true);
+        if (result.ok) {
+            expect(result.value?.lines[0]).toMatchObject({ translation: '我喜欢你' });
+        }
+        vi.useRealTimers();
+    });
 });

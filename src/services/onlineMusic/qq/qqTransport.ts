@@ -116,9 +116,9 @@ const ENDPOINTS: Record<QqOperation, string> = {
 
 // The requests a sign-in waits for. They get the sign-in's time limit.
 const LOGIN_REQUESTS: ReadonlySet<QqOperation> = new Set(['login_qr_key', 'login_qr_create', 'login_qr_check']);
-// The requests for a song's address and a collection's tracks. They get the limit below; no other
-// backend request has one. The requests sent to musicu directly (`requestQqMusicu`) have a limit of
-// their own, `QQ_MUSICU_REQUEST_LIMIT_MS`.
+// The requests for a song's address and a collection's tracks. They get the limit below; a search
+// request has a limit of its own (`QQ_SEARCH_REQUEST_LIMIT_MS`). The requests sent to musicu
+// directly (`requestQqMusicu`) have a limit of their own, `QQ_MUSICU_REQUEST_LIMIT_MS`.
 const ONLINE_REQUESTS: ReadonlySet<QqOperation> = new Set([
     'music_play', 'song_list_detail', 'user_playlist_detail', 'user_liked_songs', 'album_info',
     'user_cloud', 'recommend_toplist', 'radio_tracks',
@@ -127,6 +127,12 @@ const ONLINE_REQUESTS: ReadonlySet<QqOperation> = new Set([
 // row (qq-music-api, services/auth/qrLogin.js): GetVkey, a 5 s CDN probe, GetCdnDispatch and a second
 // 5 s probe, each call to QQ limited to 25 s (services/auth/httpClient.js): 60 s in all.
 export const QQ_ONLINE_REQUEST_LIMIT_MS = 70_000;
+
+// The limit of a search request (`search`). A search is user-facing and interactive — the search
+// page waits on it — so it gets the 15 s the other search transports use, not the 70 s above:
+// without any limit a stalled connection left the search page spinning forever, because nothing
+// ever settled the request.
+export const QQ_SEARCH_REQUEST_LIMIT_MS = 15_000;
 
 // qq-music-api translates the native QR states into the Netease codes; 803 is the only one carrying a session.
 const QR_CONFIRMED_CODE = 803;
@@ -467,6 +473,7 @@ export const requestQq = async <T = unknown>(
         return { response: answer, body: await readJsonBody(answer) };
     };
     const { response, body } = await (LOGIN_REQUESTS.has(operation) ? withLoginRequestLimit(send)
+        : operation === 'search' ? withOnlineRequestLimit(send, QQ_SEARCH_REQUEST_LIMIT_MS)
         : ONLINE_REQUESTS.has(operation) ? withOnlineRequestLimit(send, QQ_ONLINE_REQUEST_LIMIT_MS) : send());
     if (!response.ok) {
         // A missing, expired, rejected, or non-persisted backend session is surfaced uniformly as 401.
