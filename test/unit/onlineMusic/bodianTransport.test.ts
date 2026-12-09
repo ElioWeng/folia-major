@@ -84,4 +84,25 @@ describe('Bodian transport failures', () => {
         expect(error).toMatchObject({ code: 'network' });
         vi.useRealTimers();
     });
+
+    it('gives up on a hanging desktop lyric fetch after the lyric limit', async () => {
+        // 歌词请求和搜歌一样是等着它才往下走的：播放器要等歌词到了才起播，卡住的歌词请求在
+        // 15 秒内失败，而不是让播放器一直等下去。
+        vi.useFakeTimers();
+        vi.stubGlobal('window', { electron: { bodianRequest: vi.fn(() => new Promise(() => undefined)) } });
+        const { BODIAN_LYRIC_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/bodian/bodianTransport');
+        const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+        expect(BODIAN_LYRIC_REQUEST_LIMIT_MS).toBe(15_000);
+
+        const pending = requestBodian('lyrics', { id: '123' });
+        const outcome = pending.then(
+            () => { throw new Error('expected requestBodian to reject'); },
+            (caught: unknown) => caught,
+        );
+        await vi.advanceTimersByTimeAsync(BODIAN_LYRIC_REQUEST_LIMIT_MS);
+        const error = await outcome;
+        expect(error).toBeInstanceOf(OnlineRequestTimeout);
+        expect(error).toMatchObject({ code: 'network' });
+        vi.useRealTimers();
+    });
 });

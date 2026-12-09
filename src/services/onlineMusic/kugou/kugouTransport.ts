@@ -24,11 +24,22 @@ export type KugouParams = Record<string, string | number | boolean | undefined>;
 // The requests a sign-in waits for. They get the sign-in's time limit; no other request does.
 const LOGIN_REQUESTS: ReadonlySet<KugouOperation> = new Set(['login_qr_key', 'login_qr_create', 'login_qr_check']);
 
+// The lyric requests. They get the lyric limit; only a search gets the search limit.
+const LYRIC_REQUESTS: ReadonlySet<KugouOperation> = new Set(['search_lyric', 'lyric', 'song_climax']);
+
 // The limit of a search request, anonymous or signed-in. A search is user-facing and interactive —
 // the search page waits on it — so it gets the 15 s the other search transports use: without any
 // limit a stalled connection left the search page spinning forever, because nothing ever settled
 // the request.
 export const KUGOU_SEARCH_REQUEST_LIMIT_MS = 15_000;
+
+// The limit of a lyric request ('search_lyric', 'lyric', 'song_climax'). Lyrics are user-facing
+// and interactive too — the player holds autoplay on them — and a lyric answer is a few
+// kilobytes that normally arrives in seconds, so it gets the same 15 s as a search: without
+// any limit a stalled connection left the lyric load unsettled forever (2026-12-09, China
+// Mobile 5G: no lyrics for the whole 30 s trial, and playback itself held at 00:00 for about
+// 20 s waiting on the load), because nothing ever settled the request.
+export const KUGOU_LYRIC_REQUEST_LIMIT_MS = 15_000;
 
 const ENDPOINTS: Record<KugouOperation, string> = {
     register_dev: '/register/dev',
@@ -584,7 +595,8 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
         // A confirmation that arrives after that is still kept by the main process while the dialog
         // says there was no answer; the account then shows at the next read of it.
         const response = await (limited ? withLoginRequestLimit(send)
-            : operation === 'search' ? withOnlineRequestLimit(send, KUGOU_SEARCH_REQUEST_LIMIT_MS) : send());
+            : operation === 'search' ? withOnlineRequestLimit(send, KUGOU_SEARCH_REQUEST_LIMIT_MS)
+                : LYRIC_REQUESTS.has(operation) ? withOnlineRequestLimit(send, KUGOU_LYRIC_REQUEST_LIMIT_MS) : send());
         persistElectronAccountHint(operation, response);
         return response as T;
     }
@@ -612,9 +624,11 @@ export const requestKugou = async <T = unknown>(operation: KugouOperation, param
             }
         };
         // Every request made for a sign-in operation is limited, the device registration it may need too.
-        // So is a search: the search page waits on it.
+        // So is a search: the search page waits on it. So is a lyric request: the player holds
+        // autoplay on it.
         const responseBody = await (limited ? withLoginRequestLimit(send)
-            : operation === 'search' ? withOnlineRequestLimit(send, KUGOU_SEARCH_REQUEST_LIMIT_MS) : send());
+            : operation === 'search' ? withOnlineRequestLimit(send, KUGOU_SEARCH_REQUEST_LIMIT_MS)
+                : LYRIC_REQUESTS.has(operation) ? withOnlineRequestLimit(send, KUGOU_LYRIC_REQUEST_LIMIT_MS) : send());
         // What a sign-out is answered with is the session that just left: it is not written back.
         if (targetOperation !== 'logout') persistWebSession(targetOperation, responseBody);
         const body = responseBody?.body ?? responseBody;

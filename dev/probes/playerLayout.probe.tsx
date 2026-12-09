@@ -71,7 +71,7 @@ const PlayerLayoutProbe: React.FC = () => {
             <div data-probe-layout data-back-hits={backHits} data-card-hits={cardHits} className="absolute inset-0">
                 <PlayerBottomBarLayoutContext.Provider value={active}>
                     <VisualizerShell theme={DEFAULT_THEME} audioPower={power} audioBands={bands}
-                        renderBackground={false} sharedProps={{ onBack: () => setBackHits(v => v + 1), isPanelOpen: panel, staticMode: staticVisuals }}>
+                        renderBackground={false} sharedProps={{ onBack: () => setBackHits(v => v + 1), isPanelOpen: panel, staticMode: staticVisuals, lines: [] }}>
                         <div className="text-white/30">Native player layout</div>
                         <div data-probe-shell-child onMouseMove={event => event.stopPropagation()}
                             className="absolute left-20 top-20 w-8 h-8" />

@@ -14,7 +14,7 @@ import type { ChorusRange } from '../../../utils/lyrics/chorusEffects';
 import { getOriginalCoverUrl } from '../../../utils/coverUrl';
 import { lyricProxyWebUrl } from '../../lyricProxy';
 import { withOnlineRequestLimit } from '../failure/onlineRequestLimit';
-import { QQ_SEARCH_REQUEST_LIMIT_MS } from './qqTransport';
+import { QQ_LYRIC_REQUEST_LIMIT_MS, QQ_SEARCH_REQUEST_LIMIT_MS } from './qqTransport';
 
 const isElectron = typeof window !== 'undefined' && (window as any).electron;
 
@@ -201,7 +201,15 @@ export async function fetchQQLyrics(
   };
 
   try {
-    const data = await requestQQ("GetPlayLyricInfo", "music.musichallSong.PlayLyricInfo", param);
+    // A lyric answer is normally a few kilobytes, but this endpoint answers slowly: a lyric
+    // that arrives after 20 s is a working answer, not a dead one (reverse test, 2026-12-09),
+    // so lyrics get the 60 s lyric limit, not the 15 s search limit. The caller catches a
+    // timeout and treats it as no lyrics, so a stalled load ends as "no lyrics" instead of
+    // hanging the player forever.
+    const data = await withOnlineRequestLimit(
+      signal => requestQQ("GetPlayLyricInfo", "music.musichallSong.PlayLyricInfo", param, signal),
+      QQ_LYRIC_REQUEST_LIMIT_MS,
+    );
     const encryptedLyricHex = data?.lyric;
     const encryptedTransHex = data?.trans;
     const encryptedRomanizationHex = data?.roma;

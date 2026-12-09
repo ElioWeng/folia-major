@@ -134,6 +134,14 @@ export const QQ_ONLINE_REQUEST_LIMIT_MS = 70_000;
 // ever settled the request.
 export const QQ_SEARCH_REQUEST_LIMIT_MS = 15_000;
 
+// The limit of a lyric request (`fetchQQLyrics`). QQ's lyric endpoint answers slowly — a lyric
+// that arrives after 20 s is a working answer, not a dead one (reverse test, 2026-12-09) — so
+// lyrics get the 60 s of the online limit, not the search 15 s: 15 s would break loads that
+// work. On the web the lyric proxy function is killed by the platform at 10 s anyway, so this
+// bound mainly guards the desktop direct path; either way a stalled lyric load now ends
+// instead of hanging forever.
+export const QQ_LYRIC_REQUEST_LIMIT_MS = 60_000;
+
 // qq-music-api translates the native QR states into the Netease codes; 803 is the only one carrying a session.
 const QR_CONFIRMED_CODE = 803;
 
@@ -474,7 +482,7 @@ export const requestQq = async <T = unknown>(
     };
     const { response, body } = await (LOGIN_REQUESTS.has(operation) ? withLoginRequestLimit(send)
         : operation === 'search' ? withOnlineRequestLimit(send, QQ_SEARCH_REQUEST_LIMIT_MS)
-        : ONLINE_REQUESTS.has(operation) ? withOnlineRequestLimit(send, QQ_ONLINE_REQUEST_LIMIT_MS) : send());
+            : ONLINE_REQUESTS.has(operation) ? withOnlineRequestLimit(send, QQ_ONLINE_REQUEST_LIMIT_MS) : send());
     if (!response.ok) {
         // A missing, expired, rejected, or non-persisted backend session is surfaced uniformly as 401.
         // The session does not go at once: any route answers 401 when QQ refuses that one call (upstream 1000 / 104401 /

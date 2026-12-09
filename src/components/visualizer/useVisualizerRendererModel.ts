@@ -57,6 +57,8 @@ type VisualizerRendererModelDeps = {
     isPlayerPageTransparent: boolean;
     onLyricLineSeek: (index: number) => void;
     onBack: () => void;
+    /** Retries the lyric load for the song on screen; absent where there is nothing to retry. */
+    onRetryLyrics?: () => void;
 };
 
 export const useVisualizerRendererModel = ({
@@ -69,6 +71,7 @@ export const useVisualizerRendererModel = ({
     isPlayerPageTransparent,
     onLyricLineSeek,
     onBack,
+    onRetryLyrics,
 }: VisualizerRendererModelDeps) => {
     const currentView = useAppViewStore(state => state.view);
     const isPanelOpen = useAppViewStore(state => state.isPanelOpen);
@@ -195,6 +198,9 @@ export const useVisualizerRendererModel = ({
         // hit-testing at all.
         onLyricLineSeek: getVisualizerRegistryEntry(visualizerMode).seeksOnLineClick ? onLyricLineSeek : undefined,
         onBack,
+        // The retry is offered only for an online song: a local song's lyrics come from its own
+        // load, which this retry cannot re-run.
+        onRetryLyrics: displaySong?.sourceRef?.kind === 'online' ? onRetryLyrics : undefined,
         isPanelOpen,
         alwaysShowBackButton: alwaysShowPlayerBackButton || isPanelOpen,
         onPlayerPanelGuideHotspotChange,

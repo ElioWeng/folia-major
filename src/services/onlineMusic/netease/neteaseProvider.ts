@@ -342,7 +342,13 @@ const getLyrics = async (
     context?: { userId?: MediaId | null },
 ): Promise<ProviderLyricsResult> => {
     if (song.sourceRef?.kind === 'online' && song.sourceRef.variant === 'cloud' && context?.userId != null) {
-        const response = await neteaseApi.getCloudLyric(toNeteaseId(context.userId), toNeteaseId(song.id));
+        // The lyric text and the chorus ranges are independent requests: ask for both at once,
+        // so a slow chorus cannot add a second wait after the lyrics. Both are bounded (the
+        // lyrics limit), and a chorus that fails or times out answers [] on its own.
+        const [response, chorusRanges] = await Promise.all([
+            neteaseApi.getCloudLyric(toNeteaseId(context.userId), toNeteaseId(song.id)),
+            getNeteaseChorusRanges(song.id),
+        ]);
         const mainText = extractCloudLyricText(response);
         const processed = await processNeteaseLyrics({ type: 'netease', lrc: { lyric: mainText } });
         return {
@@ -352,11 +358,14 @@ const getLyrics = async (
             translationText: null,
             romanizationText: null,
             isPureMusic: processed.isPureMusic,
-            chorusRanges: await getNeteaseChorusRanges(song.id),
+            chorusRanges,
         };
     }
 
-    const response = await neteaseApi.getLyric(toNeteaseId(song.id));
+    const [response, chorusRanges] = await Promise.all([
+        neteaseApi.getLyric(toNeteaseId(song.id)),
+        getNeteaseChorusRanges(song.id),
+    ]);
     const processed = await processNeteaseLyrics(
         typeof neteaseApi.getProcessedLyricPayload === 'function'
             ? neteaseApi.getProcessedLyricPayload(response)
@@ -369,7 +378,7 @@ const getLyrics = async (
         translationText: processed.transLrc,
         romanizationText: processed.romanizationLrc,
         isPureMusic: processed.isPureMusic,
-        chorusRanges: await getNeteaseChorusRanges(song.id),
+        chorusRanges,
     };
 };
 

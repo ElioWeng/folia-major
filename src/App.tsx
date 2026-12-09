@@ -54,6 +54,7 @@ import { buildPlayerViewFlags } from './components/app/presentation/buildPlayerV
 import { buildVisualizerTheme } from './components/app/presentation/buildVisualizerTheme';
 import { createCoverUrlResolver } from './components/app/playback/createCoverUrlResolver';
 import { createLyricsSetter } from './components/app/playback/createLyricsSetter';
+import { useRetryCurrentSongLyrics } from './components/app/playback/useRetryCurrentSongLyrics';
 import { createLyricSegmentationActions } from './components/app/playback/createLyricSegmentationActions';
 import { useLyricWordSegmentation } from './hooks/useLyricWordSegmentation';
 import { useIcuFoliaSegmentation } from './hooks/useIcuFoliaSegmentation';
@@ -2179,6 +2180,9 @@ export default function App() {
         refreshQueuePrefetch: (song, previous, next) => refreshPrefetchAfterQueueEdit(song, previous, next, audioQuality, user?.id),
     });
 
+    // 全屏歌词页歌词加载失败时的重试：与播放时同一条歌词加载，用同一个 setter。
+    const retryCurrentSongLyrics = useRetryCurrentSongLyrics({ setLyrics: setLyricsStable, userId: user?.id });
+
     const visualizerRendererModel = useVisualizerRendererModel({
         theme: visualizerTheme,
         subtitleTheme: visualizerSubtitleTheme,
@@ -2189,6 +2193,7 @@ export default function App() {
         isPlayerPageTransparent,
         onLyricLineSeek: handleMonetLyricLineSeek,
         onBack: navigateBackFromPlayer,
+        onRetryLyrics: retryCurrentSongLyrics,
     });
 
     const handlePlayerPanelAlbumSelect = useCallback(async (song: SongResult, album: Album) => {

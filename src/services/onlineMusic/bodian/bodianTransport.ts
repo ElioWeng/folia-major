@@ -33,6 +33,14 @@ const LOGIN_REQUESTS: ReadonlySet<BodianOperation> = new Set(['login_qr_key', 'l
 // connection left the search page spinning forever, because nothing ever settled the request.
 export const BODIAN_SEARCH_REQUEST_LIMIT_MS = 15_000;
 
+// The limit of a lyric request ('lyrics'). Lyrics are user-facing and interactive too — the
+// player holds autoplay on them — and a lyric answer is a few kilobytes that normally arrives
+// in seconds, so it gets the same 15 s as a search: without any limit a stalled connection
+// left the lyric load unsettled forever (2026-12-09, China Mobile 5G: no lyrics for the whole
+// 30 s trial, and playback itself held at 00:00 for about 20 s waiting on the load), because
+// nothing ever settled the request.
+export const BODIAN_LYRIC_REQUEST_LIMIT_MS = 15_000;
+
 const ENDPOINTS: Record<BodianOperation, string> = {
     search: '/search',
     song_detail: '/song/detail',
@@ -231,9 +239,11 @@ const requestBodianOnWeb = async <T = unknown>(operation: BodianOperation, param
     };
     // Every request made for a sign-in operation is limited, and so is a search: the search page
     // waits on it, and a stalled connection must fail with a retry instead of spinning forever.
+    // So is a lyric request: the player holds autoplay on it.
     return LOGIN_REQUESTS.has(operation)
         ? withLoginRequestLimit(send)
-        : operation === 'search' ? withOnlineRequestLimit(send, BODIAN_SEARCH_REQUEST_LIMIT_MS) : send();
+        : operation === 'search' ? withOnlineRequestLimit(send, BODIAN_SEARCH_REQUEST_LIMIT_MS)
+            : operation === 'lyrics' ? withOnlineRequestLimit(send, BODIAN_LYRIC_REQUEST_LIMIT_MS) : send();
 };
 
 export const getBodianTransportAvailability = () => {
@@ -251,7 +261,8 @@ export async function requestBodian<T = unknown>(operation: BodianOperation, par
         const boundedParams = Number.isSafeInteger(params.limit) && Number(params.limit) > 100
             ? { ...params, limit: 100 } : params;
         // The bridge cannot be told to stop: past the limit its answer is no longer waited for,
-        // as with the sign-in limit. Only a search gets one: the search page waits on it.
+        // as with the sign-in limit. Only a search gets one: the search page waits on it. So does
+        // a lyric request: the player holds autoplay on it.
         // The bridge is kept in a const so the closure below still sees the guard's narrowing.
         const bridge = window.electron;
         const send = async (): Promise<BodianBridgeResult> => {
@@ -260,7 +271,9 @@ export async function requestBodian<T = unknown>(operation: BodianOperation, par
         };
         const result = operation === 'search'
             ? await withOnlineRequestLimit(send, BODIAN_SEARCH_REQUEST_LIMIT_MS)
-            : await send();
+            : operation === 'lyrics'
+                ? await withOnlineRequestLimit(send, BODIAN_LYRIC_REQUEST_LIMIT_MS)
+                : await send();
         // The package's code and sentence go on as they are: bodianFailure.ts says what they mean.
         if (!result.ok) throw new OnlineProviderError(result.error.code, result.error.message, 'bodian');
         return result.data as T;

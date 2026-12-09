@@ -1,7 +1,7 @@
 import React, { forwardRef, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, MotionValue } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Loader2, RotateCcw } from 'lucide-react';
 import { AudioBands, Theme } from '../../types';
 import { resolveThemeFontStack, resolveThemeFontWeight } from '../../utils/fontStacks';
 import { type VisualizerSharedProps } from './definition';
@@ -33,6 +33,11 @@ type VisualizerShellSharedProps = Pick<
     | 'alwaysShowBackButton'
     | 'onPlayerPanelGuideHotspotChange'
     | 'isPreviewMode'
+    | 'lines'
+    | 'isLyricsLoading'
+    | 'lyricsLoadFailed'
+    | 'songTitle'
+    | 'onRetryLyrics'
 >;
 
 interface VisualizerShellProps {
@@ -96,6 +101,14 @@ const VisualizerShell = forwardRef<HTMLDivElement, VisualizerShellProps>(({
     const resolvedIsPanelOpen = sharedProps?.isPanelOpen ?? false;
     const onPlayerPanelGuideHotspotChange = sharedProps?.onPlayerPanelGuideHotspotChange;
     const isBackButtonVisible = sharedProps?.alwaysShowBackButton || showBackButton;
+    // The lyric load's own state, on the main app surface only (see the overlay below): a
+    // song is on screen, it has no lines yet, and the load is still going or failed.
+    const showLyricStateOverlay = isMainAppSurface
+        && !isInBackdrop
+        && !sharedProps?.isPreviewMode
+        && Boolean(sharedProps?.songTitle)
+        && (sharedProps?.lines.length ?? 0) === 0
+        && (sharedProps?.isLyricsLoading === true || sharedProps?.lyricsLoadFailed === true);
     const showStageLayers = !isInBackdrop && !sharedProps?.isPreviewMode && !resolvedStaticMode;
     // Static visuals still have live native controls and an app.overlay layer.
     const publishLayout = isPlayerPage && !sharedProps?.isPreviewMode && isMainAppSurface;
@@ -270,6 +283,36 @@ const VisualizerShell = forwardRef<HTMLDivElement, VisualizerShellProps>(({
             {/* Without a box of its own, so the style lays out as before; it gives the style back the
                 pointer that the shell's box lets through. */}
             {isInBackdrop ? <div style={{ display: 'contents', pointerEvents: 'auto' }}>{children}</div> : children}
+
+            {/* The lyric load's own state, on the main app surface only: a style draws nothing
+                when there are no lines, so without this a stalled or failed load looks like a
+                blank page for the whole song. Loading shows the same line the lyric panel shows;
+                a failure shows that line with a retry. A song with genuinely no lyrics keeps its
+                style's own empty text, and this stays hidden. */}
+            {showLyricStateOverlay && (
+                <div className="absolute inset-0 z-10 pointer-events-none flex flex-col items-center justify-center gap-3 px-8 text-center">
+                    {sharedProps.isLyricsLoading ? (
+                        <>
+                            <Loader2 size={22} className="animate-spin opacity-60" style={{ color: theme.secondaryColor }} />
+                            <p className="text-sm opacity-60" style={{ color: theme.secondaryColor }}>{t('syncedLyrics.loading')}</p>
+                        </>
+                    ) : (
+                        <>
+                            <p className="text-sm opacity-60" style={{ color: theme.secondaryColor }}>{t('syncedLyrics.failed')}</p>
+                            {sharedProps.onRetryLyrics && (
+                                <button
+                                    type="button"
+                                    onClick={sharedProps.onRetryLyrics}
+                                    className="pointer-events-auto flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm backdrop-blur-md bg-black/20 hover:bg-white/10 text-white/80"
+                                >
+                                    <RotateCcw size={14} />
+                                    {t('syncedLyrics.retry')}
+                                </button>
+                            )}
+                        </>
+                    )}
+                </div>
+            )}
 
             {showStageLayers && (
                 <FoliumStageLayerSlot

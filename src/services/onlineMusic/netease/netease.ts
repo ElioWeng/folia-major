@@ -3,7 +3,7 @@ import { readProviderSessionValue, removeProviderSessionValue, writeProviderSess
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import type { PersonalFmRequestOptions, ProviderSongAvailability } from '../../../types/onlineMusic';
 import { withLoginRequestLimit } from '../login/loginRequestLimit';
-import { withOnlineRequestLimit } from '../failure/onlineRequestLimit';
+import { OnlineRequestTimeout, withOnlineRequestLimit } from '../failure/onlineRequestLimit';
 import { errorFields } from '../../../utils/errorText';
 
 type UnavailableSongReplacement = {
@@ -98,6 +98,15 @@ export const NETEASE_ONLINE_REQUEST_LIMIT_MS = 60_000;
 // because nothing ever settled the request.
 export const NETEASE_SEARCH_REQUEST_LIMIT_MS = 15_000;
 
+// The limit of a lyric request (`getLyric`, `getChorus`, `getCloudLyric`) and the anonymous
+// registration it may need first. Lyrics are user-facing and interactive too — the player holds
+// autoplay on them — and a lyric answer is a few kilobytes that normally arrives in about 2 s,
+// so it gets the same 15 s as a search: without any limit a stalled connection left the lyric
+// load unsettled forever (2026-12-09, China Mobile 5G: no lyrics for the whole 30 s trial, and
+// playback itself held at 00:00 for about 20 s waiting on the load), because nothing ever
+// settled the request.
+export const NETEASE_LYRICS_REQUEST_LIMIT_MS = 15_000;
+
 const NETEASE_PORT_POLL_INTERVAL_MS = 250;
 // Backstop only. The main process bounds every startup network call, so `starting` always resolves
 // well inside this; the deadline exists so a wedged backend cannot hang a request forever.
@@ -190,8 +199,10 @@ const eitherSignal = (caller: AbortSignal | null | undefined, limit: AbortSignal
 // the sign-in's limit; an HTTP error answer to it throws NeteaseLoginHttpError instead of being read as
 // an answer. 'online': a song's address or a collection's tracks, with the limit of online requests.
 // 'search': a search request (`cloudSearch`), with the search limit above; the anonymous registration
-// it may need first is part of that request and gets the same limit.
-const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search') => {
+// it may need first is part of that request and gets the same limit. 'lyrics': a lyric request
+// (`getLyric`, `getChorus`, `getCloudLyric`), with the lyrics limit above; the anonymous
+// registration it may need first is part of that request and gets the same limit.
+const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search' | 'lyrics') => {
   const base = await getApiBase();
   const url = `${base}${endpoint}`;
   // Ensure we send credentials to persist session (cookies)
@@ -234,12 +245,23 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
           const register = (signal?: AbortSignal) => fetch(`${base}/register/anonimous?timestamp=${Date.now()}`, signal ? { signal } : undefined).then(r => r.json());
           const anonRes = await (limit === 'search'
             ? withOnlineRequestLimit(register, NETEASE_SEARCH_REQUEST_LIMIT_MS)
+            : limit === 'lyrics'
+            ? withOnlineRequestLimit(register, NETEASE_LYRICS_REQUEST_LIMIT_MS)
             : limit === 'online' ? withOnlineRequestLimit(register, NETEASE_ONLINE_REQUEST_LIMIT_MS) : register());
           if (anonRes && typeof anonRes.cookie === 'string' && anonRes.cookie) {
             anonCookie = anonRes.cookie;
             writeProviderSessionValue('netease', 'anonymous_cookie', anonRes.cookie);
           }
         } catch (e) {
+          // A registration that answers with an error still lets the request go out: the
+          // backend is reachable, and the request may answer without a fresh cookie. A
+          // registration that times out proves the backend is not reachable at all, and a
+          // lyric request to the same backend cannot answer either — so for a lyric request
+          // the timeout fails the load at once instead of waiting out a second limit for an
+          // answer that cannot come. A lyric load holds autoplay, and the trial it belongs to
+          // is only 30 s; the search request keeps the old behaviour (it tries anyway and so
+          // fails after both limits, about 30 s), because nothing waits on it to play.
+          if (limit === 'lyrics' && e instanceof OnlineRequestTimeout) throw e;
           console.warn('Failed to fetch anonymous cookie', e);
         }
       }
@@ -285,6 +307,7 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
   };
   const data = await (limit === 'sign-in' ? withLoginRequestLimit(send)
     : limit === 'search' ? withOnlineRequestLimit(send, NETEASE_SEARCH_REQUEST_LIMIT_MS)
+    : limit === 'lyrics' ? withOnlineRequestLimit(send, NETEASE_LYRICS_REQUEST_LIMIT_MS)
     : limit === 'online' ? withOnlineRequestLimit(send, NETEASE_ONLINE_REQUEST_LIMIT_MS) : send());
 
   if (!storedCookie && cookieToUse && (data?.code === 301 || data?.code === 401 || data?.code === 403)) {
@@ -945,15 +968,15 @@ export const neteaseApi = {
   },
 
   getLyric: async (id: number) => {
-    return fetchWithCreds(`/lyric/new?id=${id}`);
+    return fetchWithCreds(`/lyric/new?id=${id}`, {}, 'lyrics');
   },
 
   getChorus: async (id: number) => {
-    return fetchWithCreds(`/song/chorus?id=${id}`);
+    return fetchWithCreds(`/song/chorus?id=${id}`, {}, 'lyrics');
   },
 
   getCloudLyric: async (uid: number, sid: number) => {
-    return fetchWithCreds(`/cloud/lyric/get?uid=${uid}&sid=${sid}`);
+    return fetchWithCreds(`/cloud/lyric/get?uid=${uid}&sid=${sid}`, {}, 'lyrics');
   },
 
   // The account's listening ranking (`/user/record`): type 1 is the last week (`weekData`), 0 all

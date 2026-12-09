@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SongResult } from '@/types';
 import { qrcDecrypt } from '@/services/onlineMusic/qq/qrcDecrypt';
 import { fetchQQLyrics, searchQQLyrics } from '@/services/onlineMusic/qq/qqLyricProvider';
+import { QQ_LYRIC_REQUEST_LIMIT_MS } from '@/services/onlineMusic/qq/qqTransport';
 
 // test/unit/lyrics/qqLyricProvider.test.ts
 // Verifies QQ's anonymous lyric request parses the optional romanization track.
@@ -126,6 +127,25 @@ describe('QQ lyric provider', () => {
         if (result.ok) {
             expect(result.value?.lines[0]).toMatchObject({ translation: '我喜欢你' });
         }
+        vi.useRealTimers();
+    });
+
+    it('gives up on a hanging lyric fetch after the lyric limit and reports no lyrics', async () => {
+        // 歌词拉取有 60 秒的时限：卡住的请求在时限内结束为“无歌词”，而不是让播放器一直等下去。
+        expect(QQ_LYRIC_REQUEST_LIMIT_MS).toBe(60_000);
+        vi.useFakeTimers();
+        const fetchMock = vi.fn().mockImplementation(() => new Promise(() => undefined));
+        vi.stubGlobal('fetch', fetchMock);
+
+        let settled = false;
+        const pending = fetchQQLyrics(song);
+        pending.then(() => { settled = true; }, () => { settled = true; });
+        await vi.advanceTimersByTimeAsync(QQ_LYRIC_REQUEST_LIMIT_MS - 1);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+
+        await expect(pending).resolves.toBeNull();
+        expect(settled).toBe(true);
         vi.useRealTimers();
     });
 });

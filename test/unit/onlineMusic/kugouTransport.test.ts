@@ -752,4 +752,56 @@ describe('KuGou Web transport', () => {
             expect(error).toMatchObject({ code: 'network' });
         });
     });
+
+    describe('lyric timeout', () => {
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('gives up on a hanging lyric fetch after the lyric limit and aborts it', async () => {
+            // 歌词请求和搜歌一样是等着它才往下走的：播放器要等歌词到了才起播，卡住的歌词请求在
+            // 15 秒内失败，而不是让播放器一直等下去。
+            vi.useFakeTimers();
+            vi.stubGlobal('window', undefined);
+            let signal: AbortSignal | undefined;
+            vi.stubGlobal('fetch', vi.fn((_url: unknown, init?: RequestInit) => {
+                signal = init?.signal ?? undefined;
+                return new Promise<Response>(() => undefined);
+            }));
+            const { requestKugou, KUGOU_LYRIC_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/kugou/kugouTransport');
+            const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+            expect(KUGOU_LYRIC_REQUEST_LIMIT_MS).toBe(15_000);
+
+            const pending = requestKugou('lyric', { id: '123', accesskey: 'key', fmt: 'krc', decode: true });
+            const outcome = pending.then(
+                () => { throw new Error('expected requestKugou to reject'); },
+                (caught: unknown) => caught,
+            );
+            await vi.advanceTimersByTimeAsync(KUGOU_LYRIC_REQUEST_LIMIT_MS - 1);
+            expect(signal?.aborted).toBe(false);
+            await vi.advanceTimersByTimeAsync(1);
+            const error = await outcome;
+            expect(error).toBeInstanceOf(OnlineRequestTimeout);
+            expect(error).toMatchObject({ code: 'network' });
+            expect(signal?.aborted).toBe(true);
+        });
+
+        it('gives up on a hanging chorus fetch after the lyric limit', async () => {
+            vi.useFakeTimers();
+            vi.stubGlobal('window', undefined);
+            vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+            const { requestKugou, KUGOU_LYRIC_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/kugou/kugouTransport');
+            const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+
+            const pending = requestKugou('song_climax', { hash: 'ABCDEF' });
+            const outcome = pending.then(
+                () => { throw new Error('expected requestKugou to reject'); },
+                (caught: unknown) => caught,
+            );
+            await vi.advanceTimersByTimeAsync(KUGOU_LYRIC_REQUEST_LIMIT_MS);
+            const error = await outcome;
+            expect(error).toBeInstanceOf(OnlineRequestTimeout);
+            expect(error).toMatchObject({ code: 'network' });
+        });
+    });
 });

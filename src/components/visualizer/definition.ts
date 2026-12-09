@@ -78,6 +78,12 @@ export interface VisualizerSharedProps {
     isLyricsLoading?: boolean;
     /** Whether the lyric fetch for the song on screen failed and so landed null (not "no lyrics"). */
     lyricsLoadFailed?: boolean;
+    /**
+     * Retries the lyric load for the song on screen, for the fullscreen lyric page's retry
+     * button. Absent where there is nothing to retry (no song, or a local song whose lyrics
+     * come from its own load): the button is not offered then.
+     */
+    onRetryLyrics?: () => void;
     isDaylight?: boolean;
     audioPower: MotionValue<number>;
     audioBands: AudioBands;

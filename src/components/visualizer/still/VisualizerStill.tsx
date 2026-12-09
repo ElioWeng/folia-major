@@ -39,6 +39,7 @@ const VisualizerStill: React.FC<VisualizerSharedProps> = ({
             sharedProps={{
                 ...sharedProps,
                 isDaylight,
+                lines,
             }}
             renderBackground={false}
             className="visualizer-still"
