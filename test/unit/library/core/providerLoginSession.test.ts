@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     createProviderLoginSession,
+    PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS,
     PROVIDER_LOGIN_POLL_INTERVAL_MS,
     PROVIDER_LOGIN_SCANNED_LIMIT_MS,
+    PROVIDER_LOGIN_START_PHASE_LIMIT_MS,
     type ProviderLoginConfirmedHandler,
     type ProviderLoginSession,
 } from '@/library/core/account/providerLoginSession.service';
@@ -762,5 +764,74 @@ describe('providerLoginSession · serial starts, transient checks and the self-c
         check.reject(new Error('IPC channel closed'));
         await expect(report).resolves.toContain('self-check: failed (IPC channel closed)');
         expect(session.getSnapshot().selfCheck).toEqual({ status: 'failed', message: 'IPC channel closed' });
+    });
+});
+
+describe('providerLoginSession · the start phase always settles', () => {
+    // 取码阶段的上限：等上一轮最多 20 秒，整个开始阶段最多 25 秒。上一轮的请求可能已经被停掉
+    // （stop() 清掉了它的计时器、底层请求又卡住），无限等它会让登录窗口一直转圈。
+    it('restarts when the previous request is stranded by a stop, and shows the code instead of spinning forever', async () => {
+        const first = deferred<{ key: string; imageUrl: string }>();
+        auth.startLogin
+            .mockReturnValueOnce(first.promise)
+            .mockResolvedValueOnce({ key: 'qr-key-2', imageUrl: 'qr-2.png' });
+        const session = createSession();
+        session.start('qq');
+        const retry = session.start('qq');
+        // 第二轮开始时先停掉上一轮：它的计时器被清掉，请求再也不会超时结算（这里用一个永不结算的
+        // 请求代替它，网络卡住时就是这个样子）。
+        expect(auth.dropRequestLimits).toHaveBeenCalledTimes(2);
+        await manual.advance(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS);
+        await retry.settled;
+        expect(auth.startLogin).toHaveBeenCalledTimes(2);
+        expect(session.getSnapshot()).toMatchObject({ phase: 'waiting', codeImage: 'qr-2.png' });
+    });
+
+    it('settles a start whose previous and own requests both hang: no-answer within 25 s, with a retry', async () => {
+        const first = deferred<{ key: string; imageUrl: string }>();
+        const second = deferred<{ key: string; imageUrl: string }>();
+        auth.startLogin.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        const session = createSession();
+        session.start('qq');
+        const retry = session.start('qq');
+        await manual.advance(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS);
+        // 等上一轮超时后新一轮自己重新开始：取码请求发出去了。
+        expect(auth.startLogin).toHaveBeenCalledTimes(2);
+        await manual.advance(PROVIDER_LOGIN_START_PHASE_LIMIT_MS - PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS);
+        await retry.settled;
+        expect(session.getSnapshot()).toMatchObject({
+            phase: 'error',
+            failureKind: 'start-error',
+            failure: { case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } },
+        });
+        expect(manual.pendingTimers()).toBe(0);
+    });
+
+    it('settles a start whose own request never answers within the 25 s phase limit, as no-answer', async () => {
+        const first = deferred<{ key: string; imageUrl: string }>();
+        auth.startLogin.mockReturnValueOnce(first.promise);
+        const session = createSession();
+        const ticket = session.start('qq');
+        await manual.advance(PROVIDER_LOGIN_START_PHASE_LIMIT_MS);
+        await ticket.settled;
+        expect(session.getSnapshot()).toMatchObject({
+            phase: 'error',
+            failureKind: 'start-error',
+            failure: { case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } },
+        });
+        expect(manual.pendingTimers()).toBe(0);
+    });
+
+    it('hands back a code that arrives after the start phase timed out', async () => {
+        const first = deferred<{ key: string; imageUrl: string }>();
+        auth.startLogin.mockReturnValueOnce(first.promise);
+        const session = createSession();
+        const ticket = session.start('qq');
+        await manual.advance(PROVIDER_LOGIN_START_PHASE_LIMIT_MS);
+        await ticket.settled;
+        expect(session.getSnapshot().phase).toBe('error');
+        first.resolve({ key: 'qr-late-1', imageUrl: 'qr-late-1.png' });
+        await manual.flush();
+        expect(auth.cancelLogin).toHaveBeenCalledExactlyOnceWith('qq', 'qr-late-1');
     });
 });

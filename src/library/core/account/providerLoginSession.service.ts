@@ -11,6 +11,7 @@ import type {
 import { describeLoginError } from './accountRules';
 import { resolveLoginSelfCheckVerdict } from './loginSelfCheckRules';
 import { loginCaseOf, loginFailureFacts } from '../../../services/onlineMusic/login/loginFailureCase';
+import { LoginRequestTimeout } from '../../../services/onlineMusic/login/loginRequestLimit';
 import {
     formatLoginDiagnosticReport,
     LOGIN_TIMELINE_LIMIT,
@@ -21,7 +22,9 @@ import {
 // 一次登录（扫码，或者在浏览器里确认）从开始到结束，按固定的几步走，每一步都进时间线（同一条记录经日志端口打出）：
 //   1. 能力判定：provider 没有 auth 能力就直接失败；
 //   2. 开始：等上一轮的开始请求结算后才发（后端同一时间只允许一个码在建会话，并发的会被拒 409），等待期间又被
-//      取代就不发；拿到 key 时已被取代，就把这把 key keyed 归还；
+//      取代就不发；拿到 key 时已被取代，就把这把 key keyed 归还。等上一轮最多等 20 秒（它可能已经被停掉、
+//      计时器被清掉又卡住），超时就放掉它、这一轮自己重新开始；整个开始阶段（等上一轮 + 自己发请求）
+//      最多 25 秒，超过就按「没有回应」结算失败：取码阶段永远不会无限转圈。
 //   3. 就绪：显示二维码；在浏览器里确认的当场打开登录的页面（provider 自己打开的除外，打不开说是一种情况，登录接着等）；
 //      声明了有效期的 provider 由前端计时（到期先停轮询并 keyed 取消，再报「已过期」）；
 //   4. 轮询：上一次结算后 2 秒才发下一次，不会重叠。网络层的瞬时失败（transient，码在平台那边仍有效）连续
@@ -49,6 +52,18 @@ export const PROVIDER_LOGIN_SCANNED_LIMIT_MS = 60_000;
 
 /** 生成诊断报告时最多等还在跑的自检多久（自检的每一项都有自己的超时，正常十秒内结束）。 */
 const SELF_CHECK_REPORT_WAIT_MS = 15_000;
+
+/**
+ * 等上一轮的开始请求结算最多等多久。上一轮的请求可能已经被停掉（计时器被清掉、底层请求又卡住），
+ * 无限等它会让这一轮永远停在取码中。用登录请求的时限量级（loginRequestLimit.ts 的 20 秒）。
+ */
+export const PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS = 20_000;
+
+/**
+ * 一轮登录的开始阶段（等上一轮 + 自己发请求）最多花多久：超过就按「没有回应」结算失败，界面显示
+ * 失败、可重试。取码阶段超过这个时间必定结算，不会无限转圈。
+ */
+export const PROVIDER_LOGIN_START_PHASE_LIMIT_MS = 25_000;
 
 /** idle：还没开始过；loading：正在开始；其余是平台报的状态。 */
 export type ProviderLoginSessionPhase = 'idle' | 'loading' | LoginState['state'];
@@ -242,6 +257,31 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
         checkTimer = clearTimer(checkTimer);
         ttlTimer = clearTimer(ttlTimer);
         scannedTimer = clearTimer(scannedTimer);
+    };
+
+    /** 用注入的时钟等一段时间（到点 resolve；可取消，测试里由假时钟推进）。 */
+    const clockDelay = (ms: number): { promise: Promise<void>; cancel: () => void } => {
+        let timer: ScheduledTimer | null = null;
+        let resolve!: () => void;
+        const promise = new Promise<void>(res => { resolve = res; });
+        timer = schedule(() => { timer = null; resolve(); }, ms);
+        return {
+            promise,
+            cancel: () => { timer = clearTimer(timer); },
+        };
+    };
+
+    /**
+     * `promise` 和时限赛跑：先到点的赢；超时以「没有回应」（LoginRequestTimeout）失败，调用方按
+     * 登录失败处理。底层的请求不中止，照原样跑完（晚到的会话由调用方还给后端）。
+     */
+    const raceWithLimit = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
+        const delay = clockDelay(ms);
+        try {
+            return await Promise.race([promise, delay.promise.then(() => { throw new LoginRequestTimeout(); })]);
+        } finally {
+            delay.cancel();
+        }
     };
 
     const isCurrent = (round: RoundState): boolean => round.sessionId === generation;
@@ -481,6 +521,52 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
         return request;
     };
 
+    /**
+     * 等上一轮的开始请求结算，最多等 PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS。上一轮的请求可能已经被
+     * 停掉（stop() 清掉了它的计时器、底层请求又卡住）：无限等它会让这一轮永远停在取码中。超时就放掉
+     * 它——不再等，也不再拦后来的轮次（pendingCreate 置空），这一轮自己重新开始。上一轮自己的 run()
+     * 还在等它的请求，请求回来时旧轮次的收尾会把 key 还回去。
+     */
+    const waitForPendingCreate = async (): Promise<void> => {
+        const pending = pendingCreate;
+        if (!pending) return;
+        const delay = clockDelay(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS);
+        try {
+            await Promise.race([pending, delay.promise]);
+        } finally {
+            delay.cancel();
+        }
+        if (pendingCreate !== pending) return; // 上一轮的请求结算了
+        pendingCreate = null;
+        note('start:pending-timeout', { waitMs: PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS }, 'warn');
+    };
+
+    /**
+     * 发出这一轮的开始请求，限在取码阶段剩下的时间里（开始阶段总共 PROVIDER_LOGIN_START_PHASE_LIMIT_MS）。
+     * 超时以「没有回应」失败；请求本身不中止，晚到的 key 还给后端（这一轮已经结算失败，不会再用它）。
+     */
+    const requestStartWithinBudget = async (
+        round: RoundState,
+        phaseStartedAt: number,
+    ): Promise<{ key: string; imageUrl: string }> => {
+        const remainingMs = PROVIDER_LOGIN_START_PHASE_LIMIT_MS - (clock.now() - phaseStartedAt);
+        // 预算已经用完（等上一轮花掉了全部时间）：不再向后端要码，直接按「没有回应」结算。
+        if (remainingMs <= 0) throw new LoginRequestTimeout();
+        const request = requestStart(round);
+        // 请求还在路上、这一轮却已经结算失败：晚到的 key 还给后端。
+        let abandoned = false;
+        void request.then(
+            value => { if (abandoned) releaseSession({ providerId: round.providerId, key: value.key }); },
+            () => undefined,
+        );
+        try {
+            return await raceWithLimit(request, remainingMs);
+        } catch (error) {
+            abandoned = true;
+            throw error;
+        }
+    };
+
     // ─── 一轮登录 ─────────────────────────────────────────────────────
 
     const run = async (round: RoundState): Promise<void> => {
@@ -491,14 +577,17 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
             return;
         }
 
+        // 取码阶段的上限：从这一轮开始算起（等上一轮 + 自己发请求）。超过就按「没有回应」结算失败，
+        // 界面显示失败、可重试；取码阶段超过这个时间必定结算，不会无限转圈。
+        const phaseStartedAt = clock.now();
         let started: { key: string; imageUrl: string };
         try {
             if (pendingCreate) {
-                await pendingCreate;
+                await waitForPendingCreate();
                 // 等的时候又被更新的 start（或 stop）取代：这一轮不再开始，交给更新的那一轮。
                 if (!isCurrent(round)) return;
             }
-            started = await requestStart(round);
+            started = await requestStartWithinBudget(round, phaseStartedAt);
         } catch (error) {
             if (!isCurrent(round)) return;
             note('start:error', describeLoginError(error), 'warn');
