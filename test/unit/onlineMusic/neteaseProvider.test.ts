@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NeteaseLoginHttpError, neteaseApi } from '@/services/onlineMusic/netease/netease';
+import { NeteaseLoginHttpError, neteaseAnswerHadSession, neteaseApi } from '@/services/onlineMusic/netease/netease';
 import { describeNeteaseFailure } from '@/services/onlineMusic/netease/neteaseFailure';
 import { NETEASE_SONG_DETAIL_BATCH, neteaseProvider } from '@/services/onlineMusic/netease/neteaseProvider';
 import { clearConfirmedPlaybackStatuses, confirmedPlaybackStatusOf } from '@/services/onlineMusic/confirmedPlaybackStatus';
@@ -13,6 +13,7 @@ vi.mock('@/services/onlineMusic/netease/netease', async importOriginal => ({
     ...await importOriginal<typeof import('@/services/onlineMusic/netease/netease')>(),
     isSongMarkedUnavailable: (candidate: UnifiedSong) => candidate.privilege?.st === -200,
     getNeteaseRemoteApiBase: () => null,
+    neteaseAnswerHadSession: vi.fn(),
     neteaseApi: {
         normalizeSongResult: vi.fn((raw: unknown) => raw),
         getSongUrl: vi.fn(),
@@ -191,6 +192,68 @@ describe('neteaseProvider', () => {
         expect(playlists.items[0]).toMatchObject({
             providerId: 'netease', id: 6792103822, type: 'playlist', trackCount: 144, playCount: 34324836,
             creator: { nickname: 'Buradarrr' },
+        });
+    });
+
+    // 后端连不上网易云时回 HTTP 502、body 只有 {code: 502}、没有 result：以前这里读成空
+    // 列表，搜索页显示“未找到相关结果”；现在按拒绝回答失败，搜索页显示报错和重试。
+    it('fails a search the backend refused instead of showing it as no results', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 502, msg: 'bad gateway' } as any);
+
+        const pending = neteaseProvider.search!.searchSongs('一句再见', 30, 0);
+        await expect(pending).rejects.toMatchObject({ code: 'unavailable' });
+        await expect(pending).rejects.toThrow('code 502');
+    });
+
+    it('fails an album search the backend refused instead of showing it as no results', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 301, msg: '需要登录' } as any);
+
+        await expect(neteaseProvider.search!.searchAlbums!('周杰伦', 30, 0)).rejects.toMatchObject({
+            code: 'auth-required',
+        });
+    });
+
+    // 注册失败、请求没带身份时回的空结果不可信：搜“再见”这种有歌的词回 0 条，说明这次
+    // 请求本身有问题，不是真的没歌——失败走报错和重试，不显示“未找到相关结果”。
+    it('fails an empty search that went out without a session instead of showing no results', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [], songCount: 0 },
+        } as any);
+        vi.mocked(neteaseAnswerHadSession).mockReturnValueOnce(false);
+
+        await expect(neteaseProvider.search!.searchSongs('再见', 30, 0)).rejects.toMatchObject({
+            code: 'unavailable',
+        });
+    });
+
+    // 真的没歌：带身份的请求回 200、0 条，仍是空结果，不是报错。
+    it('still answers a real empty search as no results', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [], songCount: 0 },
+        } as any);
+        vi.mocked(neteaseAnswerHadSession).mockReturnValueOnce(true);
+
+        await expect(neteaseProvider.search!.searchSongs('zzzqqqxxyywwvvuu', 30, 0)).resolves.toMatchObject({
+            items: [],
+            total: 0,
+            hasMore: false,
+            nextOffset: 0,
+        });
+    });
+
+    // 没被 fetchWithCreds 记过的回答读作未知，不是“没身份”：同样是真的空结果。
+    it('treats an answer with no recorded session as a real empty result', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [], songCount: 0 },
+        } as any);
+        vi.mocked(neteaseAnswerHadSession).mockReturnValueOnce(undefined);
+
+        await expect(neteaseProvider.search!.searchSongs('zzzqqqxxyywwvvuu', 30, 0)).resolves.toMatchObject({
+            items: [],
+            total: 0,
         });
     });
 

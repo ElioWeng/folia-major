@@ -69,7 +69,8 @@ describe('netease lyric timeout', () => {
     it('fails a first-visit lyric fetch at the registration timeout instead of waiting twice', async () => {
         // 首访没有匿名 cookie：注册先调，注册卡住说明后端根本不通，同一后端的歌词请求也不
         // 可能有回答——歌词加载在注册的 15 秒就失败，不再为歌词请求另等 15 秒。歌词加载
-        // 门住自动起播，而它所属的试听只有 30 秒，所以这里不能像搜歌那样等满两个时限。
+        // 门住自动起播，而它所属的试听只有 30 秒，所以这里不能等满两个时限（搜歌和首页
+        // 请求也一样，注册超时就直接失败）。
         setup(null);
         vi.useFakeTimers();
         vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));

@@ -19,7 +19,7 @@ import { parseNeteaseChorusRanges, processNeteaseLyrics } from '../../../utils/l
 import { getPlaybackSourceRef } from '../../../utils/appPlaybackGuards';
 import { toFiniteNumber } from '../../../utils/replayGain';
 import { createProviderSongMetadata } from '../../../utils/songMetadata';
-import { NeteaseLoginHttpError, getNeteaseRemoteApiBase, httpErrorStatusOf, neteaseApi, resolveNeteaseSongAvailability } from './netease';
+import { NeteaseLoginHttpError, getNeteaseRemoteApiBase, httpErrorStatusOf, neteaseAnswerHadSession, neteaseApi, resolveNeteaseSongAvailability } from './netease';
 import i18n from '../../../i18n/config';
 import { readProviderSessionValue, removeProviderSessionValue, writeProviderSessionValue } from '../providerStorage';
 import { readNeteaseOldAccountCache, removeNeteaseOldAccountCache } from './neteaseOldAccountCache';
@@ -382,6 +382,19 @@ const getLyrics = async (
     };
 };
 
+// A search answer that came back empty for a request that went out without any session
+// says nothing about whether anything exists: the request may have gone out unidentified
+// because the anonymous registration just before it failed, and the backend may have
+// refused it for want of an identity. It fails instead of answering an empty page, so the
+// search shows its error and retry instead of "no results" for a query that has results.
+// An answer that did carry a session and came back empty is a real empty result, and an
+// answer fetchWithCreds never recorded reads as unknown, not as "no session".
+const throwIfUntrustedEmptySearch = (response: unknown, items: unknown): void => {
+    if (Array.isArray(items) && items.length === 0 && neteaseAnswerHadSession(response) === false) {
+        throw new OnlineProviderError('unavailable', 'NetEase search answered without a session and found nothing', 'netease', { noSession: true });
+    }
+};
+
 export const neteaseProvider: OnlineMusicProvider = {
     id: 'netease',
     displayName: 'NetEase Cloud Music',
@@ -437,20 +450,26 @@ export const neteaseProvider: OnlineMusicProvider = {
     search: {
         async searchSongs(query, limit, offset) {
             const response = await neteaseApi.cloudSearch(query, limit, offset);
+            if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
             const items = (response.result?.songs || []).map(normalizeNeteaseSong);
+            throwIfUntrustedEmptySearch(response, items);
             const total = Number(response.result?.songCount || items.length);
             return { items, total, hasMore: offset + items.length < total, nextOffset: offset + items.length };
         },
         // 专辑和歌单的条目与 `/album`、`/playlist/detail` 读到的同一套字段（2026-10-31 实测），按同样的规则正规化。
         async searchAlbums(query, limit, offset) {
             const response = await neteaseApi.cloudSearch(query, limit, offset, 10);
+            if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
             const items = (response.result?.albums || []).map((raw: any) => normalizeCollection(raw, 'album'));
+            throwIfUntrustedEmptySearch(response, items);
             const total = Number(response.result?.albumCount || items.length);
             return { items, total, hasMore: items.length > 0 && offset + items.length < total, nextOffset: offset + items.length };
         },
         async searchPlaylists(query, limit, offset) {
             const response = await neteaseApi.cloudSearch(query, limit, offset, 1000);
+            if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
             const items = (response.result?.playlists || []).map((raw: any) => normalizeCollection(raw, 'playlist'));
+            throwIfUntrustedEmptySearch(response, items);
             const total = Number(response.result?.playlistCount || items.length);
             return { items, total, hasMore: items.length > 0 && offset + items.length < total, nextOffset: offset + items.length };
         },

@@ -85,6 +85,17 @@ export const httpErrorStatusOf = (answer: unknown): number | undefined => (
   typeof answer === 'object' && answer !== null ? errorStatuses.get(answer) : undefined
 );
 
+// Whether each answer's request carried a session (a stored login cookie or a fresh anonymous
+// one). A search that went out without one and came back empty says nothing about whether
+// songs exist: the request may have gone out unidentified because the anonymous registration
+// just before it failed, and the backend may have refused it for want of an identity. The
+// provider reads this back before calling an empty answer "no results". Answers that did not
+// come from fetchWithCreds have no entry, which reads as unknown, not as "no session".
+const answerHadSession = new WeakMap<object, boolean>();
+export const neteaseAnswerHadSession = (answer: unknown): boolean | undefined => (
+  typeof answer === 'object' && answer !== null ? answerHadSession.get(answer) : undefined
+);
+
 // The limit of the requests for a song's address and a collection's tracks. The local backend gives its
 // own calls to NetEase no time limit (util/request.js sets one only when a request asks for it), and a
 // playlist page is two of them in a row (module/playlist_track_all.js: playlist/detail, then song/detail).
@@ -106,6 +117,15 @@ export const NETEASE_SEARCH_REQUEST_LIMIT_MS = 15_000;
 // playback itself held at 00:00 for about 20 s waiting on the load), because nothing ever
 // settled the request.
 export const NETEASE_LYRICS_REQUEST_LIMIT_MS = 15_000;
+
+// The limit of the home feed's requests (personal FM, daily songs, recommended collections)
+// and the anonymous registration they may need first. The home page waits on them —
+// `omni.getHomeFeed` settles only once all three have — so a stalled one left the home
+// page's playlist content spinning with nothing shown (2026-12-10, China Mobile 5G,
+// 5+ s and still nothing), because nothing ever settled the request. Same 15 s as a
+// search: home content is user-facing and interactive, and its answers normally arrive
+// in about 2 s.
+export const NETEASE_HOME_REQUEST_LIMIT_MS = 15_000;
 
 const NETEASE_PORT_POLL_INTERVAL_MS = 250;
 // Backstop only. The main process bounds every startup network call, so `starting` always resolves
@@ -201,8 +221,10 @@ const eitherSignal = (caller: AbortSignal | null | undefined, limit: AbortSignal
 // 'search': a search request (`cloudSearch`), with the search limit above; the anonymous registration
 // it may need first is part of that request and gets the same limit. 'lyrics': a lyric request
 // (`getLyric`, `getChorus`, `getCloudLyric`), with the lyrics limit above; the anonymous
-// registration it may need first is part of that request and gets the same limit.
-const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search' | 'lyrics') => {
+// registration it may need first is part of that request and gets the same limit. 'home': a home
+// feed request (personal FM, daily songs, recommended collections), with the home limit above;
+// the anonymous registration it may need first is part of that request and gets the same limit.
+const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search' | 'lyrics' | 'home') => {
   const base = await getApiBase();
   const url = `${base}${endpoint}`;
   // Ensure we send credentials to persist session (cookies)
@@ -247,6 +269,8 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
             ? withOnlineRequestLimit(register, NETEASE_SEARCH_REQUEST_LIMIT_MS)
             : limit === 'lyrics'
             ? withOnlineRequestLimit(register, NETEASE_LYRICS_REQUEST_LIMIT_MS)
+            : limit === 'home'
+            ? withOnlineRequestLimit(register, NETEASE_HOME_REQUEST_LIMIT_MS)
             : limit === 'online' ? withOnlineRequestLimit(register, NETEASE_ONLINE_REQUEST_LIMIT_MS) : register());
           if (anonRes && typeof anonRes.cookie === 'string' && anonRes.cookie) {
             anonCookie = anonRes.cookie;
@@ -256,12 +280,16 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
           // A registration that answers with an error still lets the request go out: the
           // backend is reachable, and the request may answer without a fresh cookie. A
           // registration that times out proves the backend is not reachable at all, and a
-          // lyric request to the same backend cannot answer either — so for a lyric request
-          // the timeout fails the load at once instead of waiting out a second limit for an
-          // answer that cannot come. A lyric load holds autoplay, and the trial it belongs to
-          // is only 30 s; the search request keeps the old behaviour (it tries anyway and so
-          // fails after both limits, about 30 s), because nothing waits on it to play.
-          if (limit === 'lyrics' && e instanceof OnlineRequestTimeout) throw e;
+          // request to the same backend cannot answer either — so for an interactive request
+          // (lyrics, search, home) the timeout fails the load at once instead of waiting
+          // out a second limit for an answer that cannot come: a lyric load holds autoplay
+          // and its trial is only 30 s, a search page waits on the answer, and the home page
+          // waits on its feed. Waiting out both limits left the search spinning about 30 s
+          // and then showing "no results" for a query that has results (2026-12-10, China
+          // Mobile 5G, incognito). Only 'online' keeps the old behaviour (it tries anyway
+          // and so fails after both limits): those are a song's address or a collection's
+          // tracks, and this fix does not touch them.
+          if ((limit === 'lyrics' || limit === 'search' || limit === 'home') && e instanceof OnlineRequestTimeout) throw e;
           console.warn('Failed to fetch anonymous cookie', e);
         }
       }
@@ -308,11 +336,18 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
   const data = await (limit === 'sign-in' ? withLoginRequestLimit(send)
     : limit === 'search' ? withOnlineRequestLimit(send, NETEASE_SEARCH_REQUEST_LIMIT_MS)
     : limit === 'lyrics' ? withOnlineRequestLimit(send, NETEASE_LYRICS_REQUEST_LIMIT_MS)
+    : limit === 'home' ? withOnlineRequestLimit(send, NETEASE_HOME_REQUEST_LIMIT_MS)
     : limit === 'online' ? withOnlineRequestLimit(send, NETEASE_ONLINE_REQUEST_LIMIT_MS) : send());
 
   if (!storedCookie && cookieToUse && (data?.code === 301 || data?.code === 401 || data?.code === 403)) {
     removeProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie']);
   }
+
+  // Whether this answer's request went out with a session: read back by the provider before
+  // it calls an empty search answer "no results". Recorded as of the send, not as of now —
+  // the removal above does not change that the request itself carried the cookie.
+  const answer: unknown = data;
+  if (typeof answer === 'object' && answer !== null) answerHadSession.set(answer, Boolean(cookieToUse));
 
   return data;
 };
@@ -1040,7 +1075,7 @@ export const neteaseApi = {
   // and returns 3 tracks either way (measured). The queue controller's near-end refill is what
   // keeps the stream going, exactly as it does for the plain FM endpoint.
   getPersonalFm: async (options?: PersonalFmRequestOptions) => {
-    const fetchDefaultFm = () => fetchWithCreds(`/personal_fm?timestamp=${Date.now()}`);
+    const fetchDefaultFm = () => fetchWithCreds(`/personal_fm?timestamp=${Date.now()}`, {}, 'home');
     const mode = options?.mode;
     if (!mode || mode === 'DEFAULT') {
       return fetchDefaultFm();
@@ -1052,7 +1087,7 @@ export const neteaseApi = {
     }
 
     try {
-      const res = await fetchWithCreds(`/personal/fm/mode?${params.toString()}&timestamp=${Date.now()}`);
+      const res = await fetchWithCreds(`/personal/fm/mode?${params.toString()}&timestamp=${Date.now()}`, {}, 'home');
       if (Array.isArray(res?.data) && res.data.length > 0) {
         return res;
       }
@@ -1064,7 +1099,7 @@ export const neteaseApi = {
   },
 
   getDailyRecommendedSongs: async (afresh = false) => {
-    const res = await fetchWithCreds(`/recommend/songs?afresh=${afresh}&timestamp=${Date.now()}`);
+    const res = await fetchWithCreds(`/recommend/songs?afresh=${afresh}&timestamp=${Date.now()}`, {}, 'home');
     const rawSongs = res.data?.dailySongs || res.data?.songs || res.recommendData?.dailySongs || res.songs || [];
     return {
       ...res,
@@ -1122,7 +1157,7 @@ export const neteaseApi = {
   ),
 
   getPersonalizedPlaylists: async (limit = 35) => {
-    return fetchWithCreds(`/personalized?limit=${limit}`);
+    return fetchWithCreds(`/personalized?limit=${limit}`, {}, 'home');
   },
 
   // --- Explore ---

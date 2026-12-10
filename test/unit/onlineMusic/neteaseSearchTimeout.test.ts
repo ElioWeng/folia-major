@@ -65,7 +65,11 @@ describe('netease cloudSearch timeout', () => {
         expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/cloudsearch?keywords=%E4%B8%80%E5%8F%A5%E5%86%8D%E8%A7%81');
     });
 
-    it('gives up on a hanging anonymous registration first, before the search itself', async () => {
+    it('fails a first-visit search at the registration timeout instead of waiting twice', async () => {
+        // 首访没有匿名 cookie：注册先调，注册卡住说明后端根本不通，同一后端的搜歌请求也不
+        // 可能有回答——搜歌在注册的 15 秒就失败，不再为搜歌请求另等 15 秒。等满两个时限
+        // 才失败时，搜索页转约 30 秒，最后还可能把一次没身份的空回答当成“没找到相关结果”
+        // （2026-12-10，中国移动 5G，无痕）。
         setup(null);
         vi.useFakeTimers();
         let signal: AbortSignal | undefined;
@@ -77,17 +81,15 @@ describe('netease cloudSearch timeout', () => {
         const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
 
         const pending = rejectionOf(neteaseApi.cloudSearch('一句再见'));
-        // 注册超时只是记一条 warn、搜歌继续发：注册 15 秒 + 搜歌 15 秒，30 秒才失败。
-        await vi.advanceTimersByTimeAsync(NETEASE_SEARCH_REQUEST_LIMIT_MS * 2);
+        await vi.advanceTimersByTimeAsync(NETEASE_SEARCH_REQUEST_LIMIT_MS);
 
         const error = await pending;
         expect(error).toBeInstanceOf(OnlineRequestTimeout);
         expect(error).toMatchObject({ code: 'network' });
         expect(signal?.aborted).toBe(true);
-        // 注册卡住了，搜歌本身还是发了出去，只是它也卡住了。
-        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+        // 只有注册发了出去，搜歌请求没发。
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
         expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/register/anonimous');
-        expect(String(vi.mocked(fetch).mock.calls[1]?.[0])).toContain('/cloudsearch?keywords=%E4%B8%80%E5%8F%A5%E5%86%8D%E8%A7%81');
     });
 
     it('still answers a search that comes back in time', async () => {
@@ -100,6 +102,37 @@ describe('netease cloudSearch timeout', () => {
         const result = await neteaseApi.cloudSearch('一句再见');
 
         expect(result).toMatchObject({ code: 200, result: { songs: [], songCount: 0 } });
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+        expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/cloudsearch?keywords=%E4%B8%80%E5%8F%A5%E5%86%8D%E8%A7%81');
+    });
+
+    it('marks a search answer fetched without a session, so the provider can distrust its empty result', async () => {
+        // 首访注册回了没有 cookie 的回答（不是超时）：搜歌照发，但发出去时没有身份；它回了
+        // 空结果时，provider 不能把它当成“真的没歌”。
+        setup(null);
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200 }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, result: { songs: [], songCount: 0 } }) as never);
+        const { neteaseApi, neteaseAnswerHadSession } = await import('@/services/onlineMusic/netease/netease');
+
+        const result = await neteaseApi.cloudSearch('一句再见');
+
+        expect(result).toMatchObject({ code: 200, result: { songs: [], songCount: 0 } });
+        expect(neteaseAnswerHadSession(result)).toBe(false);
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+    });
+
+    it('marks a search answer fetched with a stored anonymous cookie as having a session', async () => {
+        vi.mocked(fetch).mockResolvedValue(mockJsonResponse({
+            code: 200,
+            result: { songs: [], songCount: 0 },
+        }) as never);
+        const { neteaseApi, neteaseAnswerHadSession } = await import('@/services/onlineMusic/netease/netease');
+
+        const result = await neteaseApi.cloudSearch('一句再见');
+
+        expect(neteaseAnswerHadSession(result)).toBe(true);
+        // 身份现成，注册没发。
         expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
         expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/cloudsearch?keywords=%E4%B8%80%E5%8F%A5%E5%86%8D%E8%A7%81');
     });
