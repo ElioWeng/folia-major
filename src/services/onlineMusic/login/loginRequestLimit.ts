@@ -6,8 +6,10 @@ export const LOGIN_REQUEST_LIMIT_MS = 20_000;
 
 // 请求在时限内没有回答。loginFailureCase.ts 把它分成「没有回应」。
 export class LoginRequestTimeout extends Error {
-    constructor() {
-        super(`The sign-in request was not answered in ${LOGIN_REQUEST_LIMIT_MS / 1000} s`);
+    // limitMs 是这次等了多久才判定没有回应：默认是登录请求的时限；会话层用取码阶段的预算
+    // 传进来，时间线里记下的秒数才和实际等的时间一致。
+    constructor(limitMs: number = LOGIN_REQUEST_LIMIT_MS) {
+        super(`The sign-in request was not answered in ${limitMs / 1000} s`);
         this.name = 'LoginRequestTimeout';
     }
 }

@@ -11,7 +11,7 @@ import type {
 import { describeLoginError } from './accountRules';
 import { resolveLoginSelfCheckVerdict } from './loginSelfCheckRules';
 import { loginCaseOf, loginFailureFacts } from '../../../services/onlineMusic/login/loginFailureCase';
-import { LoginRequestTimeout } from '../../../services/onlineMusic/login/loginRequestLimit';
+import { LOGIN_REQUEST_LIMIT_MS, LoginRequestTimeout } from '../../../services/onlineMusic/login/loginRequestLimit';
 import {
     formatLoginDiagnosticReport,
     LOGIN_TIMELINE_LIMIT,
@@ -55,15 +55,17 @@ const SELF_CHECK_REPORT_WAIT_MS = 15_000;
 
 /**
  * 等上一轮的开始请求结算最多等多久。上一轮的请求可能已经被停掉（计时器被清掉、底层请求又卡住），
- * 无限等它会让这一轮永远停在取码中。用登录请求的时限量级（loginRequestLimit.ts 的 20 秒）。
+ * 无限等它会让这一轮永远停在取码中。就是登录请求的时限（loginRequestLimit.ts 的 LOGIN_REQUEST_LIMIT_MS），
+ * 登录时限改了它跟着改，不会悄悄脱钩。
  */
-export const PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS = 20_000;
+export const PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS = LOGIN_REQUEST_LIMIT_MS;
 
 /**
  * 一轮登录的开始阶段（等上一轮 + 自己发请求）最多花多久：超过就按「没有回应」结算失败，界面显示
- * 失败、可重试。取码阶段超过这个时间必定结算，不会无限转圈。
+ * 失败、可重试。取码阶段超过这个时间必定结算，不会无限转圈。比等候上限多 5 秒，给自己的取码请求
+ * 留出时间；登录时限改了它跟着改，始终比等候上限多 5 秒。
  */
-export const PROVIDER_LOGIN_START_PHASE_LIMIT_MS = 25_000;
+export const PROVIDER_LOGIN_START_PHASE_LIMIT_MS = PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS + 5_000;
 
 /** idle：还没开始过；loading：正在开始；其余是平台报的状态。 */
 export type ProviderLoginSessionPhase = 'idle' | 'loading' | LoginState['state'];
@@ -278,7 +280,7 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
     const raceWithLimit = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
         const delay = clockDelay(ms);
         try {
-            return await Promise.race([promise, delay.promise.then(() => { throw new LoginRequestTimeout(); })]);
+            return await Promise.race([promise, delay.promise.then(() => { throw new LoginRequestTimeout(ms); })]);
         } finally {
             delay.cancel();
         }
@@ -551,7 +553,7 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
     ): Promise<{ key: string; imageUrl: string }> => {
         const remainingMs = PROVIDER_LOGIN_START_PHASE_LIMIT_MS - (clock.now() - phaseStartedAt);
         // 预算已经用完（等上一轮花掉了全部时间）：不再向后端要码，直接按「没有回应」结算。
-        if (remainingMs <= 0) throw new LoginRequestTimeout();
+        if (remainingMs <= 0) throw new LoginRequestTimeout(PROVIDER_LOGIN_START_PHASE_LIMIT_MS);
         const request = requestStart(round);
         // 请求还在路上、这一轮却已经结算失败：晚到的 key 还给后端。
         let abandoned = false;

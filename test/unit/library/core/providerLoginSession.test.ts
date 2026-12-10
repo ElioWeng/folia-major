@@ -11,7 +11,7 @@ import {
 import type { LibraryAccountAuthPort, LibraryAccountClock, LibraryAccountLogger } from '@/library/core/account/account.contract';
 import { diagnosticLine } from '@/services/onlineMusic/login/loginDiagnosticReport';
 import { noteLoginFailure } from '@/services/onlineMusic/login/loginFailureCase';
-import { LoginRequestTimeout } from '@/services/onlineMusic/login/loginRequestLimit';
+import { LOGIN_REQUEST_LIMIT_MS, LoginRequestTimeout } from '@/services/onlineMusic/login/loginRequestLimit';
 import { OnlineProviderError, type LoginSelfCheckResult, type LoginState } from '@/types/onlineMusic';
 
 // test/unit/library/core/providerLoginSession.test.ts
@@ -770,6 +770,11 @@ describe('providerLoginSession · serial starts, transient checks and the self-c
 describe('providerLoginSession · the start phase always settles', () => {
     // 取码阶段的上限：等上一轮最多 20 秒，整个开始阶段最多 25 秒。上一轮的请求可能已经被停掉
     // （stop() 清掉了它的计时器、底层请求又卡住），无限等它会让登录窗口一直转圈。
+    it('keeps the wait and phase limits tied to the sign-in request limit', () => {
+        expect(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS).toBe(LOGIN_REQUEST_LIMIT_MS);
+        expect(PROVIDER_LOGIN_START_PHASE_LIMIT_MS).toBe(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS + 5_000);
+    });
+
     it('restarts when the previous request is stranded by a stop, and shows the code instead of spinning forever', async () => {
         const first = deferred<{ key: string; imageUrl: string }>();
         auth.startLogin
@@ -805,6 +810,9 @@ describe('providerLoginSession · the start phase always settles', () => {
             failure: { case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } },
         });
         expect(manual.pendingTimers()).toBe(0);
+        // 时间线里记下的秒数是这一轮自己的请求实际被等的 5 秒，不是登录时限的 20 秒。
+        const startError = log.mock.calls.find(call => call[1] === 'start:error');
+        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 5 s' });
     });
 
     it('settles a start whose own request never answers within the 25 s phase limit, as no-answer', async () => {
@@ -820,6 +828,9 @@ describe('providerLoginSession · the start phase always settles', () => {
             failure: { case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } },
         });
         expect(manual.pendingTimers()).toBe(0);
+        // 时间线里记下的秒数是整个开始阶段的预算 25 秒。
+        const startError = log.mock.calls.find(call => call[1] === 'start:error');
+        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 25 s' });
     });
 
     it('hands back a code that arrives after the start phase timed out', async () => {

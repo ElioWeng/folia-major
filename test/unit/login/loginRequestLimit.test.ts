@@ -31,6 +31,12 @@ describe('the time limit of a sign-in request', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('says how long it waited when the caller passes its own budget', () => {
+        expect(new LoginRequestTimeout().message).toBe('The sign-in request was not answered in 20 s');
+        expect(new LoginRequestTimeout(25_000).message).toBe('The sign-in request was not answered in 25 s');
+        expect(new LoginRequestTimeout(5_000).message).toBe('The sign-in request was not answered in 5 s');
+    });
+
     it('stops waiting for a request that cannot be aborted', async () => {
         const outcome = withLoginRequestLimit(() => new Promise<never>(() => { })).catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(20_000);
