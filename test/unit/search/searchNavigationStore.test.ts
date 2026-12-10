@@ -6,6 +6,7 @@ import { getNavidromeConfig, navidromeApi } from '@/services/navidromeService';
 import type { LocalLibraryAssignment, LocalLibraryEntity } from '@/types/localLibrary';
 
 vi.mock('@/services/onlineMusic/netease/netease', () => ({
+    neteaseAnswerHadSession: vi.fn(),
     neteaseApi: {
         cloudSearch: vi.fn(),
         normalizeSongResult: vi.fn((raw: unknown) => raw),
@@ -401,6 +402,62 @@ describe('useSearchNavigationStore', () => {
             isSearching: false,
             searchResults: [],
             searchError: 'network',
+        });
+    });
+
+    it('lets the same search succeed on retry after it failed', async () => {
+        // 重试按钮走的正是这条路：第一次失败记下报错，第二次同一查询成功后报错清掉、结果出来。
+        cloudSearchMock
+            .mockRejectedValueOnce(new Error('network'))
+            .mockResolvedValueOnce({
+                result: {
+                    songs: [{ id: 1, name: 'Retried', artists: [], album: { id: 1, name: 'Album' }, durationMs: 1000 }],
+                    songCount: 1,
+                },
+            } as any);
+
+        await useSearchNavigationStore.getState().submitSearch({
+            query: 'retry',
+            sourceTab: 'netease',
+            deps,
+        });
+        expect(useSearchNavigationStore.getState()).toMatchObject({
+            isSearching: false,
+            searchResults: [],
+            searchError: 'network',
+        });
+
+        await useSearchNavigationStore.getState().submitSearch({
+            query: 'retry',
+            sourceTab: 'netease',
+            deps,
+        });
+
+        const state = useSearchNavigationStore.getState();
+        expect(state.searchError).toBeNull();
+        expect(state.isSearching).toBe(false);
+        expect(state.searchResults).toHaveLength(1);
+        expect(state.searchResults?.[0]?.name).toBe('Retried');
+    });
+
+    it('shows a real empty result without an error, so the page says no results instead of failing', async () => {
+        // 带身份回的 200 空结果是真的没歌：结果空、没有报错，界面画“未找到相关结果”，
+        // 而不是报错与重试。没身份的空结果走另一条路（provider 层抛错，见 neteaseProvider.test.ts）。
+        cloudSearchMock.mockResolvedValueOnce({
+            code: 200,
+            result: { songs: [], songCount: 0 },
+        } as any);
+
+        await useSearchNavigationStore.getState().submitSearch({
+            query: 'zzzqqqxxyywwvvuu',
+            sourceTab: 'netease',
+            deps,
+        });
+
+        expect(useSearchNavigationStore.getState()).toMatchObject({
+            isSearching: false,
+            searchResults: [],
+            searchError: null,
         });
     });
 

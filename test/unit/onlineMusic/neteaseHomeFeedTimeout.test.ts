@@ -126,4 +126,37 @@ describe('netease home feed timeout', () => {
         expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
         expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/personalized?limit=35');
     });
+
+    it('does not fall back to the default FM when the mode request times out', async () => {
+        // 非默认模式超时说明后端根本不通，默认 FM 走同一后端也不可能有回答：
+        // 直接失败，不再为默认 FM 另等一个 15 秒（否则首页这一块最长等约 30 秒）。
+        vi.useFakeTimers();
+        vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
+        const { neteaseApi, NETEASE_HOME_REQUEST_LIMIT_MS } = await import('@/services/onlineMusic/netease/netease');
+        const { OnlineRequestTimeout } = await import('@/services/onlineMusic/failure/onlineRequestLimit');
+
+        const pending = rejectionOf(neteaseApi.getPersonalFm({ mode: 'FAMILIAR' }));
+        await vi.advanceTimersByTimeAsync(NETEASE_HOME_REQUEST_LIMIT_MS);
+
+        const error = await pending;
+        expect(error).toBeInstanceOf(OnlineRequestTimeout);
+        // 只有模式请求发了出去，没有为默认 FM 再发一次。
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+        expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/personal/fm/mode');
+    });
+
+    it('still falls back to the default FM when the mode answers but is unsupported', async () => {
+        // 模式有回答但 data 为空（该模式不支持）：回退默认 FM 仍要保留，超时才不回退。
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, data: [] }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, data: [{ id: 1 }] }) as never);
+        const { neteaseApi } = await import('@/services/onlineMusic/netease/netease');
+
+        const result = await neteaseApi.getPersonalFm({ mode: 'FAMILIAR' });
+
+        expect(result).toMatchObject({ code: 200, data: [{ id: 1 }] });
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+        expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/personal/fm/mode');
+        expect(String(vi.mocked(fetch).mock.calls[1]?.[0])).toContain('/personal_fm');
+    });
 });

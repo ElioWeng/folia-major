@@ -1093,6 +1093,12 @@ export const neteaseApi = {
       }
       console.warn('[Netease] personal fm mode unsupported, falling back', { mode, code: res?.code });
     } catch (error) {
+      // A timeout means the backend is not answering at all, and the default FM goes to
+      // the same backend: falling back would only wait out a second 15-second limit for
+      // an answer that cannot come. Only an answered-but-unsupported mode falls back.
+      if (error instanceof OnlineRequestTimeout) {
+        throw error;
+      }
       console.warn('[Netease] personal fm mode request failed, falling back', { mode, ...errorFields(error) });
     }
     return fetchDefaultFm();
