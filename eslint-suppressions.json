@@ -9738,16 +9738,16 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 84
+      "count": 83
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 18
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 271
+      "count": 266
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 64
+      "count": 63
     },
     "@typescript-eslint/only-throw-error": {
       "count": 3
@@ -9840,13 +9840,13 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 119
+      "count": 107
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 28
+      "count": 25
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 243
+      "count": 223
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 10
@@ -9855,7 +9855,7 @@
       "count": 1
     },
     "@typescript-eslint/restrict-plus-operands": {
-      "count": 12
+      "count": 6
     },
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
       "count": 1

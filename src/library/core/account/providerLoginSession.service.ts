@@ -24,7 +24,8 @@ import {
 //   2. 开始：等上一轮的开始请求结算后才发（后端同一时间只允许一个码在建会话，并发的会被拒 409），等待期间又被
 //      取代就不发；拿到 key 时已被取代，就把这把 key keyed 归还。等上一轮最多等 20 秒（它可能已经被停掉、
 //      计时器被清掉又卡住），超时就放掉它、这一轮自己重新开始；整个开始阶段（等上一轮 + 自己发请求）
-//      最多 25 秒，超过就按「没有回应」结算失败：取码阶段永远不会无限转圈。
+//      最多 25 秒，超过就按「没有回应」结算失败：取码阶段永远不会无限转圈。扫码的开始请求连不上 / 没回应时
+//      自动重试一次（两次合计最多 35 秒）。
 //   3. 就绪：显示二维码；在浏览器里确认的当场打开登录的页面（provider 自己打开的除外，打不开说是一种情况，登录接着等）；
 //      声明了有效期的 provider 由前端计时（到期先停轮询并 keyed 取消，再报「已过期」）；
 //   4. 轮询：上一次结算后 2 秒才发下一次，不会重叠。网络层的瞬时失败（transient，码在平台那边仍有效）连续
@@ -66,6 +67,16 @@ export const PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS = LOGIN_REQUEST_LIMIT_MS;
  * 留出时间；登录时限改了它跟着改，始终比等候上限多 5 秒。
  */
 export const PROVIDER_LOGIN_START_PHASE_LIMIT_MS = PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS + 5_000;
+
+/**
+ * 扫码登录的开始请求连不上 / 没回应时自动重试一次，整个取码阶段（两次尝试合计）最多这么久：
+ * 第一次快速失败，第二次仍有完整的开始阶段预算；第一次等满 20 秒请求时限或 25 秒阶段上限
+ * 才失败，第二次只剩总上限减已用时间（10–15 秒，正常取码约 5 秒够用），不把转圈拖到 50 秒。
+ * 剩余不足 PROVIDER_LOGIN_START_AUTO_RETRY_MIN_MS 就不再重试。在浏览器里确认的登录不自动
+ * 重试（开始请求可能已经打开了页面）。
+ */
+export const PROVIDER_LOGIN_START_TOTAL_LIMIT_MS = 35_000;
+export const PROVIDER_LOGIN_START_AUTO_RETRY_MIN_MS = 5_000;
 
 /** idle：还没开始过；loading：正在开始；其余是平台报的状态。 */
 export type ProviderLoginSessionPhase = 'idle' | 'loading' | LoginState['state'];
@@ -529,10 +540,10 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
      * 它——不再等，也不再拦后来的轮次（pendingCreate 置空），这一轮自己重新开始。上一轮自己的 run()
      * 还在等它的请求，请求回来时旧轮次的收尾会把 key 还回去。
      */
-    const waitForPendingCreate = async (): Promise<void> => {
+    const waitForPendingCreate = async (maxWaitMs: number = PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS): Promise<void> => {
         const pending = pendingCreate;
         if (!pending) return;
-        const delay = clockDelay(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS);
+        const delay = clockDelay(maxWaitMs);
         try {
             await Promise.race([pending, delay.promise]);
         } finally {
@@ -540,7 +551,7 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
         }
         if (pendingCreate !== pending) return; // 上一轮的请求结算了
         pendingCreate = null;
-        note('start:pending-timeout', { waitMs: PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS }, 'warn');
+        note('start:pending-timeout', { waitMs: maxWaitMs }, 'warn');
     };
 
     /**
@@ -550,10 +561,11 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
     const requestStartWithinBudget = async (
         round: RoundState,
         phaseStartedAt: number,
+        phaseLimitMs: number = PROVIDER_LOGIN_START_PHASE_LIMIT_MS,
     ): Promise<{ key: string; imageUrl: string }> => {
-        const remainingMs = PROVIDER_LOGIN_START_PHASE_LIMIT_MS - (clock.now() - phaseStartedAt);
+        const remainingMs = phaseLimitMs - (clock.now() - phaseStartedAt);
         // 预算已经用完（等上一轮花掉了全部时间）：不再向后端要码，直接按「没有回应」结算。
-        if (remainingMs <= 0) throw new LoginRequestTimeout(PROVIDER_LOGIN_START_PHASE_LIMIT_MS);
+        if (remainingMs <= 0) throw new LoginRequestTimeout(phaseLimitMs);
         const request = requestStart(round);
         // 请求还在路上、这一轮却已经结算失败：晚到的 key 还给后端。
         let abandoned = false;
@@ -580,22 +592,43 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
         }
 
         // 取码阶段的上限：从这一轮开始算起（等上一轮 + 自己发请求）。超过就按「没有回应」结算失败，
-        // 界面显示失败、可重试；取码阶段超过这个时间必定结算，不会无限转圈。
-        const phaseStartedAt = clock.now();
-        let started: { key: string; imageUrl: string };
-        try {
-            if (pendingCreate) {
-                await waitForPendingCreate();
-                // 等的时候又被更新的 start（或 stop）取代：这一轮不再开始，交给更新的那一轮。
+        // 界面显示失败、可重试；取码阶段超过这个时间必定结算，不会无限转圈。扫码登录的开始请求
+        // 连不上 / 没回应时自动重试一次（见 PROVIDER_LOGIN_START_TOTAL_LIMIT_MS）：重试的预算是
+        // 总上限剩下的部分，第一次的请求结算（或等它到预算用完）才发第二次，晚到的 key 仍按
+        // requestStartWithinBudget 的规矩还给后端，不会并发要两个码。
+        const roundStartedAt = clock.now();
+        let started: { key: string; imageUrl: string } | null = null;
+        for (let attempt = 0; attempt < 2 && started === null; attempt += 1) {
+            const phaseStartedAt = clock.now();
+            const phaseLimitMs = Math.min(
+                PROVIDER_LOGIN_START_PHASE_LIMIT_MS,
+                PROVIDER_LOGIN_START_TOTAL_LIMIT_MS - (phaseStartedAt - roundStartedAt),
+            );
+            try {
+                if (pendingCreate) {
+                    await waitForPendingCreate(Math.min(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS, phaseLimitMs));
+                    // 等的时候又被更新的 start（或 stop）取代：这一轮不再开始，交给更新的那一轮。
+                    if (!isCurrent(round)) return;
+                }
+                started = await requestStartWithinBudget(round, phaseStartedAt, phaseLimitMs);
+            } catch (error) {
                 if (!isCurrent(round)) return;
+                const elapsedMs = clock.now() - roundStartedAt;
+                // 只重试连不上 / 没回应的：平台拒绝、本地服务停了这类再发一次还是同样的结果，
+                // 直接报失败让用户按情况处理，不多等一轮。
+                const caseId = failureAt(round, 'start', { error }).case.id;
+                if (attempt === 0 && !round.inBrowser
+                    && PROVIDER_LOGIN_START_TOTAL_LIMIT_MS - elapsedMs >= PROVIDER_LOGIN_START_AUTO_RETRY_MIN_MS
+                    && (caseId === 'unreachable' || caseId === 'no-answer')) {
+                    note('start:retry', { elapsedMs, ...describeLoginError(error) }, 'warn');
+                    continue;
+                }
+                note('start:error', describeLoginError(error), 'warn');
+                fail(round, 'error', 'start-error', failureAt(round, 'start', { error }));
+                return;
             }
-            started = await requestStartWithinBudget(round, phaseStartedAt);
-        } catch (error) {
-            if (!isCurrent(round)) return;
-            note('start:error', describeLoginError(error), 'warn');
-            fail(round, 'error', 'start-error', failureAt(round, 'start', { error }));
-            return;
         }
+        if (started === null) return;
         if (!isCurrent(round)) {
             // 这一轮已被更新的 start（或 stop）取代（例如连点刷新）：把刚拿到的会话还回去，
             // 否则它会一直占着后端直到过期。

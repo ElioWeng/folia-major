@@ -5,6 +5,7 @@ import {
     PROVIDER_LOGIN_POLL_INTERVAL_MS,
     PROVIDER_LOGIN_SCANNED_LIMIT_MS,
     PROVIDER_LOGIN_START_PHASE_LIMIT_MS,
+    PROVIDER_LOGIN_START_TOTAL_LIMIT_MS,
     type ProviderLoginConfirmedHandler,
     type ProviderLoginSession,
 } from '@/library/core/account/providerLoginSession.service';
@@ -536,10 +537,12 @@ describe('providerLoginSession · why the sign-in did not succeed', () => {
 
     it('kind B: the sign-in could not start because the platform was not reached (unreachable), or was not answered in time (no-answer)', async () => {
         auth.startLogin.mockRejectedValueOnce(new OnlineProviderError('network', 'fetch failed', 'kugou'));
+        auth.startLogin.mockRejectedValueOnce(new OnlineProviderError('network', 'fetch failed', 'kugou'));
         const session = createSession();
         await session.start('kugou').settled;
         expect(session.getSnapshot()).toMatchObject({ phase: 'error', failureKind: 'start-error', failure: { case: { id: 'unreachable', kind: 'B' } } });
 
+        auth.startLogin.mockRejectedValueOnce(new LoginRequestTimeout());
         auth.startLogin.mockRejectedValueOnce(new LoginRequestTimeout());
         await session.start('kugou').settled;
         expect(session.getSnapshot().failure).toMatchObject({ case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } });
@@ -803,6 +806,8 @@ describe('providerLoginSession · the start phase always settles', () => {
         // 等上一轮超时后新一轮自己重新开始：取码请求发出去了。
         expect(auth.startLogin).toHaveBeenCalledTimes(2);
         await manual.advance(PROVIDER_LOGIN_START_PHASE_LIMIT_MS - PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS);
+        // 没回应自动重试一次：等自己的在途请求到总上限（35 秒）仍没结算，才报失败。
+        await manual.advance(PROVIDER_LOGIN_START_TOTAL_LIMIT_MS - PROVIDER_LOGIN_START_PHASE_LIMIT_MS);
         await retry.settled;
         expect(session.getSnapshot()).toMatchObject({
             phase: 'error',
@@ -810,17 +815,17 @@ describe('providerLoginSession · the start phase always settles', () => {
             failure: { case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } },
         });
         expect(manual.pendingTimers()).toBe(0);
-        // 时间线里记下的秒数是这一轮自己的请求实际被等的 5 秒，不是登录时限的 20 秒。
+        // 时间线里记下的秒数是重试预算实际被等的 10 秒（总上限 35 秒减第一次的 25 秒）。
         const startError = log.mock.calls.find(call => call[1] === 'start:error');
-        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 5 s' });
+        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 10 s' });
     });
 
-    it('settles a start whose own request never answers within the 25 s phase limit, as no-answer', async () => {
+    it('settles a start whose own request never answers within the 35 s total limit, as no-answer', async () => {
         const first = deferred<{ key: string; imageUrl: string }>();
         auth.startLogin.mockReturnValueOnce(first.promise);
         const session = createSession();
         const ticket = session.start('qq');
-        await manual.advance(PROVIDER_LOGIN_START_PHASE_LIMIT_MS);
+        await manual.advance(PROVIDER_LOGIN_START_TOTAL_LIMIT_MS);
         await ticket.settled;
         expect(session.getSnapshot()).toMatchObject({
             phase: 'error',
@@ -828,9 +833,54 @@ describe('providerLoginSession · the start phase always settles', () => {
             failure: { case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } },
         });
         expect(manual.pendingTimers()).toBe(0);
-        // 时间线里记下的秒数是整个开始阶段的预算 25 秒。
+        // 时间线里记下的秒数是重试预算的 10 秒（总上限 35 秒减第一次的 25 秒）。
         const startError = log.mock.calls.find(call => call[1] === 'start:error');
-        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 25 s' });
+        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 10 s' });
+    });
+
+    it('retries a QR start that fails fast, once, and shows the code from the retry', async () => {
+        auth.startLogin
+            .mockRejectedValueOnce(new OnlineProviderError('network', 'fetch failed', 'netease'))
+            .mockResolvedValueOnce({ key: 'qr-key-2', imageUrl: 'qr-2.png' });
+        const session = createSession();
+        await session.start('netease').settled;
+        expect(auth.startLogin).toHaveBeenCalledTimes(2);
+        expect(session.getSnapshot()).toMatchObject({ phase: 'waiting', codeImage: 'qr-2.png', failure: null });
+        expect(log.mock.calls.some(call => call[1] === 'start:retry')).toBe(true);
+    });
+
+    it('fails after the automatic retry also fails, without a third attempt', async () => {
+        auth.startLogin
+            .mockRejectedValueOnce(new OnlineProviderError('network', 'fetch failed', 'netease'))
+            .mockRejectedValueOnce(new OnlineProviderError('network', 'fetch failed again', 'netease'));
+        const session = createSession();
+        await session.start('netease').settled;
+        expect(auth.startLogin).toHaveBeenCalledTimes(2);
+        expect(session.getSnapshot()).toMatchObject({ phase: 'error', failureKind: 'start-error' });
+    });
+
+    it('retries a QR start that times out at the request limit, within the total limit', async () => {
+        const first = deferred<{ key: string; imageUrl: string }>();
+        auth.startLogin
+            .mockReturnValueOnce(first.promise)
+            .mockResolvedValueOnce({ key: 'qr-key-2', imageUrl: 'qr-2.png' });
+        const session = createSession();
+        const ticket = session.start('netease');
+        // 要码请求卡住，20 秒请求时限到点失败；重试预算还剩 15 秒，第二次拿到码。
+        await manual.advance(LOGIN_REQUEST_LIMIT_MS);
+        first.reject(new LoginRequestTimeout());
+        await ticket.settled;
+        expect(auth.startLogin).toHaveBeenCalledTimes(2);
+        expect(session.getSnapshot()).toMatchObject({ phase: 'waiting', codeImage: 'qr-2.png', failure: null });
+    });
+
+    it('does not auto-retry a sign-in confirmed in the browser', async () => {
+        inBrowser();
+        auth.startLogin.mockRejectedValueOnce(new OnlineProviderError('network', 'fetch failed', 'spotify'));
+        const session = createSession();
+        await session.start('spotify').settled;
+        expect(auth.startLogin).toHaveBeenCalledTimes(1);
+        expect(session.getSnapshot()).toMatchObject({ phase: 'error', failureKind: 'start-error' });
     });
 
     it('hands back a code that arrives after the start phase timed out', async () => {
@@ -838,7 +888,7 @@ describe('providerLoginSession · the start phase always settles', () => {
         auth.startLogin.mockReturnValueOnce(first.promise);
         const session = createSession();
         const ticket = session.start('qq');
-        await manual.advance(PROVIDER_LOGIN_START_PHASE_LIMIT_MS);
+        await manual.advance(PROVIDER_LOGIN_START_TOTAL_LIMIT_MS);
         await ticket.settled;
         expect(session.getSnapshot().phase).toBe('error');
         first.resolve({ key: 'qr-late-1', imageUrl: 'qr-late-1.png' });

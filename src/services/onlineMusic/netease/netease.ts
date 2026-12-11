@@ -12,6 +12,23 @@ type UnavailableSongReplacement = {
   typeDesc?: string;
 };
 
+// What a search answer (`cloudSearch`, `legacySearch`) carries, as far as the provider
+// reads it. A real empty answer is `result: { songCount: 0 }` with no songs list
+// (measured 2026-12-11); a missing result object is a different, untrusted shape.
+export interface NeteaseSearchAnswer {
+  code?: unknown;
+  privileges?: unknown;
+  result?: {
+    songs?: unknown[];
+    albums?: unknown[];
+    playlists?: unknown[];
+    songCount?: unknown;
+    albumCount?: unknown;
+    playlistCount?: unknown;
+    privileges?: unknown;
+  } | null;
+}
+
 // Robustly check for environment variable, falling back if undefined
 let API_BASE: string | null = null;
 let songCopyrightRecommendationApiSupported: boolean | null = null;
@@ -224,7 +241,11 @@ const eitherSignal = (caller: AbortSignal | null | undefined, limit: AbortSignal
 // registration it may need first is part of that request and gets the same limit. 'home': a home
 // feed request (personal FM, daily songs, recommended collections), with the home limit above;
 // the anonymous registration it may need first is part of that request and gets the same limit.
-const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search' | 'lyrics' | 'home') => {
+// `searchBudgetMs` (search only): a total budget for the registration and the request together,
+// for the empty-result retry in the provider, whose whole search is capped; without it each of
+// the two gets the search limit on its own, as before.
+const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search' | 'lyrics' | 'home', searchBudgetMs?: number) => {
+  const searchStartedAt = Date.now();
   const base = await getApiBase();
   const url = `${base}${endpoint}`;
   // Ensure we send credentials to persist session (cookies)
@@ -266,7 +287,7 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
           // The registration is part of the request it is made for: it gets the same limit.
           const register = (signal?: AbortSignal) => fetch(`${base}/register/anonimous?timestamp=${Date.now()}`, signal ? { signal } : undefined).then(r => r.json());
           const anonRes = await (limit === 'search'
-            ? withOnlineRequestLimit(register, NETEASE_SEARCH_REQUEST_LIMIT_MS)
+            ? withOnlineRequestLimit(register, searchBudgetMs ?? NETEASE_SEARCH_REQUEST_LIMIT_MS)
             : limit === 'lyrics'
             ? withOnlineRequestLimit(register, NETEASE_LYRICS_REQUEST_LIMIT_MS)
             : limit === 'home'
@@ -333,8 +354,12 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
     if (!res.ok && typeof body === 'object' && body !== null) errorStatuses.set(body, res.status);
     return body;
   };
+  // With a search budget, the request gets what is left of it after any registration above.
+  const searchSendLimitMs = searchBudgetMs === undefined
+    ? NETEASE_SEARCH_REQUEST_LIMIT_MS
+    : Math.max(1, searchBudgetMs - (Date.now() - searchStartedAt));
   const data = await (limit === 'sign-in' ? withLoginRequestLimit(send)
-    : limit === 'search' ? withOnlineRequestLimit(send, NETEASE_SEARCH_REQUEST_LIMIT_MS)
+    : limit === 'search' ? withOnlineRequestLimit(send, searchSendLimitMs)
     : limit === 'lyrics' ? withOnlineRequestLimit(send, NETEASE_LYRICS_REQUEST_LIMIT_MS)
     : limit === 'home' ? withOnlineRequestLimit(send, NETEASE_HOME_REQUEST_LIMIT_MS)
     : limit === 'online' ? withOnlineRequestLimit(send, NETEASE_ONLINE_REQUEST_LIMIT_MS) : send());
@@ -1056,10 +1081,24 @@ export const neteaseApi = {
 
   // --- Search ---
   // `type`: 1 songs (the default, left out of the URL), 10 albums, 1000 playlists.
-  cloudSearch: async (keywords: string, limit = 30, offset = 0, type: 1 | 10 | 1000 = 1) => {
+  cloudSearch: async (keywords: string, limit = 30, offset = 0, type: 1 | 10 | 1000 = 1): Promise<NeteaseSearchAnswer> => {
     const typeParam = type === 1 ? '' : `&type=${type}`;
-    const res = await fetchWithCreds(`/cloudsearch?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}${typeParam}`, {}, 'search');
+    const res = await fetchWithCreds(`/cloudsearch?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}${typeParam}`, {}, 'search') as NeteaseSearchAnswer;
     if (res.result && type === 1) {
+      res.result.songs = mergeSongsWithPrivileges(res.result.songs, res.result.privileges ?? res.privileges);
+    }
+    return res;
+  },
+
+  // The older song search (`/search`), same answer shape as `cloudSearch` type 1
+  // (result.songs / result.songCount, measured 2026-12-11). Only the provider's
+  // empty-result retry uses it: when `cloudSearch` answers 0 songs for a query that
+  // has songs (2026-12-11, China Mobile 5G: "一句再见" empty after about 14 s while
+  // the backend answered 352), the older route is a second, independent upstream
+  // path for the same query. `budgetMs` caps registration plus request together.
+  legacySearch: async (keywords: string, limit = 30, offset = 0, budgetMs?: number): Promise<NeteaseSearchAnswer> => {
+    const res = await fetchWithCreds(`/search?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}&type=1`, {}, 'search', budgetMs) as NeteaseSearchAnswer;
+    if (res.result) {
       res.result.songs = mergeSongsWithPrivileges(res.result.songs, res.result.privileges ?? res.privileges);
     }
     return res;

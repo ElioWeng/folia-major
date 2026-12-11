@@ -19,7 +19,7 @@ import { parseNeteaseChorusRanges, processNeteaseLyrics } from '../../../utils/l
 import { getPlaybackSourceRef } from '../../../utils/appPlaybackGuards';
 import { toFiniteNumber } from '../../../utils/replayGain';
 import { createProviderSongMetadata } from '../../../utils/songMetadata';
-import { NeteaseLoginHttpError, getNeteaseRemoteApiBase, httpErrorStatusOf, neteaseAnswerHadSession, neteaseApi, resolveNeteaseSongAvailability } from './netease';
+import { NeteaseLoginHttpError, NETEASE_SEARCH_REQUEST_LIMIT_MS, getNeteaseRemoteApiBase, httpErrorStatusOf, neteaseAnswerHadSession, neteaseApi, resolveNeteaseSongAvailability } from './netease';
 import i18n from '../../../i18n/config';
 import { readProviderSessionValue, removeProviderSessionValue, writeProviderSessionValue } from '../providerStorage';
 import { readNeteaseOldAccountCache, removeNeteaseOldAccountCache } from './neteaseOldAccountCache';
@@ -395,6 +395,13 @@ const throwIfUntrustedEmptySearch = (response: unknown, items: unknown): void =>
     }
 };
 
+// The whole song search, first attempt plus the empty-result retry below, is capped at
+// this: the first attempt can already spend its 15 s (plus a slow registration before
+// it), and a retry on top must not turn the search page into a 45 s wait. The retry
+// gets whatever of the cap is left, at most one ordinary search limit.
+const NETEASE_SEARCH_TOTAL_LIMIT_MS = 30_000;
+const NETEASE_SEARCH_RETRY_MIN_MS = 3_000;
+
 export const neteaseProvider: OnlineMusicProvider = {
     id: 'netease',
     displayName: 'NetEase Cloud Music',
@@ -449,12 +456,39 @@ export const neteaseProvider: OnlineMusicProvider = {
     },
     search: {
         async searchSongs(query, limit, offset) {
-            const response = await neteaseApi.cloudSearch(query, limit, offset);
+            const startedAt = Date.now();
+            let response = await neteaseApi.cloudSearch(query, limit, offset);
             if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
-            const items = (response.result?.songs || []).map(normalizeNeteaseSong);
+            let items = (response.result?.songs || []).map(normalizeNeteaseSong);
+            // An empty first page is not trusted on its own: the upstream sometimes
+            // answers 0 songs, with a session, for a query that has hundreds
+            // (2026-12-11, China Mobile 5G: "一句再见" empty after about 14 s while
+            // the backend answered 352), and the page then says "no results" for a
+            // song that exists. Retry once through the older search route before
+            // believing it. A later page coming back empty is just the end of the
+            // list, and a blank query has nothing to retry. The retry is bounded by
+            // the total cap above; with too little of it left, the empty answer is
+            // untrusted and fails as unavailable (error plus retry) instead.
+            if (items.length === 0 && offset === 0 && query.trim() !== '') {
+                const remainingMs = NETEASE_SEARCH_TOTAL_LIMIT_MS - (Date.now() - startedAt);
+                if (remainingMs < NETEASE_SEARCH_RETRY_MIN_MS) {
+                    throw new OnlineProviderError('unavailable', 'NetEase search answered empty too slowly to retry', 'netease', { emptyTooSlow: true });
+                }
+                response = await neteaseApi.legacySearch(query, limit, offset, Math.min(NETEASE_SEARCH_REQUEST_LIMIT_MS, remainingMs));
+                if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
+                items = (response.result?.songs || []).map(normalizeNeteaseSong);
+                // Both routes empty and the retry either did not carry a result object
+                // or says songs exist while listing none: that says nothing about
+                // whether songs exist (a real empty answer carries result.songCount 0,
+                // measured 2026-12-11), so it fails instead of showing "no results".
+                if (items.length === 0 && (typeof response.result !== 'object' || response.result === null
+                    || Number(response.result.songCount || 0) > 0)) {
+                    throw new OnlineProviderError('unavailable', 'NetEase search answered empty while reporting results', 'netease', { emptyWithCount: true });
+                }
+            }
             throwIfUntrustedEmptySearch(response, items);
             const total = Number(response.result?.songCount || items.length);
-            return { items, total, hasMore: offset + items.length < total, nextOffset: offset + items.length };
+            return { items, total, hasMore: items.length > 0 && offset + items.length < total, nextOffset: offset + items.length };
         },
         // 专辑和歌单的条目与 `/album`、`/playlist/detail` 读到的同一套字段（2026-10-31 实测），按同样的规则正规化。
         async searchAlbums(query, limit, offset) {

@@ -20,6 +20,7 @@ vi.mock('@/services/onlineMusic/netease/netease', async importOriginal => ({
         getLyric: vi.fn(),
         getUnavailableSongReplacement: vi.fn(),
         cloudSearch: vi.fn(),
+        legacySearch: vi.fn(),
         getSongDetail: vi.fn(),
         getAlbum: vi.fn(),
         getArtistDetail: vi.fn(),
@@ -220,6 +221,10 @@ describe('neteaseProvider', () => {
             code: 200,
             result: { songs: [], songCount: 0 },
         } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({
+            code: 200,
+            result: { songCount: 0 },
+        } as any);
         vi.mocked(neteaseAnswerHadSession).mockReturnValueOnce(false);
 
         await expect(neteaseProvider.search!.searchSongs('再见', 30, 0)).rejects.toMatchObject({
@@ -232,6 +237,10 @@ describe('neteaseProvider', () => {
         vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
             code: 200,
             result: { songs: [], songCount: 0 },
+        } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({
+            code: 200,
+            result: { songCount: 0 },
         } as any);
         vi.mocked(neteaseAnswerHadSession).mockReturnValueOnce(true);
 
@@ -249,12 +258,110 @@ describe('neteaseProvider', () => {
             code: 200,
             result: { songs: [], songCount: 0 },
         } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({
+            code: 200,
+            result: { songCount: 0 },
+        } as any);
         vi.mocked(neteaseAnswerHadSession).mockReturnValueOnce(undefined);
 
         await expect(neteaseProvider.search!.searchSongs('zzzqqqxxyywwvvuu', 30, 0)).resolves.toMatchObject({
             items: [],
             total: 0,
         });
+    });
+
+    // 上游带身份回 0 条、其实有歌（2026-12-11 手机实测）：换旧搜索接口重试一次，拿到歌就照常出结果。
+    it('retries an empty first page through the older search route and returns its songs', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            code: 200,
+            result: { songCount: 0 },
+        } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [{ ...song, sourceRef: undefined }], songCount: 352 },
+        } as any);
+
+        const page = await neteaseProvider.search!.searchSongs('一句再见', 30, 0);
+
+        expect(page).toMatchObject({ total: 352, hasMore: true, nextOffset: 1 });
+        expect(page.items[0].sourceRef).toEqual({ kind: 'online', providerId: 'netease', mediaId: '42' });
+        expect(neteaseApi.legacySearch).toHaveBeenCalledTimes(1);
+        const budgetMs = vi.mocked(neteaseApi.legacySearch).mock.calls[0][3];
+        expect(budgetMs).toBeGreaterThan(0);
+        expect(budgetMs).toBeLessThanOrEqual(15_000);
+    });
+
+    it('does not retry a search that found songs, or an empty later page', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [{ ...song, sourceRef: undefined }], songCount: 1 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('song', 30, 0);
+        expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            code: 200,
+            result: { songCount: 0 },
+        } as any);
+        await expect(neteaseProvider.search!.searchSongs('song', 30, 30)).resolves.toMatchObject({ items: [], total: 0 });
+        expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+    });
+
+    // 重试也失败：把失败交出去，搜索页显示报错和重试，不显示“未找到相关结果”。
+    it('fails when the empty-result retry itself fails', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            code: 200,
+            result: { songCount: 0 },
+        } as any);
+        vi.mocked(neteaseApi.legacySearch).mockRejectedValue(new OnlineProviderError('unavailable', 'timed out', 'netease'));
+
+        await expect(neteaseProvider.search!.searchSongs('一句再见', 30, 0)).rejects.toMatchObject({
+            code: 'unavailable',
+        });
+    });
+
+    // 两条路都回 200 却没有 result：说不清有没有歌，按不可用失败，不当真空结果。
+    it('fails when both search routes answer without a result object', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 200 } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({ code: 200 } as any);
+
+        await expect(neteaseProvider.search!.searchSongs('一句再见', 30, 0)).rejects.toMatchObject({
+            code: 'unavailable',
+        });
+    });
+
+    // 两条路都回空列表却报 songCount > 0：歌存在但没列出来，不能显示“未找到相关结果”。
+    it('fails when both search routes answer empty while reporting a song count', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [], songCount: 352 },
+        } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [], songCount: 352 },
+        } as any);
+
+        await expect(neteaseProvider.search!.searchSongs('一句再见', 30, 0)).rejects.toMatchObject({
+            code: 'unavailable',
+        });
+    });
+
+    // 第一次空结果已经花掉大半总预算：不再重试，空答案不可信，按报错加重试失败。
+    it('fails an empty search that arrived too slowly to retry within the total cap', async () => {
+        const now = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(28_000);
+        try {
+            vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+                code: 200,
+                result: { songCount: 0 },
+            } as any);
+
+            await expect(neteaseProvider.search!.searchSongs('一句再见', 30, 0)).rejects.toMatchObject({
+                code: 'unavailable',
+            });
+            expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+        } finally {
+            now.mockRestore();
+        }
     });
 
     // `/song/detail` takes many ids: songs looked up together go 50 to a request, one request after another.
