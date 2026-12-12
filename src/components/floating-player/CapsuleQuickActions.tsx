@@ -7,6 +7,7 @@ import { readCommandFrequencyState } from '../command-palette/commandFrequency';
 import { getCommandTitle } from '../command-palette/commandText';
 import type { CommandPaletteCommand } from '../command-palette/types';
 import { capsuleGlassClass, capsuleGlassStyle } from './capsuleGlass';
+import { DockGlassLayer } from './DockGlassLayer';
 import { openCommandPalette } from '../../stores/useAppViewStore';
 import { resolveCapsuleQuickActions } from './capsuleQuickActionSelection';
 import {
@@ -116,12 +117,16 @@ const CapsuleQuickActions: React.FC<CapsuleQuickActionsProps> = ({
             <div
                 role="group"
                 aria-label={t('player.capsuleQuickActions')}
+                // Liquid Glass 试点：浮在胶囊外面的这一排是自己的玻璃面；
+                // 紧凑档 inline 时已经在胶囊玻璃里面，不叠第二层。
+                data-glass-host={inline ? undefined : ''}
                 className={inline
                     ? 'flex w-full items-center gap-0.5'
-                    : `flex items-center gap-0.5 rounded-full p-1 ${capsuleGlassClass(isDaylight)}`}
+                    : `relative flex items-center gap-0.5 rounded-full p-1 ${capsuleGlassClass(isDaylight)}`}
                 // 和进度条胶囊同一层玻璃。
                 style={inline ? { color: 'var(--text-primary)' } : capsuleGlassStyle(isDaylight)}
             >
+                {!inline && <DockGlassLayer />}
                 {commands.map(command => {
                     const button = resolveButton(command, context);
                     const Icon = button.icon;

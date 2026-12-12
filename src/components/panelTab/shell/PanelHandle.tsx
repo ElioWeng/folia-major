@@ -6,6 +6,7 @@ import type { Theme } from '../../../types';
 import { usePlayerBottomBarBottomPx } from '../../../hooks/usePlayerBottomBarBottomPx';
 import { usePlayerOverlayObstacle } from '../../../hooks/usePlayerOverlayLayout';
 import { holdCompanionHover, releaseCompanionHover, useBottomDockStore, useIsDockCompactWithCapsule } from '../../../stores/useBottomDockStore';
+import { DockGlassLayer } from '../../floating-player/DockGlassLayer';
 
 // src/components/panelTab/shell/PanelHandle.tsx
 // The round button at the bottom right of the playing page that opens the panel and, white, closes
@@ -427,6 +428,7 @@ const PanelHandle: React.FC<PanelHandleProps> = ({
                         <button
                             ref={toggleButtonRef}
                             type="button"
+                            data-glass-host=""
                             onPointerDown={handleToggleButtonPointerDown}
                             onPointerMove={handleToggleButtonPointerMove}
                             onPointerUp={clearToggleButtonGesture}
@@ -441,6 +443,9 @@ const PanelHandle: React.FC<PanelHandleProps> = ({
                         ? `bg-transparent ${isDaylight ? 'text-zinc-900 hover:bg-black/5' : 'text-white hover:bg-white/10'}`
                         : `shadow-lg backdrop-blur-md ${isDaylight ? 'bg-white/70 text-zinc-900' : 'bg-black/40 text-white'}`}`}
                         >
+                            {/* Liquid Glass 试点：打开时是白底关闭钮、挂在胶囊上时借胶囊的玻璃，
+                                这两种状态关掉自己的玻璃层，保留原外观。 */}
+                            <DockGlassLayer disabled={isOpen || isDocked} />
                             {isOpen ? <X size={20} /> : <Settings2 size={20} />}
                         </button>
                     </div>

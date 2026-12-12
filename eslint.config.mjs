@@ -39,6 +39,11 @@ export default tseslint.config(
             '**/node_modules/**', 'dist/**', 'release/**', 'coverage/**', 'test-results/**', 'playwright-report/**',
             // 生成的文件改源头不改它（AGENTS.md）
             'api/qq.js', 'mods/**', 'docs/**',
+            // Liquid Glass 引擎原样复制自上游（MIT，许可证在该目录 LICENSE），
+            // 风格与写法是上游的，更新靠重新复制，不在这里改
+            'src/components/liquid-glass/engine.ts',
+            'src/components/liquid-glass/glass-layer.tsx',
+            'src/components/liquid-glass/dom-snapshot.ts',
             // 已签名的模组和测试夹具：签名覆盖原始字节，不能被 --fix 改动
             'test/fixtures/folium-signature/**',
             'sync-server/dist/**', 'build/*/**',

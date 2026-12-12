@@ -164,3 +164,11 @@
 :root[data-reduce-motion~='uiMicroMotion'] [data-card-yield] {
     transition: none;
 }
+
+/* Liquid Glass 试点：胶囊宿主有 overflow-hidden（紧凑档裁切靠它），玻璃画布伸出宿主外
+   的投影会被裁掉，引擎 ready 后又移除了宿主自己的 shadow。把胶囊原来的投影加回来：
+   宿主自己的 box-shadow 不受 overflow 裁剪。选择器比引擎的
+   [data-glass-host][data-glass-ready] 更具体，同为 !important 时这一条赢。 */
+div[data-ponder='player-bar'][data-glass-host][data-glass-ready] {
+    box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25) !important;
+}
