@@ -13,7 +13,12 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Folia</title>
-    <script src="/runtime-config.js"></script>
+    <!-- defer 而不是同步或 async：同步会挡住解析，慢线路下连下面的 splash 都画不出来；
+         async 与主 bundle 谁先到谁先跑，bootstrap 读 deployment/aiProvider 时可能还没注入。
+         defer 与 type="module" 在同一条按文档顺序执行的队列里，本标签在主 bundle 之前，
+         所以执行顺序和同步时一样，只是下载不再挡解析。Docker 网关靠这个外链按环境变量
+         动态注入配置（deploy/docker/gateway/nginx.conf.template），不能内联进静态 HTML。 -->
+    <script defer src="/runtime-config.js"></script>
     <!-- 首屏加载遮罩：内联样式，随 HTML 首帧一起绘制，不等 index.css 与 JS bundle。
          由 src/utils/appSplash.ts 在 React 挂载后淡出并移除。 -->
     <style>
@@ -283,6 +288,74 @@
         }
       }
 
+      /* 加载超过 15 秒才由 body 末尾的内联脚本摘掉 hidden 显示，文案也在那时才填；
+         节点在 splash 内，React 挂载移除 splash 时一并消失，不残留。 */
+      #app-splash .app-splash-slow {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        max-width: min(320px, 80vw);
+        text-align: center;
+        opacity: 0;
+        animation: app-splash-in 420ms ease forwards;
+      }
+
+      #app-splash .app-splash-slow[hidden] {
+        display: none;
+      }
+
+      #app-splash .app-splash-slow p {
+        margin: 0;
+        color: #a1a1aa;
+        font-size: 15px;
+        line-height: 1.6;
+      }
+
+      #app-splash .app-splash-reload {
+        min-width: 132px;
+        min-height: 48px;
+        padding: 12px 28px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        border-radius: 999px;
+        background-color: rgba(255, 255, 255, 0.08);
+        color: #ffffff;
+        font: inherit;
+        font-size: 16px;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      #app-splash .app-splash-reload:active {
+        background-color: rgba(255, 255, 255, 0.18);
+      }
+
+      /* 矮视口（横屏手机等）：标志按视口高缩放、间距收紧，慢提示出现后
+         文案和按钮也不被上下裁掉；竖屏高度够，不进这个分支，观感不变。 */
+      @media (max-height: 480px) {
+        #app-splash .app-splash-inner {
+          gap: 16px;
+        }
+
+        #app-splash .app-splash-blocks {
+          width: clamp(64px, 22vh, 110px);
+        }
+
+        #app-splash .app-splash-slow {
+          gap: 12px;
+        }
+
+        #app-splash .app-splash-slow p {
+          font-size: 14px;
+          line-height: 1.5;
+        }
+
+        #app-splash .app-splash-reload {
+          padding: 10px 24px;
+        }
+      }
+
       @media (prefers-reduced-motion: reduce) {
         #app-splash .app-splash-inner {
           opacity: 1;
@@ -294,17 +367,31 @@
         #app-splash .app-splash-blocks span {
           animation: none;
         }
+
+        #app-splash .app-splash-slow {
+          opacity: 1;
+          animation: none;
+        }
       }
     </style>
 </head>
   <body>
-    <div id="app-splash" role="status" aria-live="polite" aria-label="Loading Folia">
+    <!-- role=status 只挂在慢提示文案上：挂在整个遮罩上时刷新按钮也进了 live region，
+         且 aria-label 会盖掉文案播报；文案 15 秒摘掉 hidden 显示后才填进 live region，
+         靠内容变化触发播报（hidden 时先填好，摘掉 hidden 时读屏大概率不播）。 -->
+    <div id="app-splash">
       <div class="app-splash-inner">
         <div class="app-splash-blocks" aria-hidden="true">
           <span class="is-stem"></span>
           <span class="is-top"></span>
           <span class="is-middle"></span>
           <span class="is-foot"></span>
+        </div>
+        <!-- 按钮文案由下面的内联脚本按应用内语言设置（没有则按浏览器语言）立即填，
+             提示文案等 15 秒显示时才填（见脚本内说明）；hidden 时不占位、不闪现。 -->
+        <div class="app-splash-slow" hidden>
+          <p role="status" aria-live="polite"></p>
+          <button type="button" class="app-splash-reload"></button>
         </div>
       </div>
     </div>
@@ -315,15 +402,101 @@
           // Electron 的透明播放背景 / 壁纸窗口（main.cjs 传 splash=0）会在桌面上闪一个黑块。
           var params = new URLSearchParams(window.location.search);
           if (params.get('obs') === '1' || window.location.pathname === '/obs' || params.get('splash') === '0') {
-            var splash = document.getElementById('app-splash');
-            if (splash) {
-              splash.remove();
+            var transparentSplash = document.getElementById('app-splash');
+            if (transparentSplash) {
+              transparentSplash.remove();
             }
             return;
           }
         } catch (error) {
           // 探测失败时保留遮罩，React 挂载后仍会移除它。
         }
+
+        // 慢加载兜底：15 秒后遮罩还在，说明首屏资源还没下来（或已失败），
+        // 给一句提示和刷新按钮，不自动刷新，用户可以继续等。
+        // 这段必须内联：要兜底的正是主 bundle 没下来的情况。
+        var splash = document.getElementById('app-splash');
+        if (!splash) {
+          return;
+        }
+        var slow = splash.querySelector('.app-splash-slow');
+        if (!slow) {
+          return;
+        }
+        // bundle 还没下来，t() 用不了，文案表只能内联在这里；语言集合与映射规则
+        // 跟 src/i18n/config.ts 保持一致（en/zh-CN/zh-TW/in/vi，in 是印尼语），
+        // 那边加语言或改映射时这里要同步。zh-TW 是 zh-CN 的繁体转换结果。
+        var slowText = {
+          en: {
+            message: 'This is taking longer than usual — your connection may be slow. You can keep waiting, or reload.',
+            reload: 'Reload'
+          },
+          'zh-CN': {
+            message: '加载有点慢，可能是网络不太好。可以再等一会儿，或刷新重试。',
+            reload: '刷新重试'
+          },
+          'zh-TW': {
+            message: '載入有點慢，可能是網路不太好。可以再等一會兒，或重新整理重試。',
+            reload: '重新整理重試'
+          },
+          in: {
+            message: 'Memuatnya agak lama — koneksi Anda mungkin lambat. Anda bisa menunggu sebentar lagi, atau muat ulang.',
+            reload: 'Muat ulang'
+          },
+          vi: {
+            message: 'Tải hơi lâu — kết nối của bạn có thể đang chậm. Bạn có thể đợi thêm một lúc, hoặc tải lại.',
+            reload: 'Tải lại'
+          }
+        };
+        var resolveSlowLanguage = function () {
+          // 应用内手动选的语言优先（键名同 config.ts 的 APP_LANGUAGE_STORAGE_KEY）；
+          // 存的是 system、没存或读不到（隐私模式下 localStorage 可能抛错）就按浏览器语言。
+          try {
+            var saved = window.localStorage.getItem('folia_app_language');
+            if (saved === 'en' || saved === 'zh-CN' || saved === 'zh-TW' || saved === 'in' || saved === 'vi') {
+              return saved;
+            }
+          } catch (storageError) {
+            // 读不到偏好不影响兜底提示，继续按浏览器语言走。
+          }
+          var tag = ((navigator.languages && navigator.languages[0]) || navigator.language || '').toLowerCase();
+          if (tag.indexOf('zh') === 0) {
+            var subtags = tag.split('-').slice(1);
+            for (var i = 0; i < subtags.length; i++) {
+              if (subtags[i] === 'hant' || subtags[i] === 'tw' || subtags[i] === 'hk' || subtags[i] === 'mo') {
+                return 'zh-TW';
+              }
+            }
+            return 'zh-CN';
+          }
+          if (tag === 'in' || tag.indexOf('id') === 0) {
+            return 'in';
+          }
+          if (tag === 'vi' || tag.indexOf('vi-') === 0) {
+            return 'vi';
+          }
+          return 'en';
+        };
+        var language = resolveSlowLanguage();
+        // bundle 还没下来，html lang 还是静态的 en；先按解析出的语言改对，
+        // 慢提示文案和按钮才不会被读屏按英文念。bundle 起来后 config.ts 会再设一次。
+        document.documentElement.lang = language;
+        var text = slowText[language];
+        var reloadButton = slow.querySelector('.app-splash-reload');
+        reloadButton.textContent = text.reload;
+        reloadButton.addEventListener('click', function () {
+          window.location.reload();
+        });
+        window.setTimeout(function () {
+          // React 已挂载时遮罩已被移除（或正在淡出），提示节点在遮罩内一并消失，不再显示。
+          if (!splash.isConnected || splash.classList.contains('is-hiding')) {
+            return;
+          }
+          slow.hidden = false;
+          // 文案必须显示之后才填：live region 在 hidden（display:none）时填好，
+          // 15 秒只摘 hidden，读屏大概率不播报；先摘 hidden 再填，靠内容变化触发播报。
+          slow.querySelector('p').textContent = text.message;
+        }, 15000);
       })();
     </script>
     <div id="root"></div>
