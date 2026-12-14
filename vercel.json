@@ -11,6 +11,6 @@
     { "source": "/api/bodian/:path*", "destination": "/api/bodian?path=/:path*" },
     { "source": "/api/kkbox/:path*", "destination": "/api/kkbox?path=/:path*" },
     { "source": "/api/deezer/:path*", "destination": "/api/deezer?path=/:path*" },
-    { "source": "/api/netease/:path*", "destination": "https://api-enhanced-pied-rho.vercel.app/:path*" }
+    { "source": "/api/netease/:path*", "destination": "/api/netease?path=/:path*" }
   ]
 }

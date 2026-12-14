@@ -1,0 +1,238 @@
+// api-ts/netease.ts
+//
+// Vercel 上的网易云 API 入口（Edge Runtime）：同源 `/api/netease/<路径>` 由本函数
+// 转发到 api-enhanced 上游，替代旧的 vercel.json 外部 rewrite。
+//
+// 为什么搬进来：2026-12-14 Ma 关 VPN 手机实测，网易云（外部 rewrite）二维码/搜歌/
+// 首页长时间无响应，而走自有函数的酷狗/QQ/KKBOX/波点 1–4 秒正常；境外探针三条路
+// 都正常，差异只在大陆手机到边缘的路径上。Edge 函数在离用户近的 PoP 执行、与 QQ
+// 入口同款，且不占 Node Serverless Function 的 12 个上限。
+//
+// 扁平入口：vercel.json 先把 `/api/netease/login/qr/key` rewrite 成
+// `/api/netease?path=/login/qr/key`，本文件从 `path` 还原后端路径（照抄 qq.ts 先例）。
+// 其余 query（含前端带的 `cookie` 参数）原样透传。
+//
+// 防 SSRF：上游域名固定（可用服务端环境变量 NETEASE_API_BASE 换实例，只认 https），
+// 路径只放行前端实际用到的白名单，方法只放行 GET（前端无 POST 调用），禁止任意 URL。
+//
+// 超时与重试：单次尝试 7 秒、两次总预算 14 秒真取消；只读 GET 遇到网络错/超时/502/503/504
+// 自动重试一次（写操作全走 GET 且有副作用，不重试；POST 同样不重试）。客户端自己的限时（搜歌 15 秒、取码 20 秒）仍在，
+// 本层重试主要救上游冷启动与瞬时抖动。
+//
+// 响应：状态码与 body 原样透传，content-type 与 set-cookie 保留；
+// content-encoding/length 等传输头由运行时重算，不透传。
+
+export const config = { runtime: 'edge' };
+
+/** api-enhanced 上游默认地址（与 api-ts/track.ts 的默认值一致，换实例两处同步）。 */
+export const DEFAULT_NETEASE_UPSTREAM = 'https://api-enhanced-pied-rho.vercel.app';
+
+/** 单次上游尝试时限（毫秒）。 */
+export const NETEASE_PROXY_ATTEMPT_TIMEOUT_MS = 7_000;
+
+/** 两次尝试总预算：装进客户端最短的 15 秒限时（搜歌/歌词/首页）。 */
+export const NETEASE_PROXY_TOTAL_BUDGET_MS = 14_000;
+
+/** 前端实际用到的网易云路径白名单（src/services/onlineMusic/netease/ 的全部端点）。 */
+export const NETEASE_PROXY_PATHS = new Set([
+    '/album',
+    '/album/detail/dynamic',
+    '/album/new',
+    '/album/sub',
+    '/album/sublist',
+    '/artist/album',
+    '/artist/detail',
+    '/artist/songs',
+    '/artist/top/song',
+    '/cloud/lyric/get',
+    '/cloudsearch',
+    '/daily_signin',
+    '/fm_trash',
+    '/history/recommend/songs',
+    '/history/recommend/songs/detail',
+    '/homepage/block/page',
+    '/like',
+    '/likelist',
+    '/login',
+    '/login/qr/check',
+    '/login/qr/create',
+    '/login/qr/key',
+    '/login/status',
+    '/logout',
+    '/lyric/new',
+    '/personal/fm/mode',
+    '/personal_fm',
+    '/personalized',
+    '/playlist/detail',
+    '/playlist/detail/dynamic',
+    '/playlist/subscribe',
+    '/playlist/track/all',
+    '/playlist/tracks',
+    '/recommend/category/configs',
+    '/recommend/category/set',
+    '/recommend/category/songs',
+    '/recommend/resource',
+    '/recommend/songs',
+    '/recommend/songs/dislike',
+    '/register/anonimous',
+    '/scrobble/v1',
+    '/search',
+    '/simi/song',
+    '/song/chorus',
+    '/song/copyright/rcmd',
+    '/song/detail',
+    '/song/url/v1',
+    '/top/playlist',
+    '/top/song',
+    '/toplist',
+    '/user',
+    '/user/account',
+    '/user/cloud',
+    '/user/cloud/detail',
+    '/user/playlist',
+    '/user/record',
+    '/artist/desc',
+    '/artist/sub',
+    '/comment/hot',
+    '/comment/music',
+    '/follow',
+    '/listen/data/realtime/report',
+    '/listen/data/report',
+    '/listen/data/song/play/rank',
+    '/listen/data/today/song',
+    '/listen/data/total',
+    '/listen/data/year/report',
+    '/lyric',
+    '/playlist/create',
+    '/playlist/desc/update',
+    '/playlist/name/update',
+    '/playlist/tags/update',
+    '/recent/listen/list',
+    '/record/recent/song',
+    '/scrobble',
+    '/song/like/check',
+    '/song/wiki/summary',
+    '/summary/annual',
+    '/toplist/detail',
+    '/user/detail',
+    '/user/followeds',
+    '/user/follows',
+    '/user/level',
+    '/user/subcount',
+]);
+
+/** 写操作路径（本平台写全走 GET）：失败不重试，避免重复执行。 */
+const WRITE_PATHS = new Set([
+    '/album/sub', '/daily_signin', '/fm_trash', '/follow', '/like', '/logout',
+    '/playlist/create', '/playlist/desc/update', '/playlist/name/update',
+    '/playlist/subscribe', '/playlist/tags/update', '/playlist/tracks',
+    '/artist/sub', '/recommend/category/set', '/recommend/songs/dislike',
+    '/scrobble', '/scrobble/v1',
+]);
+
+/** 上游保留参数：外部注入可改上游去向，转发前删掉。 */
+const RESERVED_PARAMS = ['proxy', 'domain', 'headers', 'realIP', 'ua', 'crypto', 'e_r', 'timeout', 'checkToken'];
+
+type FetchImpl = (input: string, init: RequestInit) => Promise<Response>;
+
+const resolveUpstream = (envValue: string | undefined): string => {
+    if (envValue) {
+        try {
+            const parsed = new URL(envValue);
+            if (parsed.protocol === 'https:') return parsed.origin;
+        } catch {
+            // 环境变量写坏时回默认上游，不让整条网易云链陪葬。
+        }
+    }
+    return DEFAULT_NETEASE_UPSTREAM;
+};
+
+const jsonError = (status: number, message: string): Response => new Response(
+    JSON.stringify({ code: status, message }),
+    { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } },
+);
+
+export const createNeteaseProxyHandler = (
+    fetchImpl: FetchImpl = (input, init) => fetch(input, init),
+    attemptTimeoutMs: number = NETEASE_PROXY_ATTEMPT_TIMEOUT_MS,
+    upstreamEnv: string | undefined = typeof process !== 'undefined' ? process.env.NETEASE_API_BASE : undefined,
+) => async (request: Request): Promise<Response> => {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+    if (request.method !== 'GET') {
+        return jsonError(405, 'method not allowed');
+    }
+
+    const url = new URL(request.url);
+    const params = new URLSearchParams(url.search);
+    const rawPath = params.get('path') ?? '';
+    params.delete('path');
+    for (const key of [...params.keys()]) {
+        if (RESERVED_PARAMS.some(name => key === name || key.startsWith(`${name}[`))) params.delete(key);
+    }
+    const path = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+    if (!NETEASE_PROXY_PATHS.has(path)) return jsonError(404, 'unknown netease path');
+
+    const search = params.toString();
+    const target = `${resolveUpstream(upstreamEnv)}${path}${search ? `?${search}` : ''}`;
+
+    const headers = new Headers();
+    for (const name of ['accept', 'content-type', 'cookie', 'user-agent']) {
+        const value = request.headers.get(name);
+        if (value) headers.set(name, value);
+    }
+
+    const startedAt = Date.now();
+    const attempt = async (): Promise<{ status: number; headers: Headers; body: ArrayBuffer }> => {
+        const remaining = NETEASE_PROXY_TOTAL_BUDGET_MS - (Date.now() - startedAt);
+        if (remaining <= 0) throw new Error('proxy budget exhausted');
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), Math.min(attemptTimeoutMs, remaining));
+        try {
+            const res = await fetchImpl(target, {
+                method: 'GET',
+                headers,
+                signal: controller.signal,
+                redirect: 'manual',
+            });
+            // body 读取也在计时器内：慢滴/断流同样超时并走重试，不无限挂。
+            const nullBody = res.status === 204 || res.status === 304;
+            return { status: res.status, headers: res.headers, body: nullBody ? new ArrayBuffer(0) : await res.arrayBuffer() };
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
+    let upstream: { status: number; headers: Headers; body: ArrayBuffer };
+    try {
+        upstream = await attempt();
+        if (!WRITE_PATHS.has(path) && [502, 503, 504].includes(upstream.status)) {
+            upstream = await attempt();
+        }
+    } catch {
+        if (WRITE_PATHS.has(path)) return jsonError(502, 'netease upstream unreachable');
+        try {
+            upstream = await attempt();
+        } catch {
+            return jsonError(502, 'netease upstream unreachable');
+        }
+    }
+
+    const responseHeaders = new Headers();
+    const contentType = upstream.headers.get('content-type');
+    if (contentType) responseHeaders.set('content-type', contentType);
+    const setCookies = typeof upstream.headers.getSetCookie === 'function'
+        ? upstream.headers.getSetCookie()
+        : [upstream.headers.get('set-cookie')].filter((v): v is string => Boolean(v));
+    for (const cookie of setCookies) responseHeaders.append('set-cookie', cookie);
+    const location = upstream.headers.get('location');
+    if (location) responseHeaders.set('location', location);
+    responseHeaders.set('cache-control', 'no-store');
+
+    const nullBody = upstream.status === 204 || upstream.status === 304;
+    return new Response(nullBody ? null : upstream.body, {
+        status: upstream.status,
+        headers: responseHeaders,
+    });
+};
+
+export default createNeteaseProxyHandler();
