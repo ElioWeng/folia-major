@@ -1,7 +1,10 @@
 // api-ts/netease.ts
 //
-// Vercel 上的网易云 API 入口（Node Runtime，iad1）：同源 `/api/netease/<路径>` 由本函数
-// 转发到 api-enhanced 上游，替代旧的 vercel.json 外部 rewrite。
+// Vercel 上的网易云 API 入口（Node Runtime，iad1）：同源 `/api/music-data/<路径>`
+// （中性名，不含平台名；2026-12-15 自旧路径 /api/netease 改名，疑似大陆路径对
+// 旧路径关键词过滤，见 src/services/onlineMusic/netease/netease.ts）由本函数
+// 转发到 api-enhanced 上游，替代旧的 vercel.json 外部 rewrite。函数文件名不变：
+// 浏览器不可见，改名只会白动 functions 配置与生成脚本。
 //
 // 为什么搬进来：2026-12-14 Ma 关 VPN 手机实测，网易云（外部 rewrite）二维码/搜歌/
 // 首页长时间无响应，而走自有函数的酷狗/QQ/KKBOX/波点 1–4 秒正常；境外探针三条路
@@ -16,8 +19,9 @@
 // vercel.json 同时给本函数 maxDuration 30：Node 默认 10 秒会截断下面的 14 秒
 // 重试预算。
 //
-// 扁平入口：vercel.json 先把 `/api/netease/login/qr/key` rewrite 成
-// `/api/netease?path=/login/qr/key`，本文件从 `path` 还原后端路径（照抄 qq.ts 先例）。
+// 扁平入口：vercel.json 先把 `/api/music-data/login/qr/key`（及旧路径同形，
+// 客户端已不再请求）rewrite 成函数入口的 `?path=/login/qr/key`，本文件从
+// `path` 还原后端路径（照抄 qq.ts 先例）。
 // 其余 query（含前端带的 `cookie` 参数）原样透传。
 //
 // 防 SSRF：上游域名固定（可用服务端环境变量 NETEASE_API_BASE 换实例，只认 https），

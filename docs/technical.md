@@ -168,7 +168,7 @@ vercel env pull .env.local
 
 | 变量名 | 描述 | 是否必需 |
 | --- | --- | --- |
-| `VITE_NETEASE_API_BASE` | 网易云音乐 API 实例地址 | 是 |
+| `VITE_NETEASE_API_BASE` | 网易云音乐 API 实例地址；Vercel 上留空默认同源 `/api/music-data`（旧值 `/api/netease` 客户端自动映射），本地开发填本地实例地址 | 否（Vercel）/ 是（本地） |
 | `NETEASE_API_BASE` | 服务端 `/api/track` 用的网易云音乐 API 实例地址，不加 `VITE_` 前缀；留空时用默认的 api-enhanced 实例 | 否 |
 | `QISHUI_API_BASE` | 服务端 `/api/track` 用的 qishui-api 地址，不加 `VITE_` 前缀；未设置时汽水曲目回 503 | 否 |
 | `VITE_KUGOU_API_BASE` | Web 版的 KuGouMusicApi 实例地址；Electron 不使用此项 | 否，默认留空 |

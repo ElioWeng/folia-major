@@ -5,7 +5,7 @@
 几条各平台通用的事实：
 
 - 版本以 `package-lock.json` 为准。`npm ci` 按锁文件装，`package.json` 里写的范围只在改依赖时起作用。
-- 网页版的六个平台（网易云、酷狗、QQ、波点、KKBOX、Deezer）要一个部署好的服务，地址写在环境变量里（`.env.example` 的 `VITE_NETEASE_API_BASE`、`VITE_KUGOU_API_BASE`、`VITE_QQ_API_BASE`、`VITE_BODIAN_API_BASE`、`VITE_KKBOX_API_BASE`、`VITE_DEEZER_API_BASE`；波点、KKBOX 与 Deezer 是随站部署的同源 Serverless 包装器，地址填 `/api/bodian`、`/api/kkbox` 与 `/api/deezer`）。Audius 与 iTunes 不用后端：浏览器直连公开接口。Docker 部署的那份在 `deploy/docker/<平台>-api/package.json`，版本和根目录的分开钉，升级时两处都要改。
+- 网页版的六个平台（网易云、酷狗、QQ、波点、KKBOX、Deezer）要一个部署好的服务，地址写在环境变量里（`.env.example` 的 `VITE_NETEASE_API_BASE`、`VITE_KUGOU_API_BASE`、`VITE_QQ_API_BASE`、`VITE_BODIAN_API_BASE`、`VITE_KKBOX_API_BASE`、`VITE_DEEZER_API_BASE`；网易云、波点、KKBOX 与 Deezer 是随站部署的同源 Serverless 包装器，地址填 `/api/music-data`（中性名，旧值 `/api/netease` 客户端自动映射，未填也默认它）、`/api/bodian`、`/api/kkbox` 与 `/api/deezer`）。Audius 与 iTunes 不用后端：浏览器直连公开接口。Docker 部署的那份在 `deploy/docker/<平台>-api/package.json`，版本和根目录的分开钉，升级时两处都要改。
 - `deploy/docker/**` 有改动时，CI 的 `docker-stack-check` 会构建镜像，并用 `deploy/docker/scripts/smoke-test.sh` 请求一次 `/netease/`、`/kugou/`、`/qq/login/status`。
 - 下面“哪些测试能抓到”只算单元测试。大多数测试用替身代替上游的包，上游换了答复的样子它们照样通过；这种情况写明“抓不到”，升级后要在应用里用真账号试。
 

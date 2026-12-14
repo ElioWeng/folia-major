@@ -44,20 +44,55 @@ const getElectronBridge = () => {
 const isElectronRuntime = () =>
   Boolean(getElectronBridge() && typeof getElectronBridge()?.getNeteasePort === 'function');
 
-const getConfiguredApiBase = (): string | null => {
-  const viteEnv = typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined;
+// 网页版同源代理的浏览器可见路径：中性名，不含平台名。2026-12-15 Ma 关 VPN
+// 中国移动 5G 无痕多次实测旧路径 /api/netease 的二维码/搜歌无响应假空，而
+// 其他平台快；外部 rewrite、Edge PoP、iad1 区域、请求头、排队、限时
+// 都已排除，疑似大陆路径对旧路径关键词过滤，故改名验证。服务端旧路径
+// rewrite 保留兼容（vercel.json），客户端不再请求它。
+export const NETEASE_SAME_ORIGIN_API_BASE = '/api/music-data';
+
+// 旧同源路径，只作下面映射的匹配字面量，客户端不再请求它。
+const LEGACY_SAME_ORIGIN_API_BASE = '/api/netease';
+
+/**
+ * 把配置的 VITE_NETEASE_API_BASE 折算成实际请求地址：
+ * 未配置时默认同源 /api/music-data；旧同源路径（带尾斜杠、首尾空白、或同源
+ * 绝对地址的路径部分）映射为新路径——部署环境变量里可能还留着旧值
+ * （2026-12-01 曾改），不改环境变量也要走新路径；其余值（桌面/本地的
+ * http://localhost:3000、Playwright 的 mock 地址、自建实例）原样保留，
+ * 只去掉尾斜杠，免得拼出双斜杠。
+ */
+export const resolveNeteaseClientApiBase = (configured: string | null | undefined): string => {
+  const value = typeof configured === 'string' ? configured.trim().replace(/\/+$/, '') : '';
+  if (!value) return NETEASE_SAME_ORIGIN_API_BASE;
+  if (value === LEGACY_SAME_ORIGIN_API_BASE) return NETEASE_SAME_ORIGIN_API_BASE;
+  try {
+    const url = new URL(value);
+    if (url.pathname.replace(/\/+$/, '') === LEGACY_SAME_ORIGIN_API_BASE) {
+      return `${url.origin}${NETEASE_SAME_ORIGIN_API_BASE}`;
+    }
+  } catch {
+    // 不是绝对地址：相对路径原样用。
+  }
+  return value;
+};
+
+const getConfiguredApiBase = (): string => {
+  const viteEnv = typeof import.meta !== 'undefined'
+    ? (import.meta as { env?: Record<string, unknown> }).env
+    : undefined;
   if (viteEnv && typeof viteEnv.VITE_NETEASE_API_BASE === 'string' && viteEnv.VITE_NETEASE_API_BASE) {
-    return viteEnv.VITE_NETEASE_API_BASE;
+    return resolveNeteaseClientApiBase(viteEnv.VITE_NETEASE_API_BASE);
   }
 
   if (typeof process !== 'undefined' && typeof process.env.VITE_NETEASE_API_BASE === 'string' && process.env.VITE_NETEASE_API_BASE) {
-    return process.env.VITE_NETEASE_API_BASE;
+    return resolveNeteaseClientApiBase(process.env.VITE_NETEASE_API_BASE);
   }
 
-  return null;
+  return resolveNeteaseClientApiBase(null);
 };
 
-/** 网页版配置的远端 API 地址（自检与诊断报告用）；桌面版走内嵌后端，返回 null。 */
+/** 网页版实际请求的远端 API 地址（自检与诊断报告用）；桌面版走内嵌后端，返回 null。 */
 export const getNeteaseRemoteApiBase = (): string | null => (isElectronRuntime() ? null : getConfiguredApiBase());
 
 // Thrown (as the error's `code`, and at the start of its message) when the Electron backend is not
@@ -65,8 +100,10 @@ export const getNeteaseRemoteApiBase = (): string | null => (isElectronRuntime()
 // backend's own status and error, which is what the QR login timeline needs to say why.
 export const NETEASE_API_UNAVAILABLE = 'NETEASE_API_UNAVAILABLE';
 
-// Marks the error when the web build has no API base configured (VITE_NETEASE_API_BASE): NetEase cannot
-// be used there at all, which no retry changes.
+// Marked the error when the web build had no API base configured (VITE_NETEASE_API_BASE). Since
+// 2026-12-15 an unset base defaults to the same-origin proxy (`resolveNeteaseClientApiBase`), so nothing
+// throws this any more; the code stays so failure classification still recognises it in older
+// diagnostics.
 export const NETEASE_API_BASE_MISSING = 'NETEASE_API_BASE_MISSING';
 
 /** The Electron backend is not listening (`getApiBase`). */
@@ -212,17 +249,9 @@ const getApiBase = async (): Promise<string> => {
 
   if (API_BASE) return API_BASE;
 
-  const configuredApiBase = getConfiguredApiBase();
-  if (configuredApiBase) {
-    API_BASE = configuredApiBase;
-    return configuredApiBase;
-  }
-
-  // code 标签让 provider 认出“未配置”（持久，不是暂时失败）；message 原文不变，诊断依赖它。
-  throw Object.assign(
-    new Error("Failed to access environment variables for API base. Please configure VITE_NETEASE_API_BASE."),
-    { code: NETEASE_API_BASE_MISSING },
-  );
+  // 未配置 VITE_NETEASE_API_BASE 时默认同源代理（resolveNeteaseClientApiBase），不再报“未配置”。
+  API_BASE = getConfiguredApiBase();
+  return API_BASE;
 };
 
 // A signal that aborts when either does: the caller's own (`options.signal`) and the time limit's.

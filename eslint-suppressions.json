@@ -9723,13 +9723,13 @@
       "count": 858
     },
     "@stylistic/quotes": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/consistent-type-imports": {
       "count": 1
     },
     "@typescript-eslint/no-explicit-any": {
-      "count": 34
+      "count": 33
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 4
@@ -9738,16 +9738,16 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 81
+      "count": 80
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 18
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 265
+      "count": 261
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 62
+      "count": 61
     },
     "@typescript-eslint/only-throw-error": {
       "count": 3

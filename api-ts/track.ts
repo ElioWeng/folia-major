@@ -15,7 +15,8 @@
 //
 // 密钥：本层不持有任何密钥、不读任何密钥环境变量。网易云后端地址只认
 // `NETEASE_API_BASE`（绝对 http(s) 地址时）或默认的 api-enhanced 域名；
-// `VITE_NETEASE_API_BASE` 是同源 rewrite 路径（`/api/netease`），服务端用不上。
+// `VITE_NETEASE_API_BASE` 是同源 rewrite 路径（`/api/music-data`，旧值 `/api/netease`
+// 由客户端映射），服务端用不上。
 // 汽水 Cookie：调用方经 `X-Qishui-Cookie` 头传来的用户绑定凭证，只原样交给
 // qishui-api，不记日志、不回显、不进错误详情。
 //
@@ -33,9 +34,9 @@ export const DEFAULT_TRACK_TIMEOUT_MS = 8000;
 
 /**
  * 网易云后端（api-enhanced）默认地址：与 api-ts/netease.ts 的上游默认值一致。
- * 服务端之间才连这个域名：浏览器只调同源 /api/netease（Edge 代理转发），
+ * 服务端之间才连这个域名：浏览器只调同源 /api/music-data（Node 代理转发），
  * 改自定义域名不用改这里；要换后端实例时设服务端环境变量 `NETEASE_API_BASE`，
- * 本文件与 Edge 代理都读它（代理只认 https origin）。
+ * 本文件与 Node 代理都读它（代理只认 https origin）。
  */
 export const DEFAULT_NETEASE_API_BASE = 'https://api-enhanced-pied-rho.vercel.app';
 
@@ -148,7 +149,7 @@ const readHeader = (headers: TrackHttpRequest['headers'], name: string): string 
 
 /**
  * 网易云后端地址：只认绝对 http(s) 地址。相对路径（Vercel 上的
- * VITE_NETEASE_API_BASE 是 `/api/netease`）在服务端没有意义，直接忽略。
+ * VITE_NETEASE_API_BASE 是 `/api/music-data`）在服务端没有意义，直接忽略。
  */
 export const resolveNeteaseApiBase = (envValue?: string): string => {
     const trimmed = envValue?.trim();
