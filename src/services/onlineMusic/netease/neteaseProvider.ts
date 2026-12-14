@@ -396,11 +396,10 @@ const throwIfUntrustedEmptySearch = (response: unknown, items: unknown): void =>
 };
 
 // The whole song search, first attempt plus the empty-result retries below, is capped
-// at this. The accounting: the first attempt spends at most its 15 s request limit
-// (plus a slow anonymous registration before it, itself limited to 15 s, so 30 s at
-// the very worst); a retry with a fresh anonymous identity then gets at most one
-// ordinary search limit (15 s, registration included); the older-route retry gets
-// whatever of the cap is left. In the ordinary case (identity already stored) that is
+// at this. The accounting: the first attempt spends at most its 15 s search limit,
+// the wait for a slow anonymous registration before it included; a retry with a fresh
+// anonymous identity then gets at most one ordinary search limit (15 s, registration
+// included); the older-route retry gets whatever of the cap is left. That is
 // 15 + 15 + 10 = 40 s, and no path through the retries waits longer than the cap. The
 // cap counts the requests themselves (the web build's shape): on desktop the wait for
 // the local backend's port before a request is sent is not counted in it.
@@ -575,16 +574,16 @@ export const neteaseProvider: OnlineMusicProvider = {
             return { items, total, hasMore: items.length > 0 && offset + items.length < total, nextOffset: offset + items.length };
         },
         // 专辑和歌单的条目与 `/album`、`/playlist/detail` 读到的同一套字段（2026-10-31 实测），按同样的规则正规化。
-        async searchAlbums(query, limit, offset) {
-            const response = await neteaseApi.cloudSearch(query, limit, offset, 10);
+        async searchAlbums(query, limit, offset, context) {
+            const response = await neteaseApi.cloudSearch(query, limit, offset, 10, undefined, context?.signal);
             if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
             const items = (response.result?.albums || []).map((raw: any) => normalizeCollection(raw, 'album'));
             throwIfUntrustedEmptySearch(response, items);
             const total = Number(response.result?.albumCount || items.length);
             return { items, total, hasMore: items.length > 0 && offset + items.length < total, nextOffset: offset + items.length };
         },
-        async searchPlaylists(query, limit, offset) {
-            const response = await neteaseApi.cloudSearch(query, limit, offset, 1000);
+        async searchPlaylists(query, limit, offset, context) {
+            const response = await neteaseApi.cloudSearch(query, limit, offset, 1000, undefined, context?.signal);
             if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
             const items = (response.result?.playlists || []).map((raw: any) => normalizeCollection(raw, 'playlist'));
             throwIfUntrustedEmptySearch(response, items);

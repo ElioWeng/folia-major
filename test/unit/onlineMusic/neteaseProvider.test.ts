@@ -178,7 +178,7 @@ describe('neteaseProvider', () => {
             },
         } as any);
         const albums = await neteaseProvider.search!.searchAlbums!('周杰伦', 30, 0);
-        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('周杰伦', 30, 0, 10);
+        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('周杰伦', 30, 0, 10, undefined, undefined);
         expect(albums).toMatchObject({ total: 592, hasMore: true, nextOffset: 1 });
         expect(albums.items[0]).toMatchObject({
             providerId: 'netease', id: 18909, type: 'album', name: 'Partners 拍档', trackCount: 13,
@@ -196,7 +196,7 @@ describe('neteaseProvider', () => {
             },
         } as any);
         const playlists = await neteaseProvider.search!.searchPlaylists!('周杰伦', 30, 0);
-        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('周杰伦', 30, 0, 1000);
+        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('周杰伦', 30, 0, 1000, undefined, undefined);
         expect(playlists).toMatchObject({ total: 1, hasMore: false, nextOffset: 1 });
         expect(playlists.items[0]).toMatchObject({
             providerId: 'netease', id: 6792103822, type: 'playlist', trackCount: 144, playCount: 34324836,

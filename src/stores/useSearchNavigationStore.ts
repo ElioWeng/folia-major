@@ -189,8 +189,9 @@ const searchOnlineProviderSongs = async (
     query: string,
     limit: number,
     offset: number,
+    signal: AbortSignal,
 ): Promise<SearchExecutionResult> => {
-    const page = await omni.searchProviderSongs(providerId, query, { limit, offset });
+    const page = await omni.searchProviderSongs(providerId, query, { limit, offset }, { signal });
     return { results: page.items, collections: [], hasMore: page.hasMore, nextOffset: page.nextOffset, total: page.total };
 };
 
@@ -200,8 +201,9 @@ const searchOnlineProviderCollections = async (
     query: string,
     limit: number,
     offset: number,
+    signal: AbortSignal,
 ): Promise<SearchExecutionResult> => {
-    const page = await omni.searchProviderCollections(providerId, kind, query, { limit, offset });
+    const page = await omni.searchProviderCollections(providerId, kind, query, { limit, offset }, { signal });
     return { results: [], collections: page.items, hasMore: page.hasMore, nextOffset: page.nextOffset, total: page.total };
 };
 
@@ -215,7 +217,8 @@ const executeSearch = async (
     kind: SearchKind,
     offset: number,
     limit: number,
-    deps: SearchExecutorDeps
+    deps: SearchExecutorDeps,
+    signal: AbortSignal
 ): Promise<SearchExecutionResult> => {
     if (sourceTab === 'local') {
         return searchLocalSongs(deps, query);
@@ -231,8 +234,8 @@ const executeSearch = async (
     }
 
     return kind === 'song'
-        ? searchOnlineProviderSongs(sourceTab, query, limit, offset)
-        : searchOnlineProviderCollections(sourceTab, kind, query, limit, offset);
+        ? searchOnlineProviderSongs(sourceTab, query, limit, offset, signal)
+        : searchOnlineProviderCollections(sourceTab, kind, query, limit, offset, signal);
 };
 
 const getInitialHomeViewTab = (): HomeViewTab => {
@@ -243,6 +246,27 @@ const getInitialHomeViewTab = (): HomeViewTab => {
     return savedTab === 'playlist' || savedTab === 'local' || savedTab === 'albums' || savedTab === 'navidrome' || savedTab === 'radio' || savedTab === 'explore'
         ? savedTab
         : 'playlist';
+};
+
+// 在途搜索（提交或加载更多）的中止开关，一次只有一个：新的提交、切来源、恢复历史都先中止上一搜，
+// 而不是只靠 requestId 丢弃它的结果——丢弃时请求还在慢连接上占着，后一搜排在它后面
+// （2026-12-14 关 VPN 实测：搜歌 13 秒无结果）。信号一路传到平台的搜索请求；认它的平台
+// 真的停下，也不会拿一次已中止的搜索去换匿名身份。不认信号的平台
+// 请求照跑，晚到的结果仍靠 requestId 丢弃。被中止的搜索以 AbortError 失败，调用处按作废
+// 处理：不报错、不写 searchError。
+let inFlightSearch: AbortController | null = null;
+const abortInFlightSearch = (): void => {
+    inFlightSearch?.abort();
+    inFlightSearch = null;
+};
+const beginSearch = (): AbortController => {
+    abortInFlightSearch();
+    const controller = new AbortController();
+    inFlightSearch = controller;
+    return controller;
+};
+const endSearch = (controller: AbortController): void => {
+    if (inFlightSearch === controller) inFlightSearch = null;
 };
 
 export const useSearchNavigationStore = create<SearchNavigationState>((set, get) => ({
@@ -287,7 +311,7 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
         };
     }),
     // 旧的历史记录没有 kind：按当前的种类恢复。requestId 往前走一格：还在途的搜索或加载更多晚到时不再写进恢复出来的这一组。
-    restoreSearch: ({ query, sourceTab, kind, returnView = 'home' }) => set(state => {
+    restoreSearch: ({ query, sourceTab, kind, returnView = 'home' }) => { abortInFlightSearch(); set(state => {
         const searchKind = resolveSearchKind(sourceTab, kind ?? state.searchKind);
         const cached = state.searchCache[getSearchCacheKey(query, sourceTab, searchKind)];
         return {
@@ -308,11 +332,12 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
             isLoadingMore: false,
             isSearchOpen: true,
         };
-    }),
+    }); },
     hideSearchOverlay: () => set({ isSearchOpen: false, searchReturnView: 'home' }),
     selectSearchSource: (sourceTab) => {
         const state = get();
         if (state.searchSourceTab === sourceTab) return;
+        abortInFlightSearch();
         set({
             searchSourceTab: sourceTab,
             searchKind: resolveSearchKind(sourceTab, state.searchKind),
@@ -336,6 +361,7 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
     keepSearchSourceWithin: (sources, fallback) => {
         const state = get();
         if (sources.includes(state.searchSourceTab)) return false;
+        abortInFlightSearch();
         set({
             searchSourceTab: fallback,
             searchKind: resolveSearchKind(fallback, state.searchKind),
@@ -360,6 +386,7 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
 
         const searchKind = resolveSearchKind(sourceTab, kind ?? get().searchKind);
         const requestId = get().requestId + 1;
+        const controller = beginSearch();
         set({
             searchQuery: trimmedQuery,
             submittedQuery: trimmedQuery,
@@ -380,7 +407,7 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
         });
 
         try {
-            const result = await executeSearch(trimmedQuery, sourceTab, searchKind, 0, get().limit, deps);
+            const result = await executeSearch(trimmedQuery, sourceTab, searchKind, 0, get().limit, deps, controller.signal);
             // 被另一次提交或一次历史恢复作废了：回 false，调用方不再拿它压历史。作废它的那一次自己会导航；
             // 恢复时历史已经是恢复后的样子，再压一条就会把人拉回一个没有结果的搜索页。
             if (get().requestId !== requestId) {
@@ -410,10 +437,11 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
             }));
             return true;
         } catch (error) {
-            console.error('[SearchStore] submitSearch failed:', error);
-            if (get().requestId !== requestId) {
+            // 被另一次提交、切来源或恢复中止了：不是失败，不报错也不写 searchError。
+            if (get().requestId !== requestId || controller.signal.aborted) {
                 return false;
             }
+            console.error('[SearchStore] submitSearch failed:', error);
             set({
                 searchResults: [],
                 collectionResults: [],
@@ -425,6 +453,8 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
                 searchError: error instanceof Error ? error.message : 'search_failed',
             });
             return true;
+        } finally {
+            endSearch(controller);
         }
     },
     loadMoreSearchResults: async ({ deps }) => {
@@ -454,10 +484,11 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
         }
 
         const requestId = get().requestId;
+        const controller = beginSearch();
         set({ isLoadingMore: true, searchError: null });
 
         try {
-            const result = await executeSearch(searchQuery, searchSourceTab, searchKind, offset, limit, deps);
+            const result = await executeSearch(searchQuery, searchSourceTab, searchKind, offset, limit, deps, controller.signal);
             if (get().requestId !== requestId) {
                 return;
             }
@@ -486,6 +517,10 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
                 };
             });
         } catch (error) {
+            // 被新的提交、切来源或恢复中止了：不是失败，isLoadingMore 由中止它的那一步清掉。
+            if (get().requestId !== requestId || controller.signal.aborted) {
+                return;
+            }
             console.error('[SearchStore] loadMoreSearchResults failed:', error);
             if (get().requestId === requestId) {
                 set({
@@ -493,6 +528,8 @@ export const useSearchNavigationStore = create<SearchNavigationState>((set, get)
                     searchError: error instanceof Error ? error.message : 'search_failed',
                 });
             }
+        } finally {
+            endSearch(controller);
         }
     },
 }));

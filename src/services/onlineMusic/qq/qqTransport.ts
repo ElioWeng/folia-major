@@ -1,6 +1,6 @@
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import { readProviderSessionValue, removeProviderSessionValue, writeProviderSessionValue } from '../providerStorage';
-import { withLoginRequestLimit } from '../login/loginRequestLimit';
+import { withRegisteredLoginRequest } from '../login/loginRequestLimit';
 import { withOnlineRequestLimit } from '../failure/onlineRequestLimit';
 import { lyricProxyWebUrl } from '../../lyricProxy';
 import { errorMessage } from '../../../utils/errorText';
@@ -433,10 +433,26 @@ const checkSessionAfterRefusal = (sent: string): void => {
 // Routes one provider request through the embedded Electron server or the configured Web base URL.
 // It carries the session as the page keeps it when the request is made, before the first wait.
 // 写入路由（POST_OPERATIONS）的参数放在 JSON 正文 `payload` 里；会话照旧走 header 或 `?cookie=`，后端两条路由都认。
-export const requestQq = async <T = unknown>(
+// A sign-in request is registered from the call (withRegisteredLoginRequest), before the
+// waits for the embedded backend's port and the session store's status: stopping the sign-in
+// during those waits fails it at once and the request is never sent, instead of going out
+// after the stop and a late 803 writing the session. The 20 s limit starts at the send.
+export const requestQq = <T = unknown>(
     operation: QqOperation,
     params: QqParams = {},
     payload?: Record<string, unknown>,
+): Promise<T> => (
+    LOGIN_REQUESTS.has(operation)
+        ? withRegisteredLoginRequest((signal, startLimit) => requestQqInner<T>(operation, params, payload, signal, startLimit))
+        : requestQqInner<T>(operation, params, payload)
+);
+
+const requestQqInner = async <T = unknown>(
+    operation: QqOperation,
+    params: QqParams,
+    payload: Record<string, unknown> | undefined,
+    loginSignal?: AbortSignal,
+    startLoginLimit?: () => void,
 ): Promise<T> => {
     const isPost = POST_OPERATIONS.has(operation);
     if (isPost !== (payload !== undefined)) {
@@ -448,8 +464,12 @@ export const requestQq = async <T = unknown>(
     }
     const stored = getWebSessionCookie();
     const base = await resolveApiBase();
+    // Stopped while waiting for the port above: nothing is sent.
+    loginSignal?.throwIfAborted();
     // The session parked for this run is not sent (isQqSessionParked). The status is read once the backend has a port.
     const cookie = stored && await isQqSessionStoreUnreadable() ? '' : stored;
+    // Stopped while asking the main process about the session store: still nothing sent.
+    loginSignal?.throwIfAborted();
 
     const endpoint = endpointFor(operation, params);
     const query = new URLSearchParams();
@@ -480,9 +500,14 @@ export const requestQq = async <T = unknown>(
         const answer = await fetch(`${base}${endpoint.path}?${query}`, { ...init, ...(signal ? { signal } : {}) });
         return { response: answer, body: await readJsonBody(answer) };
     };
-    const { response, body } = await (LOGIN_REQUESTS.has(operation) ? withLoginRequestLimit(send)
+    // A sign-in request starts its limit here, at the send.
+    startLoginLimit?.();
+    const { response, body } = await (loginSignal ? send(loginSignal)
         : operation === 'search' ? withOnlineRequestLimit(send, QQ_SEARCH_REQUEST_LIMIT_MS)
             : ONLINE_REQUESTS.has(operation) ? withOnlineRequestLimit(send, QQ_ONLINE_REQUEST_LIMIT_MS) : send());
+    // A confirmation that arrives after the sign-in was stopped is dropped here, before
+    // persistConfirmedSession below (and the provider) can write its session.
+    loginSignal?.throwIfAborted();
     if (!response.ok) {
         // A missing, expired, rejected, or non-persisted backend session is surfaced uniformly as 401.
         // The session does not go at once: any route answers 401 when QQ refuses that one call (upstream 1000 / 104401 /

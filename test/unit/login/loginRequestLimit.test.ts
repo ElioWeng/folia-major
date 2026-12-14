@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { dropLoginRequestLimits, LOGIN_REQUEST_LIMIT_MS, LoginRequestTimeout, withLoginRequestLimit } from '@/services/onlineMusic/login/loginRequestLimit';
+import { abortLoginRequests, LOGIN_REQUEST_LIMIT_MS, LoginRequestTimeout, withLoginRequestLimit, withRegisteredLoginRequest } from '@/services/onlineMusic/login/loginRequestLimit';
 
 // test/unit/login/loginRequestLimit.test.ts
 // The time limit of the requests a sign-in makes, under fake timers. Which requests of which
 // platform get it, and the case it ends in, is in test/unit/onlineMusic/loginFailurePlatforms.test.ts; what the
-// sign-in does with it (stops timing them when it stops, the no-answer case) is in
+// sign-in does with it (aborts them when it stops, the no-answer case) is in
 // test/unit/library/core/providerLoginSession.test.ts.
 
 // A request that never answers. Like fetch, it ends only when it is aborted.
@@ -68,24 +68,87 @@ describe('the time limit of a sign-in request', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('stops timing the requests still waiting when the sign-in is given up, without ending them', async () => {
+    it('aborts the requests still waiting when the sign-in is given up, instead of leaving them hanging', async () => {
         let signal: AbortSignal | undefined;
-        let answer: (value: string) => void = () => { };
-        const waiting = withLoginRequestLimit(given => { signal = given; return new Promise<string>(resolve => { answer = resolve; }); });
-        void withLoginRequestLimit(() => new Promise<never>(() => { }));
+        const waiting = withLoginRequestLimit(given => { signal = given; return neverAnswers(given); })
+            .catch((error: unknown) => error);
+        const alsoWaiting = withLoginRequestLimit(() => new Promise<never>(() => { }))
+            .catch((error: unknown) => error);
         expect(vi.getTimerCount()).toBe(2);
-        dropLoginRequestLimits();
+        abortLoginRequests();
         expect(vi.getTimerCount()).toBe(0);
 
-        // The request runs on: a code made late is still handed to whoever waits for it.
-        await vi.advanceTimersByTimeAsync(60_000);
-        expect(signal!.aborted).toBe(false);
-        answer('late key');
-        await expect(waiting).resolves.toBe('late key');
+        // Both waiters end at once with an abort. The one that honours the signal (web fetch)
+        // really stops, so it no longer occupies the connection; the one that cannot be
+        // aborted (desktop IPC) is only no longer waited for here — the main process runs it
+        // to the end as before, which this layer cannot change.
+        expect(signal!.aborted).toBe(true);
+        expect(await waiting).toMatchObject({ name: 'AbortError' });
+        expect(await alsoWaiting).toMatchObject({ name: 'AbortError' });
 
-        // A request made after that is timed again.
+        // A request made after that is timed again, and aborting with none waiting is harmless.
+        abortLoginRequests();
         const next = withLoginRequestLimit(neverAnswers).catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(20_000);
         expect(await next).toBeInstanceOf(LoginRequestTimeout);
+    });
+
+    // 发送前还要等别的东西的请求（桌面版等本地服务的端口、问主进程状态）从调用就登记：
+    // 那段被取消时等它的人立刻失败，请求根本不发；时限仍从发送算起，等的那段不吃时限。
+    it('aborts a registered request before it is sent, and never sends it', async () => {
+        let releaseWait: () => void = () => { };
+        const send = vi.fn(async () => 'answer');
+        const outcome = withRegisteredLoginRequest(async (signal, startLimit) => {
+            await new Promise<void>(resolve => { releaseWait = resolve; });
+            signal.throwIfAborted();
+            startLimit();
+            return send();
+        }).catch((error: unknown) => error);
+        // 登记了但还没发送：没有计时器。
+        expect(vi.getTimerCount()).toBe(0);
+
+        abortLoginRequests();
+        // 不必等发送前那段结束：当场以 AbortError 失败。
+        expect(await outcome).toMatchObject({ name: 'AbortError' });
+
+        // 发送前那段后来结束了：检查点挡住，请求不发，也不起计时器。
+        releaseWait();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(send).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('starts the limit of a registered request at the send, not at the call', async () => {
+        let releaseWait: () => void = () => { };
+        let signal: AbortSignal | undefined;
+        const outcome = withRegisteredLoginRequest(async (given, startLimit) => {
+            signal = given;
+            await new Promise<void>(resolve => { releaseWait = resolve; });
+            given.throwIfAborted();
+            startLimit();
+            return neverAnswers(given);
+        }).catch((error: unknown) => error);
+
+        // 发送前等了远超 20 秒也不算超时。
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(signal!.aborted).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+
+        releaseWait();
+        await vi.advanceTimersByTimeAsync(19_999);
+        expect(signal!.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await outcome).toBeInstanceOf(LoginRequestTimeout);
+        expect(signal!.aborted).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('leaves a registered request that is answered in time as it is, and no timer', async () => {
+        await expect(withRegisteredLoginRequest(async (signal, startLimit) => {
+            signal.throwIfAborted();
+            startLimit();
+            return 'answer';
+        })).resolves.toBe('answer');
+        expect(vi.getTimerCount()).toBe(0);
     });
 });

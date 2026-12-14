@@ -77,7 +77,7 @@ const createSession = async () => {
         hasSetup: () => false,
         getSetup: async () => null,
         runSetupAction: async () => { throw new Error('no setup'); },
-        dropRequestLimits: () => { },
+        abortLoginRequests: () => { },
     };
     const manual = createManualClock();
     const session = createProviderLoginSession({

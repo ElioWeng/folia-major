@@ -639,6 +639,69 @@ describe('QQ Music Web transport', () => {
         expect(await reloaded.isQqSessionParked()).toBe(false);
     });
 
+    // 登录在发送前被停下（等内嵌后端的端口那段）：请求根本不发，晚到的 803 也就无从写会话。
+    // 登记从调用开始，所以不必等端口回来，等它的人当场以 AbortError 失败。
+    it('does not send a sign-in check stopped while waiting for the embedded backend port, and writes no session', async () => {
+        vi.stubEnv('VITE_QQ_API_BASE', '');
+        let releasePort: (port: number) => void = () => { };
+        const getQqPort = vi.fn(() => new Promise<number>(resolve => { releasePort = resolve; }));
+        vi.stubGlobal('window', { electron: { getQqPort } });
+        const fetchMock = vi.fn(async () => Response.json({ code: 803, cookie: CONFIRMED_COOKIE }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { requestQq } = await import('@/services/onlineMusic/qq/qqTransport');
+        const { abortLoginRequests } = await import('@/services/onlineMusic/login/loginRequestLimit');
+
+        const outcome = requestQq('login_qr_check', { key: 'qr-key' }).catch((thrown: unknown) => thrown);
+        abortLoginRequests();
+        expect(await outcome).toMatchObject({ name: 'AbortError' });
+
+        releasePort(4000);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(storage.has('online_provider:qq:cookie')).toBe(false);
+    });
+
+    // 同上，停在问主进程会话仓库状态那段（端口已回来）：一样不发，存着的旧 session 不被晚到的 803 盖掉。
+    it('does not send a sign-in check stopped while asking about the session store, and keeps the stored session', async () => {
+        vi.stubEnv('VITE_QQ_API_BASE', '');
+        storage.set('online_provider:qq:cookie', 'qqmusic_session=old-session');
+        let releaseStatus: (status: unknown) => void = () => { };
+        const getQqApiStatus = vi.fn(() => new Promise(resolve => { releaseStatus = resolve; }));
+        vi.stubGlobal('window', { electron: { getQqPort: vi.fn().mockResolvedValue(4000), getQqApiStatus } });
+        const fetchMock = vi.fn(async () => Response.json({ code: 803, cookie: CONFIRMED_COOKIE }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { requestQq } = await import('@/services/onlineMusic/qq/qqTransport');
+        const { abortLoginRequests } = await import('@/services/onlineMusic/login/loginRequestLimit');
+
+        const outcome = requestQq('login_qr_check', { key: 'qr-key' }).catch((thrown: unknown) => thrown);
+        await vi.waitFor(() => expect(getQqApiStatus).toHaveBeenCalled());
+        abortLoginRequests();
+        expect(await outcome).toMatchObject({ name: 'AbortError' });
+
+        releaseStatus({ status: 'running', port: 4000, error: null, sessionStoreUnreadable: false });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(storage.get('online_provider:qq:cookie')).toBe('qqmusic_session=old-session');
+    });
+
+    // 已经发出去之后被停下、fetch 没理会中止照样回了 803：晚到的确认不写会话。
+    it('does not write the session of a confirmation that arrives after the sign-in was stopped', async () => {
+        let answer: (response: Response) => void = () => { };
+        const fetchMock = vi.fn(() => new Promise<Response>(resolve => { answer = resolve; }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { requestQq } = await import('@/services/onlineMusic/qq/qqTransport');
+        const { abortLoginRequests } = await import('@/services/onlineMusic/login/loginRequestLimit');
+
+        const outcome = requestQq('login_qr_check', { key: 'qr-key' }).catch((thrown: unknown) => thrown);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        abortLoginRequests();
+        expect(await outcome).toMatchObject({ name: 'AbortError' });
+
+        answer(Response.json({ code: 803, cookie: CONFIRMED_COOKIE }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(storage.has('online_provider:qq:cookie')).toBe(false);
+    });
+
     it('maps upstream failures to a network error carrying the backoff body', async () => {
         const fetchMock = vi.fn().mockResolvedValue(Response.json(
             { code: 429, message: 'QR login is temporarily backed off', retryAfterMs: 31000 },

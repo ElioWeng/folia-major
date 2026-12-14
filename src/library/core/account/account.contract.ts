@@ -383,7 +383,7 @@ export interface LibraryAccountController {
 // ─── 端口（默认装配见 core/account/providerAccountDeps.service） ──────────────
 
 /**
- * 登录的 auth 端口：除 dropRequestLimits 外签名与 omni 的同名方法一致（默认装配转给 omni）。
+ * 登录的 auth 端口：除 abortLoginRequests 外签名与 omni 的同名方法一致（默认装配转给 omni）。
  * getProviderCapabilities 只用到 auth，omni 返回的完整能力可以直接传。
  */
 export type LibraryAccountAuthPort = {
@@ -415,8 +415,8 @@ export type LibraryAccountAuthPort = {
     hasSetup(providerId: OnlineProviderId): boolean;
     getSetup(providerId: OnlineProviderId): Promise<ProviderSetupView | null>;
     runSetupAction(providerId: OnlineProviderId, stepId: string, actionId: string, value?: string): Promise<ProviderSetupView>;
-    /** 此刻还在计时的登录请求不再计时（services/onlineMusic/login/loginRequestLimit）；停下一次登录时调。 */
-    dropRequestLimits(): void;
+    /** 中止此刻还在等回答的登录请求（services/onlineMusic/login/loginRequestLimit）；停下一次登录时调。 */
+    abortLoginRequests(): void;
 };
 
 /**

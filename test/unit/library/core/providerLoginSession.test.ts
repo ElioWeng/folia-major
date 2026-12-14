@@ -109,7 +109,7 @@ beforeEach(() => {
         hasSetup: vi.fn().mockReturnValue(false),
         getSetup: vi.fn().mockResolvedValue(null),
         runSetupAction: vi.fn(),
-        dropRequestLimits: vi.fn(),
+        abortLoginRequests: vi.fn(),
     };
 });
 
@@ -123,11 +123,11 @@ describe('providerLoginSession', () => {
         expect(auth.cancelLogin).toHaveBeenCalledExactlyOnceWith('qq', 'qr-key-1');
     });
 
-    it('[hook] sends no cancel at all when there is no session to release, and stops timing the requests of the sign-in', () => {
+    it('[hook] sends no cancel at all when there is no session to release, and aborts the requests of the sign-in', () => {
         const session = createSession();
         session.stop();
         expect(auth.cancelLogin).not.toHaveBeenCalled();
-        expect(auth.dropRequestLimits).toHaveBeenCalledTimes(1);
+        expect(auth.abortLoginRequests).toHaveBeenCalledTimes(1);
     });
 
     it('[hook] releases the live session on dispose and ignores later starts', async () => {
@@ -787,9 +787,9 @@ describe('providerLoginSession · the start phase always settles', () => {
         const session = createSession();
         session.start('qq');
         const retry = session.start('qq');
-        // 第二轮开始时先停掉上一轮：它的计时器被清掉，请求再也不会超时结算（这里用一个永不结算的
-        // 请求代替它，网络卡住时就是这个样子）。
-        expect(auth.dropRequestLimits).toHaveBeenCalledTimes(2);
+        // 第二轮开始时先停掉上一轮：它的请求被中止；这里用一个永不结算的请求代替不认中止的
+        // 请求（IPC 那类），网络卡住时就是这个样子。
+        expect(auth.abortLoginRequests).toHaveBeenCalledTimes(2);
         await manual.advance(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS);
         await retry.settled;
         expect(auth.startLogin).toHaveBeenCalledTimes(2);

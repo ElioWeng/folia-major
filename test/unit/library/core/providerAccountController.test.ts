@@ -217,7 +217,7 @@ beforeEach(() => {
         hasSetup: vi.fn().mockReturnValue(false),
         getSetup: vi.fn().mockResolvedValue(null),
         runSetupAction: vi.fn(),
-        dropRequestLimits: vi.fn(),
+        abortLoginRequests: vi.fn(),
     };
     // 读到了就当拿到了登录态（真实的读账号会把账户写进 store）。
     refresh = vi.fn<LibraryProviderAccountPort['refresh']>(async (providerId, reason) => {
@@ -455,7 +455,7 @@ describe('providerAccountController · the sign-in', () => {
         expect(opsOf('cancel', 'resolve-methods')).toEqual([
             ['resolve-methods', 'gamma'], ['cancel', 'gamma', 'key-1'], ['resolve-methods', 'netease'],
         ]);
-        expect(auth.dropRequestLimits).toHaveBeenCalled();
+        expect(auth.abortLoginRequests).toHaveBeenCalled();
     });
 
     it('closes the sign-in: cancels the session, clears the snapshot and voids a pending method discovery', async () => {

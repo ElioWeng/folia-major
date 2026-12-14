@@ -344,8 +344,8 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
     const stop = (): void => {
         generation += 1;
         clearRoundTimers();
-        // 此刻还在计时的登录请求不再计时：没有人等它们的结果了。
-        auth.dropRequestLimits();
+        // 此刻还在等回答的登录请求直接中止：没有人等它们的结果了，也不让它们占着连接。
+        auth.abortLoginRequests();
         releaseSession(activeSession);
         activeSession = null;
         if (currentRound) currentRound.awaiting = false;

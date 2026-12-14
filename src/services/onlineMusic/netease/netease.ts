@@ -2,7 +2,7 @@ import { NoCopyrightRecommendation, SongPrivilege, SongResult } from "../../../t
 import { readProviderSessionValue, removeProviderSessionValue, writeProviderSessionValue } from '../providerStorage';
 import { OnlineProviderError } from '../../../types/onlineMusic';
 import type { PersonalFmRequestOptions, ProviderSongAvailability } from '../../../types/onlineMusic';
-import { withLoginRequestLimit } from '../login/loginRequestLimit';
+import { withRegisteredLoginRequest } from '../login/loginRequestLimit';
 import { OnlineRequestTimeout, withOnlineRequestLimit } from '../failure/onlineRequestLimit';
 import { errorFields } from '../../../utils/errorText';
 
@@ -44,7 +44,7 @@ const getElectronBridge = () => {
 const isElectronRuntime = () =>
   Boolean(getElectronBridge() && typeof getElectronBridge()?.getNeteasePort === 'function');
 
-const getConfiguredApiBase = () => {
+const getConfiguredApiBase = (): string | null => {
   const viteEnv = typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined;
   if (viteEnv && typeof viteEnv.VITE_NETEASE_API_BASE === 'string' && viteEnv.VITE_NETEASE_API_BASE) {
     return viteEnv.VITE_NETEASE_API_BASE;
@@ -119,7 +119,8 @@ export const neteaseAnswerHadSession = (answer: unknown): boolean | undefined =>
 // There is no worst case of its own to stay above, so each of the two gets half a minute.
 export const NETEASE_ONLINE_REQUEST_LIMIT_MS = 60_000;
 
-// The limit of a search request (`cloudSearch`) and the anonymous registration it may need first.
+// The limit of a search request (`cloudSearch`) together with the anonymous registration it may
+// need first: the two share it, so a slow registration leaves the request only what is left.
 // A search is user-facing and interactive — the search page waits on it — so it gets the 15 s the
 // other search transports use, not the 60 s above: without any limit a stalled connection left the
 // search page spinning forever (2026-12-09, China Mobile 5G, 70+ s with no result and no error),
@@ -135,13 +136,17 @@ export const NETEASE_SEARCH_REQUEST_LIMIT_MS = 15_000;
 // settled the request.
 export const NETEASE_LYRICS_REQUEST_LIMIT_MS = 15_000;
 
-// The limit of the home feed's requests (personal FM, daily songs, recommended collections)
-// and the anonymous registration they may need first. The home page waits on them —
-// `omni.getHomeFeed` settles only once all three have — so a stalled one left the home
-// page's playlist content spinning with nothing shown (2026-12-10, China Mobile 5G,
-// 5+ s and still nothing), because nothing ever settled the request. Same 15 s as a
-// search: home content is user-facing and interactive, and its answers normally arrive
-// in about 2 s.
+// The limit of the home feed's requests (personal FM, daily songs, recommended collections),
+// the explore page's (home blocks, daily playlists, charts, new songs and albums, hot
+// playlists, similar songs), together with the anonymous registration they may need first:
+// the wait for it and the request share the limit. The home
+// page waits on them — `omni.getHomeFeed` settles only once all three have, and the explore
+// page's first page only once its parts have — so a stalled one left the page spinning with
+// nothing shown (2026-12-10, China Mobile 5G, 5+ s and still nothing; 2026-12-14, no VPN:
+// the explore requests had no limit at all and the whole page waited on the slowest), because
+// nothing ever settled the request. With the limit, a part that does not answer fails and
+// the page shows the parts that did. Same 15 s as a search: home content is user-facing and
+// interactive, and its answers normally arrive in about 2 s.
 export const NETEASE_HOME_REQUEST_LIMIT_MS = 15_000;
 
 const NETEASE_PORT_POLL_INTERVAL_MS = 250;
@@ -183,7 +188,7 @@ const waitForNeteasePort = async (bridge: any): Promise<{ port: number | 'offlin
   }
 };
 
-const getApiBase = async () => {
+const getApiBase = async (): Promise<string> => {
   // Deliberately uncached under Electron: the local server starts asynchronously and can be
   // restarted from the login modal on a fresh port. Caching the first answer used to pin the
   // renderer to the dead default port for the rest of the session, so every online feature kept
@@ -210,7 +215,7 @@ const getApiBase = async () => {
   const configuredApiBase = getConfiguredApiBase();
   if (configuredApiBase) {
     API_BASE = configuredApiBase;
-    return API_BASE;
+    return configuredApiBase;
   }
 
   // code 标签让 provider 认出“未配置”（持久，不是暂时失败）；message 原文不变，诊断依赖它。
@@ -231,22 +236,124 @@ const eitherSignal = (caller: AbortSignal | null | undefined, limit: AbortSignal
   return controller.signal;
 };
 
-// `limit`: the time limit the request gets, which starts when the request is sent: the wait for the
-// local backend's port above is not counted. 'sign-in': one of the requests a sign-in waits for, with
-// the sign-in's limit; an HTTP error answer to it throws NeteaseLoginHttpError instead of being read as
-// an answer. 'online': a song's address or a collection's tracks, with the limit of online requests.
-// 'search': a search request (`cloudSearch`), with the search limit above; the anonymous registration
-// it may need first is part of that request and gets the same limit. 'lyrics': a lyric request
-// (`getLyric`, `getChorus`, `getCloudLyric`), with the lyrics limit above; the anonymous
-// registration it may need first is part of that request and gets the same limit. 'home': a home
-// feed request (personal FM, daily songs, recommended collections), with the home limit above;
-// the anonymous registration it may need first is part of that request and gets the same limit.
-// `searchBudgetMs` (search only): a total budget for the registration and the request together,
-// for the empty-result retry in the provider, whose whole search is capped; without it each of
-// the two gets the search limit on its own, as before.
-const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search' | 'lyrics' | 'home', searchBudgetMs?: number) => {
-  const searchStartedAt = Date.now();
+// The anonymous registrations in flight, one per API base, each shared by every request to
+// that base that needs an identity while it runs. Without sharing, a first visit's home feed,
+// explore page and search each registered their own identity side by side (2026-12-14, China
+// Mobile 5G, no VPN: the home page spun, the QR code took 32 s, a search found nothing in
+// 13 s, while another platform answered at once) — several registrations queueing on one slow
+// connection, each then writing its own cookie over the others'. One flight serves them all:
+// the cookie is written once, by the flight itself, and every waiter carries the same
+// identity. Keyed by base because the desktop backend can be restarted onto a fresh port
+// (`getApiBase` is uncached there): a request to the new base must register through it at
+// once, not wait on a flight to the old, possibly dead, one. No single waiter's abort or time
+// limit cancels its flight (see `awaitAnonymousRegistration`): a search that loses a race, or
+// one whose 15 s run out, stops waiting, and the registration still lands for the requests
+// behind it instead of the next one starting the same slow registration from zero. A flight
+// itself is bounded by the online limit, so it cannot hang without end; once it settles —
+// landed, answered without a cookie, or failed — the next request to that base that still has
+// no identity registers anew.
+const anonymousRegistrations = new Map<string, Promise<string | null>>();
+// Flights are numbered as they start, and only a flight newer than the last one that wrote
+// may write: after a restart the old base's flight can still land late, and its identity must
+// not replace the new base's one already stored. Its waiters still carry the cookie it got.
+let anonymousRegistrationSeq = 0;
+let anonymousRegistrationWrittenSeq = 0;
+
+const registerAnonymousIdentity = (base: string): Promise<string | null> => {
+  let flight = anonymousRegistrations.get(base);
+  if (!flight) {
+    anonymousRegistrationSeq += 1;
+    const seq = anonymousRegistrationSeq;
+    flight = (async (): Promise<string | null> => {
+      const answer = await withOnlineRequestLimit(
+        signal => fetch(`${base}/register/anonimous?timestamp=${Date.now()}`, { signal }).then(r => r.json()),
+        NETEASE_ONLINE_REQUEST_LIMIT_MS,
+      );
+      if (answer && typeof answer.cookie === 'string' && answer.cookie) {
+        const cookie: string = answer.cookie;
+        if (seq > anonymousRegistrationWrittenSeq) {
+          anonymousRegistrationWrittenSeq = seq;
+          anonymousIdentityWriteCount += 1;
+          writeProviderSessionValue('netease', 'anonymous_cookie', cookie);
+        }
+        return cookie;
+      }
+      return null;
+    })();
+    anonymousRegistrations.set(base, flight);
+    const clear = () => { if (anonymousRegistrations.get(base) === flight) anonymousRegistrations.delete(base); };
+    flight.then(clear, clear);
+  }
+  return flight;
+};
+
+// One waiter's wait for the shared registration: its own abort and its own time limit end the
+// wait, never the flight. A wait that times out fails with OnlineRequestTimeout, as the
+// registration's own limit used to; `reportedLimitMs` is the shared total `limitMs` is the
+// remainder of, for the seconds that error names. The flight's own failure is handed over as
+// it is.
+const awaitAnonymousRegistration = (
+  flight: Promise<string | null>,
+  callerSignal: AbortSignal | null | undefined,
+  limitMs: number | undefined,
+  reportedLimitMs: number | undefined = limitMs,
+): Promise<string | null> => {
+  if (!callerSignal && limitMs === undefined) return flight;
+  return new Promise<string | null>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', onAbort);
+    };
+    const abortReason = (): Error => (callerSignal?.reason instanceof Error
+      ? callerSignal.reason
+      : new DOMException('The operation was aborted.', 'AbortError'));
+    const onAbort = () => { cleanup(); reject(abortReason()); };
+    if (callerSignal?.aborted) { reject(abortReason()); return; }
+    callerSignal?.addEventListener('abort', onAbort, { once: true });
+    if (limitMs !== undefined) {
+      timer = setTimeout(() => { cleanup(); reject(new OnlineRequestTimeout(reportedLimitMs ?? limitMs)); }, limitMs);
+    }
+    flight.then(
+      cookie => { cleanup(); resolve(cookie); },
+      (error: unknown) => { cleanup(); reject(error instanceof Error ? error : new Error(String(error))); },
+    );
+  });
+};
+
+// `limit`: the time limit the request gets; the wait for the local backend's port above is not
+// counted. 'sign-in': one of the requests a sign-in waits for, with the sign-in's limit; an HTTP
+// error answer to it throws NeteaseLoginHttpError instead of being read as an answer. 'online': a
+// song's address or a collection's tracks, with the limit of online requests. 'search': a search
+// request (`cloudSearch`), with the search limit above. 'lyrics': a lyric request (`getLyric`,
+// `getChorus`, `getCloudLyric`), with the lyrics limit above. 'home': a home feed or explore
+// request, with the home limit above. For 'search' and 'home' the wait for the anonymous
+// registration the request may need first and the request itself share that one limit — a slow
+// registration leaves the request only what is left of it, instead of the two stacking to about
+// 30 s on a first visit. For 'lyrics' and 'online' each still gets its limit on its own.
+// `searchBudgetMs` (search only): replaces the search limit as that shared total, for the
+// empty-result retry in the provider, whose whole search is capped.
+// A 'sign-in' request is registered from the call (withRegisteredLoginRequest), before the
+// wait for the local backend's port: stopping the sign-in during that wait fails it at once
+// and the request is never sent, instead of going out after the stop and a late 803 writing
+// the cookie. The 20 s limit still starts at the send, so the port wait stays uncounted.
+const fetchWithCreds = (endpoint: string, options: RequestInit = {}, limit?: 'sign-in' | 'online' | 'search' | 'lyrics' | 'home', searchBudgetMs?: number) => (
+  limit === 'sign-in'
+    ? withRegisteredLoginRequest((signal, startLimit) => fetchWithCredsInner(endpoint, options, limit, searchBudgetMs, signal, startLimit))
+    : fetchWithCredsInner(endpoint, options, limit, searchBudgetMs)
+);
+
+const fetchWithCredsInner = async (endpoint: string, options: RequestInit, limit?: 'sign-in' | 'online' | 'search' | 'lyrics' | 'home', searchBudgetMs?: number, loginSignal?: AbortSignal, startLoginLimit?: () => void) => {
   const base = await getApiBase();
+  // Stopped while waiting for the port above: nothing is sent.
+  loginSignal?.throwIfAborted();
+  // The shared deadline of a 'search' or 'home' request, from here (the base is known; the port
+  // wait above is not counted) until its answer: registration wait plus send, one total.
+  const sharedLimitMs = limit === 'search'
+    ? searchBudgetMs ?? NETEASE_SEARCH_REQUEST_LIMIT_MS
+    : limit === 'home' ? NETEASE_HOME_REQUEST_LIMIT_MS : undefined;
+  const sharedStartedAt = Date.now();
+  const sharedLeftMs = () => Math.max(1, (sharedLimitMs ?? 0) - (Date.now() - sharedStartedAt));
   const url = `${base}${endpoint}`;
   // Ensure we send credentials to persist session (cookies)
   const defaultOptions: RequestInit = {
@@ -284,25 +391,19 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
       let anonCookie = readProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie']);
       if (!anonCookie && !endpoint.startsWith('/register/anonimous')) {
         try {
-          // The registration is part of the request it is made for: it gets the same limit,
-          // and the caller's own abort (`options.signal`) stops it too.
-          const register = (signal?: AbortSignal) => fetch(`${base}/register/anonimous?timestamp=${Date.now()}`,
-            { signal: signal ? eitherSignal(options.signal, signal) : options.signal }).then(r => r.json());
-          const anonRes = await (limit === 'search'
-            ? withOnlineRequestLimit(register, searchBudgetMs ?? NETEASE_SEARCH_REQUEST_LIMIT_MS)
-            : limit === 'lyrics'
-            ? withOnlineRequestLimit(register, NETEASE_LYRICS_REQUEST_LIMIT_MS)
-            : limit === 'home'
-            ? withOnlineRequestLimit(register, NETEASE_HOME_REQUEST_LIMIT_MS)
-            : limit === 'online' ? withOnlineRequestLimit(register, NETEASE_ONLINE_REQUEST_LIMIT_MS) : register());
-          // Aborted while registering (the caller no longer needs this search): the fresh
-          // identity is not written, so a lost race leaves no side effect behind.
+          // The registration is shared (`registerAnonymousIdentity`): this request only waits
+          // for it, under its own limit and its own abort (`options.signal`), and neither
+          // cancels the registration the other waiting requests still need. A caller already
+          // aborted starts no registration at all.
           options.signal?.throwIfAborted();
-          if (anonRes && typeof anonRes.cookie === 'string' && anonRes.cookie) {
-            anonCookie = anonRes.cookie;
-            anonymousIdentityWriteCount += 1;
-            writeProviderSessionValue('netease', 'anonymous_cookie', anonRes.cookie);
-          }
+          const waitLimitMs = sharedLimitMs !== undefined
+            ? sharedLeftMs()
+            : limit === 'lyrics'
+            ? NETEASE_LYRICS_REQUEST_LIMIT_MS
+            : limit === 'online' ? NETEASE_ONLINE_REQUEST_LIMIT_MS : undefined;
+          anonCookie = await awaitAnonymousRegistration(
+            registerAnonymousIdentity(base), options.signal, waitLimitMs, sharedLimitMs ?? waitLimitMs,
+          );
         } catch (e) {
           // A registration that answers with an error still lets the request go out: the
           // backend is reachable, and the request may answer without a fresh cookie. A
@@ -363,15 +464,18 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
     if (!res.ok && typeof body === 'object' && body !== null) errorStatuses.set(body, res.status);
     return body;
   };
-  // With a search budget, the request gets what is left of it after any registration above.
-  const searchSendLimitMs = searchBudgetMs === undefined
-    ? NETEASE_SEARCH_REQUEST_LIMIT_MS
-    : Math.max(1, searchBudgetMs - (Date.now() - searchStartedAt));
-  const data = await (limit === 'sign-in' ? withLoginRequestLimit(send)
-    : limit === 'search' ? withOnlineRequestLimit(send, searchSendLimitMs)
+  // A 'search' or 'home' request gets what is left of its shared limit after any registration
+  // wait above. A 'sign-in' request starts its limit here, at the send, and is checked once
+  // more first: stopped at any point above, it does not go out.
+  loginSignal?.throwIfAborted();
+  startLoginLimit?.();
+  const data = await (limit === 'sign-in' ? send(loginSignal)
+    : sharedLimitMs !== undefined ? withOnlineRequestLimit(send, sharedLeftMs(), sharedLimitMs)
     : limit === 'lyrics' ? withOnlineRequestLimit(send, NETEASE_LYRICS_REQUEST_LIMIT_MS)
-    : limit === 'home' ? withOnlineRequestLimit(send, NETEASE_HOME_REQUEST_LIMIT_MS)
     : limit === 'online' ? withOnlineRequestLimit(send, NETEASE_ONLINE_REQUEST_LIMIT_MS) : send());
+  // A confirmation that arrives after the sign-in was stopped is dropped here, so the
+  // provider never sees the 803 and never writes its cookie.
+  loginSignal?.throwIfAborted();
 
   // Only the identity this request actually carried may be dropped: a concurrent
   // search may have refreshed it meanwhile, and its fresh identity is not this
@@ -1280,7 +1384,7 @@ export const neteaseApi = {
   getHomeBlocks: async (cursor?: string) => {
     const params = new URLSearchParams({ refresh: String(!cursor), timestamp: String(Date.now()) });
     if (cursor) params.set('cursor', cursor);
-    const res = await fetchWithCreds(`/homepage/block/page?${params.toString()}`);
+    const res = await fetchWithCreds(`/homepage/block/page?${params.toString()}`, {}, 'home');
     (Array.isArray(res.data?.blocks) ? res.data.blocks : []).forEach((block: any) => {
       (block?.creatives || []).forEach((creative: any) => {
         (creative?.resources || []).forEach((resource: any) => {
@@ -1294,7 +1398,7 @@ export const neteaseApi = {
   },
 
   getDailyRecommendedPlaylists: async () => {
-    const res = await fetchWithCreds(`/recommend/resource?timestamp=${Date.now()}`);
+    const res = await fetchWithCreds(`/recommend/resource?timestamp=${Date.now()}`, {}, 'home');
     if (Array.isArray(res.recommend)) {
       res.recommend.forEach((p: any) => {
         p.picUrl = toHttps(p.picUrl);
@@ -1305,7 +1409,7 @@ export const neteaseApi = {
   },
 
   getToplists: async () => {
-    const res = await fetchWithCreds(`/toplist`);
+    const res = await fetchWithCreds(`/toplist`, {}, 'home');
     if (Array.isArray(res.list)) {
       res.list.forEach((p: any) => {
         p.coverImgUrl = toHttps(p.coverImgUrl);
@@ -1316,7 +1420,7 @@ export const neteaseApi = {
 
   // 新歌速递: 100 songs in one answer, each in the old song format with its privilege inside it.
   getNewSongs: async (areaId = 0) => {
-    const res = await fetchWithCreds(`/top/song?type=${areaId}`);
+    const res = await fetchWithCreds(`/top/song?type=${areaId}`, {}, 'home');
     return {
       ...res,
       songs: (Array.isArray(res.data) ? res.data : []).map((song: any) => normalizeSongResult(song)),
@@ -1324,7 +1428,7 @@ export const neteaseApi = {
   },
 
   getNewAlbums: async (limit = 30, offset = 0) => {
-    const res = await fetchWithCreds(`/album/new?limit=${limit}&offset=${offset}`);
+    const res = await fetchWithCreds(`/album/new?limit=${limit}&offset=${offset}`, {}, 'home');
     if (Array.isArray(res.albums)) {
       res.albums.forEach((a: any) => {
         a.picUrl = toHttps(a.picUrl);
@@ -1334,7 +1438,7 @@ export const neteaseApi = {
   },
 
   getHotPlaylists: async (limit = 30, offset = 0) => {
-    const res = await fetchWithCreds(`/top/playlist?order=hot&limit=${limit}&offset=${offset}`);
+    const res = await fetchWithCreds(`/top/playlist?order=hot&limit=${limit}&offset=${offset}`, {}, 'home');
     if (Array.isArray(res.playlists)) {
       res.playlists.forEach((p: any) => {
         p.coverImgUrl = toHttps(p.coverImgUrl);
@@ -1347,7 +1451,7 @@ export const neteaseApi = {
   // No `limit` and no `offset`: the answer is the same 5 songs whatever is asked for (measured as
   // a guest, 2026-10-08 with limit=50 and 2026-10-09 with offset=5).
   getSimilarSongs: async (id: number) => {
-    const res = await fetchWithCreds(`/simi/song?id=${id}`);
+    const res = await fetchWithCreds(`/simi/song?id=${id}`, {}, 'home');
     return {
       ...res,
       songs: (Array.isArray(res.songs) ? res.songs : []).map((song: any) => normalizeSongResult(song)),

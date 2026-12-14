@@ -107,6 +107,9 @@ describe('netease first-visit search', () => {
         expect(error).toBeInstanceOf(OnlineRequestTimeout);
         expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
         expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/register/anonimous');
+        // 注册是单飞共用的：这一搜不等了它还挂着，到它自己的上限才中止清掉；
+        // 不推进到上限，后面的用例会加入这趟挂死的注册。
+        await vi.advanceTimersByTimeAsync(60_000);
     });
 
     it('fails a first-visit search the backend refused, instead of showing it as no results', async () => {

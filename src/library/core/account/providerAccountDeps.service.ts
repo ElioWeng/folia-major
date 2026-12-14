@@ -1,5 +1,5 @@
 import { omni } from '../../../services/onlineMusic/omni';
-import { dropLoginRequestLimits } from '../../../services/onlineMusic/login/loginRequestLimit';
+import { abortLoginRequests } from '../../../services/onlineMusic/login/loginRequestLimit';
 import { useOnlineProviderAccountStore } from '../../../stores/useOnlineProviderAccountStore';
 import { formatBuildProvenance } from '../../../utils/buildProvenance';
 import type { ProviderAccountSummary } from '../../../types/onlineMusic';
@@ -15,7 +15,7 @@ import type {
 } from './account.contract';
 
 // src/library/core/account/providerAccountDeps.service.ts
-// 在线账户 controller 的默认装配：登录的 auth 转给 omni 的同名方法（外加不再给登录请求计时的那一个）；provider
+// 在线账户 controller 的默认装配：登录的 auth 转给 omni 的同名方法（外加中止登录请求的那一个）；provider
 // 列表与当前平台读 useOnlineProviderAccountStore + omni（mod 源增删经 omni.subscribeProviders）；读账号走
 // omni.readAccount（services/onlineMusic/account/accountRead）；时钟用 window 定时器；诊断环境读 __APP_VERSION__、
 // navigator 与构建来源。退出、退出前的那一问与播放器端口属于宿主（App），由调用方以函数形状传入。
@@ -42,7 +42,7 @@ export const omniAccountAuthPort: LibraryAccountAuthPort = {
     hasSetup: providerId => omni.hasSetup(providerId),
     getSetup: providerId => omni.getSetup(providerId),
     runSetupAction: (providerId, stepId, actionId, value) => omni.runSetupAction(providerId, stepId, actionId, value),
-    dropRequestLimits: dropLoginRequestLimits,
+    abortLoginRequests,
 };
 
 /**

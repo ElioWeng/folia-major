@@ -26,7 +26,7 @@ const loadTransport = async () => {
     const failure = await import('@/services/onlineMusic/bodian/bodianFailure');
     const types = await import('@/types/onlineMusic');
     const limit = await import('@/services/onlineMusic/login/loginRequestLimit');
-    return { ...transport, ...failure, OnlineProviderError: types.OnlineProviderError, LoginRequestTimeout: limit.LoginRequestTimeout };
+    return { ...transport, ...failure, OnlineProviderError: types.OnlineProviderError, LoginRequestTimeout: limit.LoginRequestTimeout, abortLoginRequests: limit.abortLoginRequests };
 };
 
 beforeEach(() => {
@@ -123,6 +123,23 @@ describe('Bodian Web requests', () => {
         const error = await outcome;
         expect(error).toBeInstanceOf(LoginRequestTimeout);
         expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    });
+
+    // 登录被停下之后才到的确认（fetch 没理会中止、照样回了带会话的信封）不写会话。
+    it('does not write the session of a confirmation that arrives after the sign-in was stopped', async () => {
+        vi.stubGlobal('window', undefined);
+        let answer: (response: Response) => void = () => { };
+        const fetchMock = vi.fn(() => new Promise<Response>(resolve => { answer = resolve; }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { requestBodian, abortLoginRequests } = await loadTransport();
+
+        const outcome = requestBodian('login_qr_check', { key: 'QR1' }).catch((caught: unknown) => caught);
+        abortLoginRequests();
+        expect(await outcome).toMatchObject({ name: 'AbortError' });
+
+        answer(Response.json({ status: 200, body: { code: 803 }, session: SESSION }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(storage.size).toBe(0);
     });
 
     it('aborts a search that is not answered in 15 seconds', async () => {

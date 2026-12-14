@@ -222,6 +222,9 @@ const requestBodianOnWeb = async <T = unknown>(operation: BodianOperation, param
         } catch (error) {
             throw new OnlineProviderError('invalid-response', `Bodian ${operation} returned an unreadable body`, 'bodian', error);
         }
+        // A confirmation that arrives after the sign-in was stopped is dropped here, so
+        // rememberWebSession below never writes (or clears) the session for it.
+        signal?.throwIfAborted();
         const envelope = asBodianWebEnvelope(payload);
         if (!envelope) {
             throw new OnlineProviderError('invalid-response', `Bodian ${operation} returned an unreadable body`, 'bodian');
@@ -260,20 +263,27 @@ export async function requestBodian<T = unknown>(operation: BodianOperation, par
         // Omni consumers request 150/1000-row batches; Bodian serves at most 100 and returns its own cursor.
         const boundedParams = Number.isSafeInteger(params.limit) && Number(params.limit) > 100
             ? { ...params, limit: 100 } : params;
-        // The bridge cannot be told to stop: past the limit its answer is no longer waited for,
-        // as with the sign-in limit. Only a search gets one: the search page waits on it. So does
-        // a lyric request: the player holds autoplay on it.
+        // The bridge cannot be told to stop: past the limit its answer is no longer waited for.
+        // A sign-in request gets the sign-in's limit, as on the Web: without one a hanging
+        // desktop sign-in was waited for without end, and stopping the sign-in did not end
+        // the wait either. Stopping or timing out only ends the wait here — the main process
+        // runs the request to the end, and a confirmation that arrives after that is still
+        // kept by its session repository; the account then shows at the next read of it.
+        // Only a search gets the search limit: the search page waits on it. So does a lyric
+        // request: the player holds autoplay on it.
         // The bridge is kept in a const so the closure below still sees the guard's narrowing.
         const bridge = window.electron;
         const send = async (): Promise<BodianBridgeResult> => {
             try { return await bridge.bodianRequest(operation, boundedParams); }
             catch (error) { throw new OnlineProviderError('network', BODIAN_BRIDGE_FAILED, 'bodian', error); }
         };
-        const result = operation === 'search'
-            ? await withOnlineRequestLimit(send, BODIAN_SEARCH_REQUEST_LIMIT_MS)
-            : operation === 'lyrics'
-                ? await withOnlineRequestLimit(send, BODIAN_LYRIC_REQUEST_LIMIT_MS)
-                : await send();
+        const result = LOGIN_REQUESTS.has(operation)
+            ? await withLoginRequestLimit(send)
+            : operation === 'search'
+                ? await withOnlineRequestLimit(send, BODIAN_SEARCH_REQUEST_LIMIT_MS)
+                : operation === 'lyrics'
+                    ? await withOnlineRequestLimit(send, BODIAN_LYRIC_REQUEST_LIMIT_MS)
+                    : await send();
         // The package's code and sentence go on as they are: bodianFailure.ts says what they mean.
         if (!result.ok) throw new OnlineProviderError(result.error.code, result.error.message, 'bodian');
         return result.data as T;

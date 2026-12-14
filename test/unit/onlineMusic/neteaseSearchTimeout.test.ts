@@ -86,7 +86,9 @@ describe('netease cloudSearch timeout', () => {
         const error = await pending;
         expect(error).toBeInstanceOf(OnlineRequestTimeout);
         expect(error).toMatchObject({ code: 'network' });
-        expect(signal?.aborted).toBe(true);
+        // 注册是单飞共用的：这一搜不等了，注册本身不中止（它有自己的上限），
+        // 后面的请求还能等它落地，不用从头再注册一次。
+        expect(signal?.aborted).toBe(false);
         // 只有注册发了出去，搜歌请求没发。
         expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
         expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/register/anonimous');

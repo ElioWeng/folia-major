@@ -468,12 +468,12 @@ export interface OnlineSearchProvider {
      * Albums found by the query, as collections of type 'album' that `catalog.getAlbumTracks` opens.
      * Left out where the platform has no album search: the search page then offers no album tab.
      */
-    searchAlbums?(query: string, limit: number, offset: number): Promise<ProviderPage<ProviderCollection>>;
+    searchAlbums?(query: string, limit: number, offset: number, context?: ProviderSearchContext): Promise<ProviderPage<ProviderCollection>>;
     /**
      * Playlists found by the query, as collections of type 'playlist' that `catalog.getPlaylistTracks`
      * opens. Left out where the platform has no playlist search.
      */
-    searchPlaylists?(query: string, limit: number, offset: number): Promise<ProviderPage<ProviderCollection>>;
+    searchPlaylists?(query: string, limit: number, offset: number, context?: ProviderSearchContext): Promise<ProviderPage<ProviderCollection>>;
     /**
      * Resolve a pasted share link into a track to queue or a playlist to open.
      * Left out where the provider takes no pasted links on its search page.

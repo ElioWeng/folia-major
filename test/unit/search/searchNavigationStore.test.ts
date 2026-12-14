@@ -7,8 +7,12 @@ import type { LocalLibraryAssignment, LocalLibraryEntity } from '@/types/localLi
 
 vi.mock('@/services/onlineMusic/netease/netease', () => ({
     neteaseAnswerHadSession: vi.fn(),
+    NETEASE_SEARCH_REQUEST_LIMIT_MS: 15_000,
     neteaseApi: {
         cloudSearch: vi.fn(),
+        legacySearch: vi.fn(),
+        hasAccountSession: vi.fn(() => false),
+        beginAnonymousIdentityRefresh: vi.fn(() => () => undefined),
         normalizeSongResult: vi.fn((raw: unknown) => raw),
     },
 }));
@@ -78,7 +82,7 @@ describe('useSearchNavigationStore', () => {
         await useSearchNavigationStore.getState().submitSearch({ query: 'jay', sourceTab: 'netease', kind: 'album', deps });
 
         let state = useSearchNavigationStore.getState();
-        expect(cloudSearchMock).toHaveBeenLastCalledWith('jay', 30, 0, 10);
+        expect(cloudSearchMock).toHaveBeenLastCalledWith('jay', 30, 0, 10, undefined, expect.any(AbortSignal));
         expect(state.searchKind).toBe('album');
         expect(state.searchResults).toEqual([]);
         expect(state.collectionResults).toEqual([expect.objectContaining({ providerId: 'netease', id: 18909, type: 'album' })]);
@@ -120,7 +124,7 @@ describe('useSearchNavigationStore', () => {
         useSearchNavigationStore.getState().setSearchScrollTop(120);
 
         const state = useSearchNavigationStore.getState();
-        expect(cloudSearchMock).toHaveBeenLastCalledWith('jay', 30, 1);
+        expect(cloudSearchMock).toHaveBeenLastCalledWith('jay', 30, 1, 1, undefined, expect.any(AbortSignal));
         expect(state.searchResults).toHaveLength(2);
         expect(state.searchQuery).toBe('jay cho');
         expect(state.searchCache['netease:song:jay']).toMatchObject({ offset: 2, scrollTop: 120 });
@@ -216,8 +220,8 @@ describe('useSearchNavigationStore', () => {
 
         const state = useSearchNavigationStore.getState();
 
-        expect(cloudSearchMock).toHaveBeenNthCalledWith(1, 'folio', 30, 0);
-        expect(cloudSearchMock).toHaveBeenNthCalledWith(2, 'folio', 30, 2);
+        expect(cloudSearchMock).toHaveBeenNthCalledWith(1, 'folio', 30, 0, 1, undefined, expect.any(AbortSignal));
+        expect(cloudSearchMock).toHaveBeenNthCalledWith(2, 'folio', 30, 2, 1, undefined, expect.any(AbortSignal));
         expect(state.searchResults).toHaveLength(4);
         expect(state.hasMore).toBe(false);
         expect(state.offset).toBe(4);
@@ -443,10 +447,10 @@ describe('useSearchNavigationStore', () => {
     it('shows a real empty result without an error, so the page says no results instead of failing', async () => {
         // 带身份回的 200 空结果是真的没歌：结果空、没有报错，界面画“未找到相关结果”，
         // 而不是报错与重试。没身份的空结果走另一条路（provider 层抛错，见 neteaseProvider.test.ts）。
-        cloudSearchMock.mockResolvedValueOnce({
-            code: 200,
-            result: { songs: [], songCount: 0 },
-        } as any);
+        // 空结果先换新匿名身份再搜、再问旧接口（neteaseProvider 的重试链），三路都空才是真空。
+        const empty = { code: 200, result: { songs: [], songCount: 0 } } as any;
+        cloudSearchMock.mockResolvedValueOnce(empty).mockResolvedValueOnce(empty);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValueOnce(empty);
 
         await useSearchNavigationStore.getState().submitSearch({
             query: 'zzzqqqxxyywwvvuu',
@@ -671,5 +675,100 @@ describe('useSearchNavigationStore', () => {
         expect(state.searchResults).toEqual([]);
         expect(typeof state.searchError).toBe('string');
         expect(state.searchError).toContain('15 s');
+    });
+
+    it('aborts the search still in flight when another is submitted or the kind switches, without an error', async () => {
+        // 慢连接上只丢弃旧结果不够：旧请求还占着连接，新搜索排在它后面。重复提交、切种类
+        // 都要把上一搜的信号中止掉，信号一路传到平台的搜索请求；中止不是失败，不写 searchError。
+        const signals: AbortSignal[] = [];
+        cloudSearchMock.mockImplementation((...args: unknown[]) => {
+            const signal = args[5] as AbortSignal;
+            signals.push(signal);
+            return new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+            }) as any;
+        });
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const first = useSearchNavigationStore.getState().submitSearch({ query: '一句再见', sourceTab: 'netease', kind: 'song', deps });
+            const second = useSearchNavigationStore.getState().submitSearch({ query: '起风了', sourceTab: 'netease', kind: 'song', deps });
+            expect(signals).toHaveLength(2);
+            expect(signals[0].aborted).toBe(true);
+            expect(signals[1].aborted).toBe(false);
+            await expect(first).resolves.toBe(false);
+            expect(useSearchNavigationStore.getState().searchError).toBeNull();
+            expect(useSearchNavigationStore.getState().isSearching).toBe(true);
+
+            const third = useSearchNavigationStore.getState().submitSearch({ query: '起风了', sourceTab: 'netease', kind: 'album', deps });
+            expect(signals).toHaveLength(3);
+            expect(signals[1].aborted).toBe(true);
+            await expect(second).resolves.toBe(false);
+            expect(useSearchNavigationStore.getState().searchError).toBeNull();
+            expect(errorSpy).not.toHaveBeenCalled();
+
+            // 切来源同样中止在途的那一搜。
+            useSearchNavigationStore.getState().selectSearchSource('local');
+            expect(signals[2].aborted).toBe(true);
+            await expect(third).resolves.toBe(false);
+            expect(useSearchNavigationStore.getState().searchError).toBeNull();
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('aborts a load-more still in flight when history is restored, without an error', async () => {
+        // 加载更多也是在途搜索：恢复历史先中止它，而不是让它在慢连接上占着、晚到再被丢弃。
+        useSearchNavigationStore.setState({
+            submittedQuery: 'jay',
+            searchQuery: 'jay',
+            searchSourceTab: 'netease',
+            searchKind: 'song',
+            searchResults: [],
+            hasMore: true,
+            offset: 30,
+            requestId: 1,
+        });
+        let loadMoreSignal: AbortSignal | undefined;
+        cloudSearchMock.mockImplementation((...args: unknown[]) => {
+            loadMoreSignal = args[5] as AbortSignal;
+            return new Promise((_resolve, reject) => {
+                loadMoreSignal!.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+            }) as any;
+        });
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const loading = useSearchNavigationStore.getState().loadMoreSearchResults({ deps });
+            expect(useSearchNavigationStore.getState().isLoadingMore).toBe(true);
+            expect(loadMoreSignal?.aborted).toBe(false);
+
+            useSearchNavigationStore.getState().restoreSearch({ query: '起风了', sourceTab: 'netease', kind: 'song' });
+            expect(loadMoreSignal?.aborted).toBe(true);
+            await loading;
+
+            const state = useSearchNavigationStore.getState();
+            expect(state.submittedQuery).toBe('起风了');
+            expect(state.isLoadingMore).toBe(false);
+            expect(state.isSearching).toBe(false);
+            expect(state.searchError).toBeNull();
+            expect(errorSpy).not.toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('passes the abort signal through a playlist search as well as a song search', async () => {
+        // 歌单种类走 searchPlaylists，信号要一路传到平台的搜索请求（type 1000），
+        // 不能只有歌曲种类能被中止。
+        cloudSearchMock.mockResolvedValueOnce({
+            result: { playlists: [{ id: 77, name: 'Jay list' }], playlistCount: 1 },
+        } as any);
+
+        await useSearchNavigationStore.getState().submitSearch({ query: 'jay', sourceTab: 'netease', kind: 'playlist', deps });
+
+        expect(cloudSearchMock).toHaveBeenLastCalledWith('jay', 30, 0, 1000, undefined, expect.any(AbortSignal));
+        const state = useSearchNavigationStore.getState();
+        expect(state.searchKind).toBe('playlist');
+        expect(state.collectionResults).toEqual([expect.objectContaining({ providerId: 'netease', id: 77, type: 'playlist' })]);
+        expect(state.searchError).toBeNull();
     });
 });

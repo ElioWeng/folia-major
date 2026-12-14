@@ -8,6 +8,7 @@ import { getOnlineMusicProvider } from '@/services/onlineMusic/providerRegistry'
 import { requestQq, resetQqTransportRuntimeCache } from '@/services/onlineMusic/qq/qqTransport';
 import type { LoginStep, LoginState } from '@/types/onlineMusic';
 import { loginCaseOf, loginFailureFacts } from '@/services/onlineMusic/login/loginFailureCase';
+import { abortLoginRequests } from '@/services/onlineMusic/login/loginRequestLimit';
 import { failureNoteKey } from '@/components/login/window/loginView';
 
 // test/unit/onlineMusic/loginFailurePlatforms.test.ts
@@ -187,6 +188,58 @@ describe('NetEase', () => {
         expect(asked).toHaveBeenCalledTimes(1);
         expect(asked.mock.calls[0][1]?.signal).toBeUndefined();
         expect(vi.getTimerCount()).toBe(0);
+    });
+
+    // 登录在发送前被停下（等本地服务的端口那段）：登记从调用开始，等它的人当场以
+    // AbortError 失败，端口回来之后请求也不发，晚到的 803 无从写 cookie。
+    it('does not send a check stopped while waiting for the local service, and writes no cookie', async () => {
+        const storage = new Map<string, string>();
+        vi.stubGlobal('localStorage', {
+            getItem: (key: string) => storage.get(key) ?? null,
+            setItem: (key: string, value: string) => storage.set(key, value),
+            removeItem: (key: string) => storage.delete(key),
+        });
+        let releasePort: (port: number) => void = () => { };
+        vi.stubGlobal('window', {
+            electron: {
+                getNeteasePort: () => new Promise<number>(resolve => { releasePort = resolve; }),
+                getNeteaseApiStatus: async () => ({ status: 'starting' }),
+            },
+        });
+        const asked = answers({ code: 803, cookie: 'MUSIC_U=late-confirmation' });
+        vi.stubGlobal('fetch', asked);
+
+        const outcome = omni.checkLogin('netease', 'qr-key').catch((thrown: unknown) => thrown);
+        abortLoginRequests();
+        expect(await outcome).toMatchObject({ name: 'AbortError' });
+
+        releasePort(35001);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(asked).not.toHaveBeenCalled();
+        expect(storage.has('online_provider:netease:cookie')).toBe(false);
+    });
+
+    // 已经发出去之后被停下、fetch 没理会中止照样回了 803：晚到的确认不写 cookie。
+    it('does not write the cookie of a confirmation that arrives after the sign-in was stopped', async () => {
+        const storage = new Map<string, string>();
+        vi.stubGlobal('localStorage', {
+            getItem: (key: string) => storage.get(key) ?? null,
+            setItem: (key: string, value: string) => storage.set(key, value),
+            removeItem: (key: string) => storage.delete(key),
+        });
+        desktop(35001);
+        let answer: (response: Response) => void = () => { };
+        const asked = vi.fn(() => new Promise<Response>(resolve => { answer = resolve; }));
+        vi.stubGlobal('fetch', asked);
+
+        const outcome = omni.checkLogin('netease', 'qr-key').catch((thrown: unknown) => thrown);
+        await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+        abortLoginRequests();
+        expect(await outcome).toMatchObject({ name: 'AbortError' });
+
+        answer(Response.json({ code: 803, cookie: 'MUSIC_U=late-confirmation' }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(storage.has('online_provider:netease:cookie')).toBe(false);
     });
 });
 

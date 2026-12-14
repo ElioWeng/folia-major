@@ -784,12 +784,13 @@ export const omni = {
         kind: Exclude<OmniSearchKind, 'song'>,
         query: string,
         page: PageInput,
+        context?: ProviderSearchContext,
     ): Promise<OmniPage<OmniCollection>> {
         if (!omni.getProviderSearchKinds(providerId).includes(kind)) return emptyPage(page.offset);
         const search = requireOnlineMusicProvider(providerId).search!;
         const found = kind === 'album'
-            ? await search.searchAlbums!(query, page.limit, page.offset)
-            : await search.searchPlaylists!(query, page.limit, page.offset);
+            ? await search.searchAlbums!(query, page.limit, page.offset, context)
+            : await search.searchPlaylists!(query, page.limit, page.offset, context);
         // A provider names its own collections: one that answers with another's would open nowhere.
         return { ...found, items: found.items.filter(collection => collection.providerId === providerId) };
     },

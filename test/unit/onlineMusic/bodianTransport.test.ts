@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requestBodian } from '@/services/onlineMusic/bodian/bodianTransport';
+import { abortLoginRequests, LOGIN_REQUEST_LIMIT_MS, LoginRequestTimeout } from '@/services/onlineMusic/login/loginRequestLimit';
 import { describeBodianFailure } from '@/services/onlineMusic/bodian/bodianFailure';
 import { OnlineProviderError } from '@/types/onlineMusic';
 
@@ -104,5 +105,31 @@ describe('Bodian transport failures', () => {
         expect(error).toBeInstanceOf(OnlineRequestTimeout);
         expect(error).toMatchObject({ code: 'network' });
         vi.useRealTimers();
+    });
+
+    // 桌面登录和网页版一样套登录的 20 秒时限：桥不认 signal，过了时限只是不再等它，
+    // 主进程那边的请求照原样跑完，晚到的确认仍可能被主进程保留（bodianTransport 的注释）。
+    it('gives up on a hanging desktop sign-in check after the sign-in limit', async () => {
+        vi.useFakeTimers();
+        const bodianRequest = vi.fn(() => new Promise(() => undefined));
+        vi.stubGlobal('window', { electron: { bodianRequest } });
+
+        const outcome = rejectionOf(requestBodian('login_qr_check', { key: 'qr-key' }));
+        await vi.advanceTimersByTimeAsync(LOGIN_REQUEST_LIMIT_MS - 1);
+        expect(vi.getTimerCount()).toBe(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await outcome).toBeInstanceOf(LoginRequestTimeout);
+        expect(bodianRequest).toHaveBeenCalledWith('login_qr_check', { key: 'qr-key' });
+        expect(vi.getTimerCount()).toBe(0);
+        vi.useRealTimers();
+    });
+
+    // 登录被停下时桌面登录也不再等：当场以 AbortError 失败，不等桥回来。
+    it('stops waiting for a desktop sign-in check when the sign-in is stopped', async () => {
+        vi.stubGlobal('window', { electron: { bodianRequest: vi.fn(() => new Promise(() => undefined)) } });
+
+        const outcome = rejectionOf(requestBodian('login_qr_check', { key: 'qr-key' }));
+        abortLoginRequests();
+        expect(await outcome).toMatchObject({ name: 'AbortError' });
     });
 });
