@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 // 网易云 Node 代理（iad1）（api-ts/netease.ts）：白名单、query/cookie 透传、GET 重试一次、
 // POST 不重试、未知路径不转发。上游一律替身，不发真实请求。
 
-import { createNeteaseProxyHandler } from '../../../api-ts/netease';
+import { createNeteaseNodeHandler, createNeteaseProxyHandler } from '../../../api-ts/netease';
 
 const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
     status,
@@ -63,5 +63,27 @@ describe('netease node proxy', () => {
         }));
         expect(res.status).toBe(405);
         expect(fetchImpl).not.toHaveBeenCalled();
+    });
+    it('node adapter bridges (req, res) to the proxy core', async () => {
+        const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ code: 200 }), {
+            status: 200,
+            headers: { 'content-type': 'application/json', 'set-cookie': 'MUSIC_U=x; Path=/' },
+        }));
+        const handler = createNeteaseNodeHandler(createNeteaseProxyHandler(fetchImpl as never, 1000, undefined));
+        let status = 0;
+        let headers: Record<string, string | string[]> = {};
+        let body = '';
+        await handler(
+            { method: 'GET', url: '/api/netease?path=/cloudsearch&keywords=x', headers: { host: 'preview.example', cookie: 'a=1' } },
+            {
+                writeHead: (s, h) => { status = s; headers = h ?? {}; },
+                end: (b) => { body = typeof b === 'string' ? b : new TextDecoder().decode(b); },
+            },
+        );
+        expect(status).toBe(200);
+        expect(JSON.parse(body)).toEqual({ code: 200 });
+        expect(headers['set-cookie']).toEqual(['MUSIC_U=x; Path=/']);
+        const upstreamInit = (fetchImpl.mock.calls as unknown as [string, RequestInit][])[0][1];
+        expect(new Headers(upstreamInit.headers).get('cookie')).toBe('a=1');
     });
 });

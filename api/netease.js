@@ -230,4 +230,39 @@ export const createNeteaseProxyHandler = (fetchImpl = (input, init) => fetch(inp
         headers: responseHeaders,
     });
 };
-export default createNeteaseProxyHandler();
+/**
+ * Node Runtime 适配层：Vercel 的 Node 函数按 (req, res) 调用默认导出，
+ * 直接挂上面的 Web handler 会因 req.url 是相对路径、headers 没有 .get 而崩
+ * （2026-12-14 Preview 实测 FUNCTION_INVOCATION_FAILED）。这里把 Node 请求
+ * 拼成 Web Request 交给代理核心，再把 Response 写回 res；代理的安全设计
+ * （白名单/剥离/重试/透传）全在核心里，本层不增删语义。GET/OPTIONS 无 body，
+ * 非 GET 由核心直接 405，不读请求体。
+ */
+export const createNeteaseNodeHandler = (webHandler = createNeteaseProxyHandler()) => async (req, res) => {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(req.headers ?? {})) {
+        if (value === undefined)
+            continue;
+        headers.set(name, Array.isArray(value) ? value.join(name === 'cookie' ? '; ' : ', ') : value);
+    }
+    const host = headers.get('host') ?? 'localhost';
+    const request = new Request(`https://${host}${req.url ?? '/'}`, {
+        method: req.method ?? 'GET',
+        headers,
+    });
+    const response = await webHandler(request);
+    const responseHeaders = {};
+    response.headers.forEach((value, name) => {
+        if (name !== 'set-cookie')
+            responseHeaders[name] = value;
+    });
+    const setCookies = typeof response.headers.getSetCookie === 'function'
+        ? response.headers.getSetCookie()
+        : [];
+    if (setCookies.length > 0)
+        responseHeaders['set-cookie'] = setCookies;
+    res.writeHead(response.status, responseHeaders);
+    const body = await response.arrayBuffer();
+    res.end(body.byteLength > 0 ? new Uint8Array(body) : undefined);
+};
+export default createNeteaseNodeHandler();
