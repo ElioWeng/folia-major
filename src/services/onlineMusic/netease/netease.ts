@@ -54,11 +54,18 @@ export const NETEASE_SAME_ORIGIN_API_BASE = '/api/music-data';
 // 旧同源路径，只作下面映射的匹配字面量，客户端不再请求它。
 const LEGACY_SAME_ORIGIN_API_BASE = '/api/netease';
 
+// 同源代理转发的上游实例（api-ts/netease.ts 的 DEFAULT_NETEASE_UPSTREAM）。
+// 2026-12-15 部署后查线上包发现 Preview 的 VITE_NETEASE_API_BASE 实际是这个
+// 上游的绝对地址、不是旧同源路径：不映射的话浏览器直连上游域名、根本不走
+// 同源代理，改名对手机实测毫无作用。故把这个确切地址也映射为同源新路径
+// （后端不变，代理本就转发到它）；其他自建实例地址原样保留。
+const PROXY_UPSTREAM_ORIGIN = 'https://api-enhanced-pied-rho.vercel.app';
+
 /**
  * 把配置的 VITE_NETEASE_API_BASE 折算成实际请求地址：
  * 未配置时默认同源 /api/music-data；旧同源路径（带尾斜杠、首尾空白、或同源
- * 绝对地址的路径部分）映射为新路径——部署环境变量里可能还留着旧值
- * （2026-12-01 曾改），不改环境变量也要走新路径；其余值（桌面/本地的
+ * 绝对地址的路径部分）与代理上游的确切地址映射为新路径——部署环境变量里
+ * 可能还留着旧值（2026-12-01 曾改），不改环境变量也要走新路径；其余值（桌面/本地的
  * http://localhost:3000、Playwright 的 mock 地址、自建实例）原样保留，
  * 只去掉尾斜杠，免得拼出双斜杠。
  */
@@ -70,6 +77,9 @@ export const resolveNeteaseClientApiBase = (configured: string | null | undefine
     const url = new URL(value);
     if (url.pathname.replace(/\/+$/, '') === LEGACY_SAME_ORIGIN_API_BASE) {
       return `${url.origin}${NETEASE_SAME_ORIGIN_API_BASE}`;
+    }
+    if (url.origin === PROXY_UPSTREAM_ORIGIN && url.pathname.replace(/\/+$/, '') === '') {
+      return NETEASE_SAME_ORIGIN_API_BASE;
     }
   } catch {
     // 不是绝对地址：相对路径原样用。

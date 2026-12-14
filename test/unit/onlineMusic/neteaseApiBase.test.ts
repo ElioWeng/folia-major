@@ -36,6 +36,14 @@ describe('netease client api base', () => {
         expect(resolveNeteaseClientApiBase('/api/music-data/')).toBe('/api/music-data');
     });
 
+    it('maps the proxy upstream address itself to the same-origin path', async () => {
+        // Preview 的环境变量实际是这个上游绝对地址（2026-12-15 线上包核实）：
+        // 不映射浏览器就直连上游域名，不走同源代理。
+        const { resolveNeteaseClientApiBase } = await import('@/services/onlineMusic/netease/netease');
+        expect(resolveNeteaseClientApiBase('https://api-enhanced-pied-rho.vercel.app')).toBe('/api/music-data');
+        expect(resolveNeteaseClientApiBase('https://api-enhanced-pied-rho.vercel.app/')).toBe('/api/music-data');
+    });
+
     it('keeps local and mock absolute addresses untouched', async () => {
         const { resolveNeteaseClientApiBase } = await import('@/services/onlineMusic/netease/netease');
         expect(resolveNeteaseClientApiBase('http://localhost:3000')).toBe('http://localhost:3000');
