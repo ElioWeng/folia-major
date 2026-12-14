@@ -24,8 +24,8 @@ import {
 //   2. 开始：等上一轮的开始请求结算后才发（后端同一时间只允许一个码在建会话，并发的会被拒 409），等待期间又被
 //      取代就不发；拿到 key 时已被取代，就把这把 key keyed 归还。等上一轮最多等 20 秒（它可能已经被停掉、
 //      计时器被清掉又卡住），超时就放掉它、这一轮自己重新开始；整个开始阶段（等上一轮 + 自己发请求）
-//      最多 25 秒，超过就按「没有回应」结算失败：取码阶段永远不会无限转圈。扫码的开始请求连不上 / 没回应时
-//      自动重试一次（两次合计最多 35 秒）。
+//      最多 40 秒，超过就按「没有回应」结算失败：取码阶段永远不会无限转圈。扫码的开始请求连不上 / 没回应时
+//      自动重试一次（两次合计最多 55 秒）。
 //   3. 就绪：显示二维码；在浏览器里确认的当场打开登录的页面（provider 自己打开的除外，打不开说是一种情况，登录接着等）；
 //      声明了有效期的 provider 由前端计时（到期先停轮询并 keyed 取消，再报「已过期」）；
 //   4. 轮询：上一次结算后 2 秒才发下一次，不会重叠。网络层的瞬时失败（transient，码在平台那边仍有效）连续
@@ -63,19 +63,21 @@ export const PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS = LOGIN_REQUEST_LIMIT_MS;
 
 /**
  * 一轮登录的开始阶段（等上一轮 + 自己发请求）最多花多久：超过就按「没有回应」结算失败，界面显示
- * 失败、可重试。取码阶段超过这个时间必定结算，不会无限转圈。比等候上限多 5 秒，给自己的取码请求
- * 留出时间；登录时限改了它跟着改，始终比等候上限多 5 秒。
+ * 失败、可重试。取码阶段超过这个时间必定结算，不会无限转圈。取码是串行的两步（要 key、生成
+ * 二维码图片），每步各有登录请求的 20 秒时限，阶段上限给满两步的 40 秒：旧的 25 秒会在慢网络
+ * 下把第二步拦腰截断（2026-12-14 中国移动 5G 实测转约 21 秒还没出码）。登录请求时限改了它
+ * 跟着改，始终是两步的和。
  */
-export const PROVIDER_LOGIN_START_PHASE_LIMIT_MS = PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS + 5_000;
+export const PROVIDER_LOGIN_START_PHASE_LIMIT_MS = LOGIN_REQUEST_LIMIT_MS * 2;
 
 /**
  * 扫码登录的开始请求连不上 / 没回应时自动重试一次，整个取码阶段（两次尝试合计）最多这么久：
- * 第一次快速失败，第二次仍有完整的开始阶段预算；第一次等满 20 秒请求时限或 25 秒阶段上限
- * 才失败，第二次只剩总上限减已用时间（10–15 秒，正常取码约 5 秒够用），不把转圈拖到 50 秒。
- * 剩余不足 PROVIDER_LOGIN_START_AUTO_RETRY_MIN_MS 就不再重试。在浏览器里确认的登录不自动
- * 重试（开始请求可能已经打开了页面）。
+ * 阶段上限 40 秒再加 15 秒。第一次快速失败，第二次仍有完整的开始阶段预算；第一次等满
+ * 40 秒阶段上限才失败，第二次只剩 15 秒（正常取码约 5 秒够用，慢网络也还有一搏），不把
+ * 转圈拖到 80 秒。剩余不足 PROVIDER_LOGIN_START_AUTO_RETRY_MIN_MS 就不再重试。在浏览器里
+ * 确认的登录不自动重试（开始请求可能已经打开了页面）。
  */
-export const PROVIDER_LOGIN_START_TOTAL_LIMIT_MS = 35_000;
+export const PROVIDER_LOGIN_START_TOTAL_LIMIT_MS = PROVIDER_LOGIN_START_PHASE_LIMIT_MS + 15_000;
 export const PROVIDER_LOGIN_START_AUTO_RETRY_MIN_MS = 5_000;
 
 /** idle：还没开始过；loading：正在开始；其余是平台报的状态。 */
@@ -93,6 +95,10 @@ export type ProviderLoginSessionSnapshot = Readonly<{
     inBrowser: boolean;
     /** 二维码图片地址；还没拿到、或者在浏览器里确认时为空串。 */
     codeImage: string;
+    /** 开始阶段走到第几次尝试（1 起，自动重试后是 2）；还没开始过为 0。界面据此说进度。 */
+    startAttempt: number;
+    /** 这一轮开始阶段从什么时刻算起（注入时钟的毫秒）；还没开始过为 0。界面据此算已等秒数。 */
+    startStartedAt: number;
     /** 这一次登录的页面能不能再打开一次（provider 自己打开的不能）。 */
     canReopenLoginPage: boolean;
     /** 诊断报告 `failure:` 那一行的形态；没扫就过期、auth 能力缺失都不算，为 null。 */
@@ -189,6 +195,8 @@ const INITIAL_SNAPSHOT: ProviderLoginSessionSnapshot = Object.freeze({
     phase: 'idle',
     inBrowser: false,
     codeImage: '',
+    startAttempt: 0,
+    startStartedAt: 0,
     canReopenLoginPage: true,
     failureKind: null,
     failure: null,
@@ -202,6 +210,8 @@ const sameSnapshot = (a: ProviderLoginSessionSnapshot, b: ProviderLoginSessionSn
     && a.phase === b.phase
     && a.inBrowser === b.inBrowser
     && a.codeImage === b.codeImage
+    && a.startAttempt === b.startAttempt
+    && a.startStartedAt === b.startStartedAt
     && a.canReopenLoginPage === b.canReopenLoginPage
     && a.failureKind === b.failureKind
     && a.failure === b.failure
@@ -599,6 +609,7 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
         const roundStartedAt = clock.now();
         let started: { key: string; imageUrl: string } | null = null;
         for (let attempt = 0; attempt < 2 && started === null; attempt += 1) {
+            if (attempt > 0 && isCurrent(round)) update({ startAttempt: attempt + 1 });
             const phaseStartedAt = clock.now();
             const phaseLimitMs = Math.min(
                 PROVIDER_LOGIN_START_PHASE_LIMIT_MS,
@@ -668,6 +679,8 @@ export const createProviderLoginSession = (deps: ProviderLoginSessionDeps): Prov
             phase: 'loading',
             inBrowser,
             codeImage: '',
+            startAttempt: 1,
+            startStartedAt: meta.startedAt,
             canReopenLoginPage: true,
             failureKind: null,
             failure: null,

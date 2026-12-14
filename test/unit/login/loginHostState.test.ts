@@ -39,7 +39,7 @@ const deferred = <T>(): Deferred<T> => {
 const settle = async () => { for (let turn = 0; turn < 5; turn += 1) await Promise.resolve(); };
 
 const sessionOf = (providerId: string, phase: LibraryLoginPhase): LibraryLoginSessionSnapshot => ({
-    id: 1, providerId, phase, methods: [], selectedMethodId: null, inBrowser: false, codeImage: '', canReopenLoginPage: true,
+    id: 1, providerId, phase, methods: [], selectedMethodId: null, inBrowser: false, codeImage: '', startAttempt: 1, startStartedAt: 0, canReopenLoginPage: true,
     failure: null, selfCheck: null, localService: { available: false, failed: false, error: null, restarting: false }, texts: null,
     checksAfterLogin: false,
 });

@@ -2014,6 +2014,7 @@ export default {
   },
   "search": {
     "placeholder": "Tìm bài hát...",
+    "waiting": "Đang tìm kiếm… đã chờ {{seconds}} giây",
     "sourceNetease": "NetEase",
     "sourceLocal": "Nội bộ",
     "sourceNavidrome": "Navidrome",
@@ -2331,6 +2332,7 @@ export default {
     "restartBackend": "Khởi động lại backend",
     "restartingBackend": "Đang khởi động lại…",
     "retryQr": "Làm mới mã QR",
+    "qrCodeWaiting": "Đang lấy mã QR… đã chờ {{seconds}} giây (lần thử {{attempt}})",
     "qrTipsTitle": "Gợi ý khắc phục",
     "qrTipRestart": "Khởi động lại Folia rồi quét lại.",
     "qrTipSwitchNetwork": "Đổi mạng khác (như điểm phát sóng di động) rồi khởi động lại Folia.",

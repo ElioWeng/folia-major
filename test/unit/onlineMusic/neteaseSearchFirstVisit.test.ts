@@ -63,9 +63,11 @@ describe('netease first-visit search', () => {
     it('fails a first-visit search whose registration answered without a cookie and whose search came back empty', async () => {
         // 注册回了没有 cookie 的回答（不是超时）：搜歌照发，但发出去时没有身份；它回了
         // 200 空结果——这不是“真的没歌”，搜歌失败，搜索页给报错和重试。
-        // 空结果先换旧搜索接口重试一次（重试前又试了一次注册，仍没身份），重试也空
-        // 且没身份，才失败。
+        // 空结果先扔掉（本就没有的）匿名身份重新注册再搜，仍没身份；再换旧搜索接口
+        // 重试（路上又试了一次注册，仍没身份），也空且没身份，才失败。
         vi.mocked(fetch)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200 }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, result: { songs: [], songCount: 0 } }) as never)
             .mockResolvedValueOnce(mockJsonResponse({ code: 200 }) as never)
             .mockResolvedValueOnce(mockJsonResponse({ code: 200, result: { songs: [], songCount: 0 } }) as never)
             .mockResolvedValueOnce(mockJsonResponse({ code: 200 }) as never)
@@ -74,8 +76,8 @@ describe('netease first-visit search', () => {
         const error = await rejectionOf(neteaseProvider.search!.searchSongs('再见', 30, 0));
 
         expect(error).toMatchObject({ code: 'unavailable' });
-        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(4);
-        expect(String(vi.mocked(fetch).mock.calls[3]?.[0])).toContain('/search?');
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(6);
+        expect(String(vi.mocked(fetch).mock.calls[5]?.[0])).toContain('/search?');
     });
 
     it('still answers a first-visit search whose registration failed but whose search came back with songs', async () => {
@@ -118,11 +120,13 @@ describe('netease first-visit search', () => {
         expect(error).toMatchObject({ code: 'unavailable' });
     });
 
-    it('answers a first-visit search whose cloudsearch came back empty but whose retry found songs', async () => {
-        // 2026-12-11 手机实测的形态：带身份的 cloudsearch 回 0 条，旧搜索接口有歌。
+    it('answers a search whose cloudsearch came back empty but whose fresh identity found songs', async () => {
+        // 2026-12-11 / 2026-12-14 手机实测的形态：带身份的 cloudsearch 回 0 条。
+        // 扔掉旧匿名身份、重新注册后同一词有歌，旧搜索接口不用再问；新身份存下来。
         vi.mocked(fetch)
-            .mockResolvedValueOnce(mockJsonResponse({ code: 200, cookie: 'MUSIC_A=fresh-anon' }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, cookie: 'MUSIC_A=stale-anon' }) as never)
             .mockResolvedValueOnce(mockJsonResponse({ code: 200, result: { songCount: 0 } }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, cookie: 'MUSIC_A=fresh-anon' }) as never)
             .mockResolvedValueOnce(mockJsonResponse({
                 code: 200,
                 result: { songs: [rawSong], songCount: 352 },
@@ -132,21 +136,25 @@ describe('netease first-visit search', () => {
 
         expect(page.items).toHaveLength(1);
         expect(page.total).toBe(352);
-        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(3);
-        expect(String(vi.mocked(fetch).mock.calls[2]?.[0])).toContain('/search?');
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(4);
+        expect(String(vi.mocked(fetch).mock.calls[2]?.[0])).toContain('/register/anonimous');
+        expect(String(vi.mocked(fetch).mock.calls[3]?.[0])).toContain('/cloudsearch?');
+        expect(decodeURIComponent(String(vi.mocked(fetch).mock.calls[3]?.[0]))).toContain('MUSIC_A=fresh-anon');
     });
 
     it('still answers a real empty search as no results when the session was already stored', async () => {
         setup('mock-anon-cookie');
-        vi.mocked(fetch).mockResolvedValue(mockJsonResponse({
-            code: 200,
-            result: { songs: [], songCount: 0 },
-        }) as never);
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, result: { songs: [], songCount: 0 } }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, cookie: 'MUSIC_A=fresh-anon' }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, result: { songs: [], songCount: 0 } }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, result: { songCount: 0 } }) as never);
 
         const page = await neteaseProvider.search!.searchSongs('zzzqqqxxyywwvvuu', 30, 0);
 
         expect(page).toMatchObject({ items: [], total: 0, hasMore: false, nextOffset: 0 });
-        // 身份现成，注册没发；空结果换旧接口重试了一次，两次都空才是真的没歌。
-        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
+        // 空结果换新匿名身份再搜、再换旧接口确认，三次都空才是真的没歌。
+        expect(vi.mocked(fetch)).toHaveBeenCalledTimes(4);
+        expect(String(vi.mocked(fetch).mock.calls[1]?.[0])).toContain('/register/anonimous');
     });
 });

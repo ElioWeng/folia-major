@@ -284,8 +284,10 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
       let anonCookie = readProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie']);
       if (!anonCookie && !endpoint.startsWith('/register/anonimous')) {
         try {
-          // The registration is part of the request it is made for: it gets the same limit.
-          const register = (signal?: AbortSignal) => fetch(`${base}/register/anonimous?timestamp=${Date.now()}`, signal ? { signal } : undefined).then(r => r.json());
+          // The registration is part of the request it is made for: it gets the same limit,
+          // and the caller's own abort (`options.signal`) stops it too.
+          const register = (signal?: AbortSignal) => fetch(`${base}/register/anonimous?timestamp=${Date.now()}`,
+            { signal: signal ? eitherSignal(options.signal, signal) : options.signal }).then(r => r.json());
           const anonRes = await (limit === 'search'
             ? withOnlineRequestLimit(register, searchBudgetMs ?? NETEASE_SEARCH_REQUEST_LIMIT_MS)
             : limit === 'lyrics'
@@ -293,8 +295,12 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
             : limit === 'home'
             ? withOnlineRequestLimit(register, NETEASE_HOME_REQUEST_LIMIT_MS)
             : limit === 'online' ? withOnlineRequestLimit(register, NETEASE_ONLINE_REQUEST_LIMIT_MS) : register());
+          // Aborted while registering (the caller no longer needs this search): the fresh
+          // identity is not written, so a lost race leaves no side effect behind.
+          options.signal?.throwIfAborted();
           if (anonRes && typeof anonRes.cookie === 'string' && anonRes.cookie) {
             anonCookie = anonRes.cookie;
+            anonymousIdentityWriteCount += 1;
             writeProviderSessionValue('netease', 'anonymous_cookie', anonRes.cookie);
           }
         } catch (e) {
@@ -311,6 +317,9 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
           // and so fails after both limits): those are a song's address or a collection's
           // tracks, and this fix does not touch them.
           if ((limit === 'lyrics' || limit === 'search' || limit === 'home') && e instanceof OnlineRequestTimeout) throw e;
+          // The caller's abort is not a registration failure to shrug off: the request it
+          // was registering for is not wanted any more either.
+          if (options.signal?.aborted) throw e;
           console.warn('Failed to fetch anonymous cookie', e);
         }
       }
@@ -328,7 +337,7 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
   const send = async (signal?: AbortSignal) => {
     let res: Response;
     try {
-      res = await fetch(finalUrl, { ...defaultOptions, credentials: 'include', ...(signal ? { signal: eitherSignal(options.signal, signal) } : {}) });
+      res = await fetch(finalUrl, { ...defaultOptions, credentials: 'include', signal: signal ? eitherSignal(options.signal, signal) : options.signal });
     } catch (error) {
       // The API itself could not be reached (the local backend has exited, a remote API is down): not a
       // failure of NetEase's. The error names the route, keeps the fetch's own error as its cause, and
@@ -364,7 +373,11 @@ const fetchWithCreds = async (endpoint: string, options: RequestInit = {}, limit
     : limit === 'home' ? withOnlineRequestLimit(send, NETEASE_HOME_REQUEST_LIMIT_MS)
     : limit === 'online' ? withOnlineRequestLimit(send, NETEASE_ONLINE_REQUEST_LIMIT_MS) : send());
 
-  if (!storedCookie && cookieToUse && (data?.code === 301 || data?.code === 401 || data?.code === 403)) {
+  // Only the identity this request actually carried may be dropped: a concurrent
+  // search may have refreshed it meanwhile, and its fresh identity is not this
+  // answer's to delete.
+  if (!storedCookie && cookieToUse && (data?.code === 301 || data?.code === 401 || data?.code === 403)
+    && readProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie']) === cookieToUse) {
     removeProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie']);
   }
 
@@ -829,6 +842,15 @@ const getProcessedLyricPayload = (response: any) => {
   return { type: 'netease' as const, ...response };
 };
 
+// Bumped by every anonymous-identity refresh begun in this page; a refresh's
+// restore step runs only while it is still the latest one (see below).
+let anonymousIdentityRefreshGeneration = 0;
+// Bumped whenever a registration writes a fresh anonymous identity. A refresh's
+// restore step compares it with the value at its start: if a fresh identity was
+// written since — even if a 301/401/403 answer then deleted it again — the
+// suspected previous identity must not come back.
+let anonymousIdentityWriteCount = 0;
+
 export const neteaseApi = {
   // --- Login ---
   // The cookie is read here, before the first wait: the caller drops it as soon as this is called.
@@ -1080,10 +1102,47 @@ export const neteaseApi = {
   getUnavailableSongReplacement,
 
   // --- Search ---
+  // Begin refreshing the anonymous identity: snapshot the stored one and drop it, so the
+  // next request registers a fresh one. Answers the restore step for afterwards, or null
+  // when there is nothing to refresh: while a sign-in cookie is stored this touches
+  // nothing at all (requests carry the sign-in, so a fresh anonymous identity would not
+  // be used, and the sign-in itself is never touched here), and an already-aborted
+  // caller (the loser of a fallback race) causes no churn either.
+  //
+  // The restore step puts the snapshot back only where no fresh identity was written in
+  // the meantime — the refresh's registration failed, answered without a cookie, or the
+  // ask failed before one landed — so a failed refresh does not leave the next search
+  // identity-less. A fresh identity that did land (or another search's, written meanwhile)
+  // is kept. The anonymous cookie is not an account credential
+  // (dev/dedicatus/credentialWriters.mjs), and its value is never logged.
+  beginAnonymousIdentityRefresh: (signal?: AbortSignal): (() => void) | null => {
+    if (signal?.aborted) return null;
+    if (readProviderSessionValue('netease', 'cookie', ['netease_cookie'])) return null;
+    const previous = readProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie']);
+    removeProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie']);
+    // A concurrent search refreshing too (the search page and the Soda tab's
+    // fallback can both ask) supersedes this refresh: its restore step must not
+    // write the suspected identity back over the other's work.
+    anonymousIdentityRefreshGeneration += 1;
+    const generation = anonymousIdentityRefreshGeneration;
+    const writesAtStart = anonymousIdentityWriteCount;
+    return () => {
+      if (!previous) return;
+      if (generation !== anonymousIdentityRefreshGeneration) return;
+      if (anonymousIdentityWriteCount !== writesAtStart) return;
+      if (readProviderSessionValue('netease', 'cookie', ['netease_cookie'])) return;
+      if (readProviderSessionValue('netease', 'anonymous_cookie', ['netease_anonymous_cookie'])) return;
+      writeProviderSessionValue('netease', 'anonymous_cookie', previous);
+      console.log('[Netease] The fresh anonymous identity did not take; the previous one is restored');
+    };
+  },
+
   // `type`: 1 songs (the default, left out of the URL), 10 albums, 1000 playlists.
-  cloudSearch: async (keywords: string, limit = 30, offset = 0, type: 1 | 10 | 1000 = 1): Promise<NeteaseSearchAnswer> => {
+  // `budgetMs` caps the anonymous registration and the request together, as
+  // `legacySearch`'s does, for the provider's empty-result retry under its total cap.
+  cloudSearch: async (keywords: string, limit = 30, offset = 0, type: 1 | 10 | 1000 = 1, budgetMs?: number, signal?: AbortSignal): Promise<NeteaseSearchAnswer> => {
     const typeParam = type === 1 ? '' : `&type=${type}`;
-    const res = await fetchWithCreds(`/cloudsearch?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}${typeParam}`, {}, 'search') as NeteaseSearchAnswer;
+    const res = await fetchWithCreds(`/cloudsearch?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}${typeParam}`, { signal }, 'search', budgetMs) as NeteaseSearchAnswer;
     if (res.result && type === 1) {
       res.result.songs = mergeSongsWithPrivileges(res.result.songs, res.result.privileges ?? res.privileges);
     }
@@ -1096,8 +1155,8 @@ export const neteaseApi = {
   // has songs (2026-12-11, China Mobile 5G: "一句再见" empty after about 14 s while
   // the backend answered 352), the older route is a second, independent upstream
   // path for the same query. `budgetMs` caps registration plus request together.
-  legacySearch: async (keywords: string, limit = 30, offset = 0, budgetMs?: number): Promise<NeteaseSearchAnswer> => {
-    const res = await fetchWithCreds(`/search?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}&type=1`, {}, 'search', budgetMs) as NeteaseSearchAnswer;
+  legacySearch: async (keywords: string, limit = 30, offset = 0, budgetMs?: number, signal?: AbortSignal): Promise<NeteaseSearchAnswer> => {
+    const res = await fetchWithCreds(`/search?keywords=${encodeURIComponent(keywords)}&limit=${limit}&offset=${offset}&type=1`, { signal }, 'search', budgetMs) as NeteaseSearchAnswer;
     if (res.result) {
       res.result.songs = mergeSongsWithPrivileges(res.result.songs, res.result.privileges ?? res.privileges);
     }

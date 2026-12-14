@@ -7,6 +7,7 @@ import { omni } from '../../../services/onlineMusic/omni';
 import { extractShareTarget } from '../../../services/trackPlayService';
 import SearchResultsList from '../search/SearchResultsList';
 import type { QishuiSearch } from './useQishuiSearch';
+import { useElapsedSeconds } from '../../../hooks/useElapsedSeconds';
 
 // Qishui on the web: the pasted-link entry on the search page. No bridge here,
 // so a pasted share link (or a bare track id) resolves through `/api/track`
@@ -101,6 +102,8 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
 }) => {
     const { t } = useTranslation();
     const { submitted, results, source, isSearching, error, shareError, scrollTop, setScrollTop, searched, runSearch } = search;
+    // 搜歌进度：和搜索页一致，转圈之外说已等秒数。
+    const searchWaitSeconds = useElapsedSeconds(isSearching, undefined, submitted);
 
     return (
         <div className="flex h-full flex-col gap-4">
@@ -115,12 +118,13 @@ export const QishuiTabBody: React.FC<QishuiTabBodyProps> = ({
             ) : null}
             <div className="min-h-0 flex-1">
                 {isSearching ? (
-                    <div className="flex h-full items-center justify-center">
+                    <div className="flex h-full flex-col items-center justify-center gap-4">
                         <div className="search-loader" role="status" aria-label={t('localMusic.searching')}>
                             <i />
                             <i />
                             <i />
                         </div>
+                        <p className="text-sm font-semibold tabular-nums opacity-60">{t('search.waiting', { seconds: searchWaitSeconds })}</p>
                     </div>
                 ) : error === 'failed' && results.length === 0 ? (
                     <div className="flex h-full flex-col items-center justify-center gap-6 text-center">

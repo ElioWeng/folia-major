@@ -771,11 +771,12 @@ describe('providerLoginSession · serial starts, transient checks and the self-c
 });
 
 describe('providerLoginSession · the start phase always settles', () => {
-    // 取码阶段的上限：等上一轮最多 20 秒，整个开始阶段最多 25 秒。上一轮的请求可能已经被停掉
+    // 取码阶段的上限：等上一轮最多 20 秒，整个开始阶段最多 40 秒（串行两步各 20 秒）。上一轮的请求可能已经被停掉
     // （stop() 清掉了它的计时器、底层请求又卡住），无限等它会让登录窗口一直转圈。
     it('keeps the wait and phase limits tied to the sign-in request limit', () => {
         expect(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS).toBe(LOGIN_REQUEST_LIMIT_MS);
-        expect(PROVIDER_LOGIN_START_PHASE_LIMIT_MS).toBe(PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS + 5_000);
+        expect(PROVIDER_LOGIN_START_PHASE_LIMIT_MS).toBe(LOGIN_REQUEST_LIMIT_MS * 2);
+        expect(PROVIDER_LOGIN_START_TOTAL_LIMIT_MS).toBe(PROVIDER_LOGIN_START_PHASE_LIMIT_MS + 15_000);
     });
 
     it('restarts when the previous request is stranded by a stop, and shows the code instead of spinning forever', async () => {
@@ -795,7 +796,7 @@ describe('providerLoginSession · the start phase always settles', () => {
         expect(session.getSnapshot()).toMatchObject({ phase: 'waiting', codeImage: 'qr-2.png' });
     });
 
-    it('settles a start whose previous and own requests both hang: no-answer within 25 s, with a retry', async () => {
+    it('settles a start whose previous and own requests both hang: no-answer within the 55 s total limit, with a retry', async () => {
         const first = deferred<{ key: string; imageUrl: string }>();
         const second = deferred<{ key: string; imageUrl: string }>();
         auth.startLogin.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
@@ -806,7 +807,7 @@ describe('providerLoginSession · the start phase always settles', () => {
         // 等上一轮超时后新一轮自己重新开始：取码请求发出去了。
         expect(auth.startLogin).toHaveBeenCalledTimes(2);
         await manual.advance(PROVIDER_LOGIN_START_PHASE_LIMIT_MS - PROVIDER_LOGIN_PENDING_CREATE_WAIT_MS);
-        // 没回应自动重试一次：等自己的在途请求到总上限（35 秒）仍没结算，才报失败。
+        // 没回应自动重试一次：等自己的在途请求到总上限（55 秒）仍没结算，才报失败。
         await manual.advance(PROVIDER_LOGIN_START_TOTAL_LIMIT_MS - PROVIDER_LOGIN_START_PHASE_LIMIT_MS);
         await retry.settled;
         expect(session.getSnapshot()).toMatchObject({
@@ -815,12 +816,12 @@ describe('providerLoginSession · the start phase always settles', () => {
             failure: { case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } },
         });
         expect(manual.pendingTimers()).toBe(0);
-        // 时间线里记下的秒数是重试预算实际被等的 10 秒（总上限 35 秒减第一次的 25 秒）。
+        // 时间线里记下的秒数是重试预算实际被等的 15 秒（总上限 55 秒减第一次的 40 秒）。
         const startError = log.mock.calls.find(call => call[1] === 'start:error');
-        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 10 s' });
+        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 15 s' });
     });
 
-    it('settles a start whose own request never answers within the 35 s total limit, as no-answer', async () => {
+    it('settles a start whose own request never answers within the 55 s total limit, as no-answer', async () => {
         const first = deferred<{ key: string; imageUrl: string }>();
         auth.startLogin.mockReturnValueOnce(first.promise);
         const session = createSession();
@@ -833,9 +834,22 @@ describe('providerLoginSession · the start phase always settles', () => {
             failure: { case: { id: 'no-answer', kind: 'B', action: 'refresh-code' }, facts: { step: 'start' } },
         });
         expect(manual.pendingTimers()).toBe(0);
-        // 时间线里记下的秒数是重试预算的 10 秒（总上限 35 秒减第一次的 25 秒）。
+        // 时间线里记下的秒数是重试预算的 15 秒（总上限 55 秒减第一次的 40 秒）。
         const startError = log.mock.calls.find(call => call[1] === 'start:error');
-        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 10 s' });
+        expect(startError?.[2]).toMatchObject({ message: 'The sign-in request was not answered in 15 s' });
+    });
+
+    it('reports the start attempt and start time for the waiting progress text', async () => {
+        const first = deferred<{ key: string; imageUrl: string }>();
+        auth.startLogin.mockReturnValueOnce(first.promise);
+        const session = createSession();
+        const ticket = session.start('netease');
+        expect(session.getSnapshot()).toMatchObject({
+            phase: 'loading', startAttempt: 1, startStartedAt: 1_700_000_000_000,
+        });
+        first.resolve({ key: 'qr-key-1', imageUrl: 'qr-1.png' });
+        await ticket.settled;
+        expect(session.getSnapshot()).toMatchObject({ phase: 'waiting', startAttempt: 1 });
     });
 
     it('retries a QR start that fails fast, once, and shows the code from the retry', async () => {
@@ -845,7 +859,7 @@ describe('providerLoginSession · the start phase always settles', () => {
         const session = createSession();
         await session.start('netease').settled;
         expect(auth.startLogin).toHaveBeenCalledTimes(2);
-        expect(session.getSnapshot()).toMatchObject({ phase: 'waiting', codeImage: 'qr-2.png', failure: null });
+        expect(session.getSnapshot()).toMatchObject({ phase: 'waiting', codeImage: 'qr-2.png', failure: null, startAttempt: 2 });
         expect(log.mock.calls.some(call => call[1] === 'start:retry')).toBe(true);
     });
 
@@ -866,7 +880,7 @@ describe('providerLoginSession · the start phase always settles', () => {
             .mockResolvedValueOnce({ key: 'qr-key-2', imageUrl: 'qr-2.png' });
         const session = createSession();
         const ticket = session.start('netease');
-        // 要码请求卡住，20 秒请求时限到点失败；重试预算还剩 15 秒，第二次拿到码。
+        // 要码请求卡住，20 秒请求时限到点失败；重试预算还剩 35 秒，第二次拿到码。
         await manual.advance(LOGIN_REQUEST_LIMIT_MS);
         first.reject(new LoginRequestTimeout());
         await ticket.settled;

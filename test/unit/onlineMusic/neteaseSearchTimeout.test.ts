@@ -137,3 +137,90 @@ describe('netease cloudSearch timeout', () => {
         expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain('/cloudsearch?keywords=%E4%B8%80%E5%8F%A5%E5%86%8D%E8%A7%81');
     });
 });
+
+describe('netease beginAnonymousIdentityRefresh', () => {
+    beforeEach(() => setup(null));
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+    });
+
+    const storageWith = (entries: Record<string, string>) => {
+        const store = new Map(Object.entries(entries));
+        vi.stubGlobal('localStorage', {
+            getItem: vi.fn((key: string) => store.get(key) ?? null),
+            setItem: vi.fn((key: string, value: string) => { store.set(key, value); }),
+            removeItem: vi.fn((key: string) => { store.delete(key); }),
+        });
+        return store;
+    };
+
+    it('drops only the anonymous identity when no sign-in is stored', async () => {
+        const store = storageWith({
+            'online_provider:netease:anonymous_cookie': 'anon-old',
+            netease_anonymous_cookie: 'anon-legacy',
+        });
+        const { neteaseApi } = await import('@/services/onlineMusic/netease/netease');
+
+        expect(neteaseApi.beginAnonymousIdentityRefresh()).toBeTypeOf('function');
+        expect(store.has('online_provider:netease:anonymous_cookie')).toBe(false);
+        expect(store.has('netease_anonymous_cookie')).toBe(false);
+    });
+
+    it('restores the previous identity when no fresh one was written', async () => {
+        const store = storageWith({ 'online_provider:netease:anonymous_cookie': 'anon-old' });
+        const { neteaseApi } = await import('@/services/onlineMusic/netease/netease');
+
+        const restore = neteaseApi.beginAnonymousIdentityRefresh();
+        expect(store.has('online_provider:netease:anonymous_cookie')).toBe(false);
+        restore?.();
+        expect(store.get('online_provider:netease:anonymous_cookie')).toBe('anon-old');
+    });
+
+    it('keeps a fresh identity that was written meanwhile', async () => {
+        const store = storageWith({ 'online_provider:netease:anonymous_cookie': 'anon-old' });
+        const { neteaseApi } = await import('@/services/onlineMusic/netease/netease');
+
+        const restore = neteaseApi.beginAnonymousIdentityRefresh();
+        store.set('online_provider:netease:anonymous_cookie', 'anon-fresh');
+        restore?.();
+        expect(store.get('online_provider:netease:anonymous_cookie')).toBe('anon-fresh');
+    });
+
+    it('touches nothing while a sign-in cookie is stored', async () => {
+        const store = storageWith({
+            'online_provider:netease:cookie': 'sign-in',
+            'online_provider:netease:anonymous_cookie': 'anon-old',
+        });
+        const { neteaseApi } = await import('@/services/onlineMusic/netease/netease');
+
+        expect(neteaseApi.beginAnonymousIdentityRefresh()).toBeNull();
+        expect(store.get('online_provider:netease:cookie')).toBe('sign-in');
+        expect(store.get('online_provider:netease:anonymous_cookie')).toBe('anon-old');
+    });
+
+    it('touches nothing for an already-aborted caller', async () => {
+        const store = storageWith({ 'online_provider:netease:anonymous_cookie': 'anon-old' });
+        const { neteaseApi } = await import('@/services/onlineMusic/netease/netease');
+        const controller = new AbortController();
+        controller.abort();
+
+        expect(neteaseApi.beginAnonymousIdentityRefresh(controller.signal)).toBeNull();
+        expect(store.get('online_provider:netease:anonymous_cookie')).toBe('anon-old');
+    });
+
+    it('does not resurrect the previous identity after a fresh one was written and then refused', async () => {
+        const store = storageWith({ 'online_provider:netease:anonymous_cookie': 'anon-old' });
+        vi.mocked(fetch)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 200, cookie: 'anon-fresh' }) as never)
+            .mockResolvedValueOnce(mockJsonResponse({ code: 403 }) as never);
+        const { neteaseApi } = await import('@/services/onlineMusic/netease/netease');
+
+        const restore = neteaseApi.beginAnonymousIdentityRefresh();
+        await neteaseApi.cloudSearch('一句再见');
+        // 新身份写进去过、又被 403 回答删掉：旧身份不许回来污染随后的重试。
+        expect(store.has('online_provider:netease:anonymous_cookie')).toBe(false);
+        restore?.();
+        expect(store.has('online_provider:netease:anonymous_cookie')).toBe(false);
+    });
+});

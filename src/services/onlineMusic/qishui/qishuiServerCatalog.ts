@@ -23,6 +23,8 @@ export interface QishuiServerRecommendClientOptions {
     fetchImpl?: typeof fetch;
     /** Wait cap in milliseconds; defaults to QISHUI_RECOMMEND_CLIENT_TIMEOUT_MS. */
     timeoutMs?: number;
+    /** Aborts the read early when the answer is no longer needed (a lost fallback race). */
+    signal?: AbortSignal;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -95,6 +97,9 @@ const readEndpoint = async (
     const timeoutMs = options.timeoutMs ?? QISHUI_RECOMMEND_CLIENT_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const abortFromCaller = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    else options.signal?.addEventListener('abort', abortFromCaller, { once: true });
     try {
         const headers = qishuiCookieHeader();
         const response = await fetchImpl(url, { signal: controller.signal, ...(headers ? { headers } : {}) });
@@ -125,6 +130,7 @@ const readEndpoint = async (
         throw new OnlineProviderError('network', 'Qishui did not answer', 'qishui');
     } finally {
         clearTimeout(timer);
+        options.signal?.removeEventListener('abort', abortFromCaller);
     }
 };
 

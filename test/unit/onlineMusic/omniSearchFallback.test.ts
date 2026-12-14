@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // test/unit/onlineMusic/omniSearchFallback.test.ts
 // `omni.searchProviderSongsWithFallback`: one provider's search, with the first
@@ -144,5 +144,99 @@ describe('omni.searchProviderSongsWithFallback', () => {
         const result = await omni.searchProviderSongsWithFallback(PRIMARY_ID as OnlineMusicProvider['id'], '起风了', { limit: 20, offset: 0 });
         expect(result.providerId).toBe(THIRD_ID);
         expect(result.page.items).toHaveLength(1);
+    });
+});
+
+describe('omni.searchProviderSongsWithFallback with fallbackAfterMs', () => {
+    const deferredPage = () => {
+        let resolve!: (page: { items: UnifiedSong[]; hasMore: boolean; nextOffset: number }) => void;
+        const promise = new Promise<{ items: UnifiedSong[]; hasMore: boolean; nextOffset: number }>(res => { resolve = res; });
+        return { promise, resolve };
+    };
+
+    afterEach(() => vi.useRealTimers());
+
+    it('asks the fallback after the head start and takes its songs while the primary still waits', async () => {
+        vi.useFakeTimers();
+        const primary = deferredPage();
+        let primarySignal: AbortSignal | undefined;
+        const fallbackSearch = vi.fn(async () => ({ items: [song(FALLBACK_ID)], hasMore: false, nextOffset: 1 }));
+        registerPair({
+            searchSongs: (_query, _limit, _offset, context) => { primarySignal = context?.signal; return primary.promise; },
+        }, { searchSongs: fallbackSearch });
+
+        const pending = omni.searchProviderSongsWithFallback(
+            PRIMARY_ID as OnlineMusicProvider['id'], '起风了', { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: 3_000 });
+        await vi.advanceTimersByTimeAsync(2_999);
+        expect(fallbackSearch).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fallbackSearch).toHaveBeenCalledTimes(1);
+
+        const result = await pending;
+        expect(result.providerId).toBe(FALLBACK_ID);
+        expect(result.page.items).toHaveLength(1);
+        expect(result.primaryError).toBeUndefined();
+        // The loser is aborted, so its request and side effects stop in the background.
+        expect(primarySignal?.aborted).toBe(true);
+        // The primary answering late and empty changes nothing and rejects nothing.
+        primary.resolve({ items: [], hasMore: false, nextOffset: 0 });
+        await vi.advanceTimersByTimeAsync(0);
+    });
+
+    it('still takes a slow primary answer when the fallback found nothing', async () => {
+        vi.useFakeTimers();
+        const primary = deferredPage();
+        registerPair(
+            { searchSongs: () => primary.promise },
+            { searchSongs: emptySearch },
+        );
+
+        const pending = omni.searchProviderSongsWithFallback(
+            PRIMARY_ID as OnlineMusicProvider['id'], '起风了', { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: 3_000 });
+        await vi.advanceTimersByTimeAsync(3_000);
+        primary.resolve({ items: [song(PRIMARY_ID)], hasMore: false, nextOffset: 1 });
+
+        const result = await pending;
+        expect(result.providerId).toBe(PRIMARY_ID);
+        expect(result.page.items).toHaveLength(1);
+    });
+
+    it('aborts the fallback when the slow primary answers with songs first', async () => {
+        vi.useFakeTimers();
+        const primary = deferredPage();
+        const fallback = deferredPage();
+        let fallbackSignal: AbortSignal | undefined;
+        registerPair(
+            { searchSongs: () => primary.promise },
+            { searchSongs: (_query, _limit, _offset, context) => { fallbackSignal = context?.signal; return fallback.promise; } },
+        );
+
+        const pending = omni.searchProviderSongsWithFallback(
+            PRIMARY_ID as OnlineMusicProvider['id'], '起风了', { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: 3_000 });
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(fallbackSignal?.aborted).toBe(false);
+        primary.resolve({ items: [song(PRIMARY_ID)], hasMore: false, nextOffset: 1 });
+
+        const result = await pending;
+        expect(result.providerId).toBe(PRIMARY_ID);
+        expect(fallbackSignal?.aborted).toBe(true);
+        fallback.resolve({ items: [], hasMore: false, nextOffset: 0 });
+        await vi.advanceTimersByTimeAsync(0);
+    });
+
+    it('never asks the fallback when the primary answers within the head start', async () => {
+        vi.useFakeTimers();
+        const fallbackSearch = vi.fn(async () => ({ items: [song(FALLBACK_ID)], hasMore: false, nextOffset: 1 }));
+        registerPair(
+            { searchSongs: async () => ({ items: [song(PRIMARY_ID)], hasMore: false, nextOffset: 1 }) },
+            { searchSongs: fallbackSearch },
+        );
+
+        const result = await omni.searchProviderSongsWithFallback(
+            PRIMARY_ID as OnlineMusicProvider['id'], '起风了', { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: 3_000 });
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(result.providerId).toBe(PRIMARY_ID);
+        expect(fallbackSearch).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
     });
 });

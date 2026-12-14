@@ -16,6 +16,13 @@ import { extractShareTarget, resolveTrackShare, trackPlayPayloadToSongResult } f
 /** 搜到的这页结果是哪家平台答上来的：汽水自己的，或汽水没有时顶上的另一家。 */
 export type QishuiSearchErrorKind = '' | 'auth-expired' | 'failed';
 
+/**
+ * 汽水先答的等待上限：超过这么久还没答上来，就并行问兜底平台（谁先有歌谁上，
+ * 来源照样标注）。汽水自己的搜索客户端超时是 10 秒，等满它才问兜底，慢网络下
+ * 搜索页要干等十几秒；3 秒还没答，多半是上游慢或没结果，不值得再等。
+ */
+export const QISHUI_SEARCH_FALLBACK_AFTER_MS = 3_000;
+
 // 分享解析自己的失败原因，配给粘贴框的文案；与原来 QishuiPasteForm 里那份一致。
 const reasonKey = (reason: string): string => {
     switch (reason) {
@@ -63,7 +70,7 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
         setError('');
         try {
             // 汽水先答，答不上来由另一家能搜的平台顶上；谁答的写谁，不把别家的歌说成汽水的。
-            const { page, providerId: answeredId, primaryError, fallbackError } = await omni.searchProviderSongsWithFallback('qishui', q, { limit: 20, offset: 0 });
+            const { page, providerId: answeredId, primaryError, fallbackError } = await omni.searchProviderSongsWithFallback('qishui', q, { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: QISHUI_SEARCH_FALLBACK_AFTER_MS });
             if (requestId !== searchRequestIdRef.current) return;
             // 新结果从顶上开始：和 submitSearch 一样，落点与 isSearching
             // 翻 false 同一批把 scrollTop 清零；不这样做，列表卸载时

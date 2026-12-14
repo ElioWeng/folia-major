@@ -34,14 +34,14 @@ export const qishuiProvider: OnlineMusicProvider = {
     describeFailure: describeQishuiFailure,
     getSongPageUrl: song => `https://music.douyin.com/qishui/share/track?track_id=${encodeURIComponent(songId(song))}`,
     search: {
-        async searchSongs(query, limit, offset) {
+        async searchSongs(query, limit, offset, context) {
             if (!query.trim()) return { items: [], hasMore: false, nextOffset: offset };
             // No bridge on this page (the web build): keyword search goes through the
             // same-origin `/api/qishuiSearch` entry, with the bound Cookie on the
             // request. An empty page is not an error — the search page decides the
             // fallback. The desktop bridge path below is untouched.
             if (isQishuiWebRuntime()) {
-                const { tracks, hasMore } = await fetchQishuiSearchSongs(query, limit, offset);
+                const { tracks, hasMore } = await fetchQishuiSearchSongs(query, limit, offset, { signal: context?.signal });
                 return { items: tracks.map(normalizeQishuiServerTrack), hasMore, nextOffset: offset + tracks.length };
             }
             const page = await requestQishui<ProviderPage<unknown>>('search', { query, limit, offset });

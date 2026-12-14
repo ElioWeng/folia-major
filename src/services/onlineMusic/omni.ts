@@ -639,40 +639,96 @@ export const omni = {
     // order decides who that is — and the answer says who answered, so a caller that labels
     // results by their source reads `providerId` instead of assuming. The errors are handed
     // back, not thrown, so the caller can tell "nothing found" from "a search failed".
+    //
+    // `options.fallbackAfterMs` bounds how long the fallback waits for the primary: a primary
+    // still unanswered after that long no longer holds the page hostage, and the fallback is
+    // asked alongside it. Whichever then answers with songs first wins (the primary's own
+    // answer is still preferred the moment it lands); one answering empty or failing first
+    // waits for the other, so a slow primary can still rescue a fallback that found nothing.
+    // A fallback win before the primary settled hands back no primary error: it is not known
+    // yet, and the results are labelled with who actually answered. The loser of that race is
+    // aborted through `ProviderSearchContext.signal`, so its request and any side effect it
+    // was about to cause (an identity refresh, say) stop instead of running on in the
+    // background; its abort error settles into the outcome nobody reads. Without
+    // `fallbackAfterMs` nothing is raced and no signal is added.
     async searchProviderSongsWithFallback(
         providerId: OmniProviderId,
         query: string,
         page: PageInput,
         context?: ProviderSearchContext,
+        options?: { fallbackAfterMs?: number },
     ): Promise<{ page: OmniPage<UnifiedSong>; providerId: OmniProviderId; primaryError?: unknown; fallbackError?: unknown }> {
-        const ask = async (id: OmniProviderId): Promise<OmniPage<UnifiedSong>> => {
+        const ask = async (id: OmniProviderId, askContext?: ProviderSearchContext): Promise<OmniPage<UnifiedSong>> => {
             const provider = requireOnlineMusicProvider(id);
             if (!providerSupports(provider, 'search') || !provider.search) return emptyPage(page.offset);
-            return searchWith(provider.search, query, page, context);
+            return searchWith(provider.search, query, page, askContext);
         };
-        let primaryError: unknown;
-        let primary: OmniPage<UnifiedSong>;
-        try {
-            primary = await ask(providerId);
-        } catch (error) {
-            primaryError = error;
-            primary = emptyPage(page.offset);
-        }
-        if (primary.items.length > 0) return { page: primary, providerId, primaryError };
+        type Outcome = { page: OmniPage<UnifiedSong>; error?: unknown };
+        const settle = (id: OmniProviderId, askContext?: ProviderSearchContext): Promise<Outcome> => ask(id, askContext).then(
+            answered => ({ page: answered }),
+            (error: unknown) => ({ page: emptyPage(page.offset), error }),
+        );
         const fallback = listOnlineMusicProviders().find(candidate =>
             candidate.id !== providerId && providerSupports(candidate, 'search') && candidate.search);
-        if (!fallback) return { page: primary, providerId, primaryError };
-        let fallbackError: unknown;
-        let fallbackPage: OmniPage<UnifiedSong>;
-        try {
-            fallbackPage = await ask(fallback.id);
-        } catch (error) {
-            fallbackError = error;
-            fallbackPage = emptyPage(page.offset);
+        const finish = (primary: Outcome, fallbackOutcome?: Outcome) => (
+            fallback && fallbackOutcome && fallbackOutcome.page.items.length > 0
+                ? { page: fallbackOutcome.page, providerId: fallback.id, primaryError: primary.error, fallbackError: fallbackOutcome.error }
+                : { page: primary.page, providerId, primaryError: primary.error, fallbackError: fallbackOutcome?.error }
+        );
+        const fallbackAfterMs = options?.fallbackAfterMs;
+        if (!fallback || !fallbackAfterMs || fallbackAfterMs <= 0) {
+            const primary = await settle(providerId, context);
+            if (primary.page.items.length > 0 || !fallback) return finish(primary);
+            return finish(primary, await settle(fallback.id, context));
         }
-        return fallbackPage.items.length > 0
-            ? { page: fallbackPage, providerId: fallback.id, primaryError, fallbackError }
-            : { page: primary, providerId, primaryError, fallbackError };
+        // Each side of the race gets its own controller, combined with any signal the
+        // caller already gave: aborting the loser must not lose the caller's own abort.
+        const primaryController = new AbortController();
+        const fallbackController = new AbortController();
+        const raceCleanups: Array<() => void> = [];
+        const raceContext = (controller: AbortController): ProviderSearchContext => {
+            if (!context?.signal) return { ...context, signal: controller.signal };
+            const combined = new AbortController();
+            const abortCombined = () => combined.abort();
+            context.signal.addEventListener('abort', abortCombined, { once: true });
+            raceCleanups.push(() => context.signal?.removeEventListener('abort', abortCombined));
+            controller.signal.addEventListener('abort', abortCombined, { once: true });
+            if (context.signal.aborted || controller.signal.aborted) combined.abort();
+            return { ...context, signal: combined.signal };
+        };
+        try {
+            const primaryPromise = settle(providerId, raceContext(primaryController));
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const headStart = await Promise.race([
+                primaryPromise.then(outcome => ({ who: 'primary' as const, outcome })),
+                new Promise<{ who: 'wait' }>(resolve => {
+                    timer = setTimeout(() => resolve({ who: 'wait' }), fallbackAfterMs);
+                }),
+            ]);
+            clearTimeout(timer);
+            if (headStart.who === 'primary') {
+                if (headStart.outcome.page.items.length > 0) return finish(headStart.outcome);
+                return finish(headStart.outcome, await settle(fallback.id, raceContext(fallbackController)));
+            }
+            console.log(`[Omni] Primary search still unanswered after ${fallbackAfterMs} ms: asking the fallback provider too`);
+            const fallbackPromise = settle(fallback.id, raceContext(fallbackController));
+            const winner = await Promise.race([
+                primaryPromise.then(outcome => ({ who: 'primary' as const, outcome })),
+                fallbackPromise.then(outcome => ({ who: 'fallback' as const, outcome })),
+            ]);
+            if (winner.who === 'primary' && winner.outcome.page.items.length > 0) {
+                fallbackController.abort();
+                return finish(winner.outcome);
+            }
+            if (winner.who === 'fallback' && winner.outcome.page.items.length > 0) {
+                primaryController.abort();
+                return { page: winner.outcome.page, providerId: fallback.id, primaryError: undefined, fallbackError: undefined };
+            }
+            const [primary, fallbackOutcome] = await Promise.all([primaryPromise, fallbackPromise]);
+            return finish(primary, fallbackOutcome);
+        } finally {
+            for (const cleanup of raceCleanups) cleanup();
+        }
     },
 
     // What the provider's search finds: songs wherever it searches, albums and playlists where it has

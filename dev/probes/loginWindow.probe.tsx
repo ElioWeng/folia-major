@@ -166,6 +166,8 @@ const sessionOf = (providerId: string, patch: Partial<LibraryLoginSessionSnapsho
     selectedMethodId: null,
     inBrowser: IN_BROWSER.has(providerId),
     codeImage: '',
+    startAttempt: 1,
+    startStartedAt: 0,
     canReopenLoginPage: providerId === 'spotify',
     failure: null,
     selfCheck: null,

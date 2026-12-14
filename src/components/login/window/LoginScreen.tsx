@@ -17,6 +17,7 @@ import { LOGIN_CASE_TEXTS } from './loginCaseTexts';
 import LoginMessage, { LoginDetails, type MessageAction } from './LoginMessage';
 import LoginTile from './LoginTile';
 import { shortAccountId } from '../../../utils/accountIdDisplay';
+import { useElapsedSeconds } from '../../../hooks/useElapsedSeconds';
 import { accountView, failureNoteKey, failureQuote, loginScene, sceneHeadline, stepMarks, type RowLead } from './loginView';
 import FormLogin from './FormLogin';
 import LoginWindow from './LoginWindow';
@@ -115,6 +116,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     // 选中的登录方式自己的说明（浏览器登录的几种方式靠它说清楚差在哪）。
     const methodNote = login?.methods.find(method => method.id === login.selectedMethodId)?.noteKey;
     const texts = login?.texts ?? null;
+    // 取码进度：正在取二维码时说已等秒数和第几次尝试，慢网络下不再只有转圈。
+    const qrWaitSeconds = useElapsedSeconds(scene === 'preparing' && !inBrowser, login?.startStartedAt || undefined);
     const retry = onStart;
     const retryLabel = t(inBrowser ? 'home.loginBrowserRetry' : 'home.retryQr');
     const switchAction: MessageAction[] = providerId && providerId !== activeProviderId
@@ -219,6 +222,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             // 表单式登录：窗口标题条已经说了「登录到 平台名」，这里用平台的说明当标题，不再重复「登录…」。
             headline = t(texts.note);
             note = undefined;
+        }
+        if (scene === 'preparing' && !inBrowser) {
+            status = t('home.qrCodeWaiting', { seconds: qrWaitSeconds, attempt: login?.startAttempt || 1 });
         }
         if (scene === 'browser-ready') actions = [{ label: t('login.openBrowser'), primary: true, onClick: onStart }];
         if (scene === 'browser' && login?.canReopenLoginPage) actions = [{ label: t('home.loginBrowserOpen'), onClick: onReopenBrowser }];

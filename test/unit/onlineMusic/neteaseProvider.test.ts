@@ -21,6 +21,8 @@ vi.mock('@/services/onlineMusic/netease/netease', async importOriginal => ({
         getUnavailableSongReplacement: vi.fn(),
         cloudSearch: vi.fn(),
         legacySearch: vi.fn(),
+        hasAccountSession: vi.fn(() => false),
+        beginAnonymousIdentityRefresh: vi.fn(() => vi.fn()),
         getSongDetail: vi.fn(),
         getAlbum: vi.fn(),
         getArtistDetail: vi.fn(),
@@ -57,7 +59,13 @@ const song: UnifiedSong = {
 };
 
 describe('neteaseProvider', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        // 默认没有登录、空结果重试走换匿名身份；个别用例自己改。
+        vi.mocked(neteaseApi.hasAccountSession).mockReturnValue(false);
+        vi.mocked(neteaseApi.beginAnonymousIdentityRefresh).mockReturnValue(vi.fn());
+        vi.mocked(neteaseAnswerHadSession).mockReset();
+    });
 
     it('maps semantic high quality to the NetEase exhigh value', async () => {
         vi.mocked(neteaseApi.getSongUrl).mockResolvedValue({ data: [{ url: 'http://music.test/song.mp3' }] } as any);
@@ -225,7 +233,7 @@ describe('neteaseProvider', () => {
             code: 200,
             result: { songCount: 0 },
         } as any);
-        vi.mocked(neteaseAnswerHadSession).mockReturnValueOnce(false);
+        vi.mocked(neteaseAnswerHadSession).mockReturnValue(false);
 
         await expect(neteaseProvider.search!.searchSongs('再见', 30, 0)).rejects.toMatchObject({
             code: 'unavailable',
@@ -291,6 +299,84 @@ describe('neteaseProvider', () => {
         expect(budgetMs).toBeLessThanOrEqual(15_000);
     });
 
+    // 空结果先换匿名身份再搜（2026-12-14 手机实测假空）：旧身份回 0 条，扔掉它重新
+    // 注册后同一词有歌，旧接口不用再问。
+    it('retries an empty first page with a fresh anonymous identity and returns its songs', async () => {
+        vi.mocked(neteaseApi.cloudSearch)
+            .mockResolvedValueOnce({ code: 200, result: { songCount: 0 } } as any)
+            .mockResolvedValueOnce({
+                code: 200,
+                result: { songs: [{ ...song, sourceRef: undefined }], songCount: 352 },
+            } as any);
+
+        const page = await neteaseProvider.search!.searchSongs('一句再见', 30, 0);
+
+        expect(page).toMatchObject({ total: 352, hasMore: true, nextOffset: 1 });
+        expect(neteaseApi.beginAnonymousIdentityRefresh).toHaveBeenCalledTimes(1);
+        expect(neteaseApi.cloudSearch).toHaveBeenCalledTimes(2);
+        const budgetMs = vi.mocked(neteaseApi.cloudSearch).mock.calls[1][4];
+        expect(budgetMs).toBeGreaterThan(0);
+        expect(budgetMs).toBeLessThanOrEqual(15_000);
+        expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+    });
+
+    // 登录态的空结果绝不扔身份：请求带的是登录 cookie，换匿名身份没有用，只走旧接口。
+    it('never drops an identity for an empty search while signed in', async () => {
+        vi.mocked(neteaseApi.hasAccountSession).mockReturnValue(true);
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 200, result: { songCount: 0 } } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [{ ...song, sourceRef: undefined }], songCount: 352 },
+        } as any);
+
+        const page = await neteaseProvider.search!.searchSongs('一句再见', 30, 0);
+
+        expect(page).toMatchObject({ total: 352 });
+        expect(neteaseApi.beginAnonymousIdentityRefresh).not.toHaveBeenCalled();
+        expect(neteaseApi.cloudSearch).toHaveBeenCalledTimes(1);
+        expect(neteaseApi.legacySearch).toHaveBeenCalledTimes(1);
+    });
+
+    // 新身份也回 0 条且 songCount 0，是真空；旧接口再确认一次也空，照常显示未找到。
+    it('answers no results only when the fresh identity also finds nothing', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 200, result: { songs: [], songCount: 0 } } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({ code: 200, result: { songCount: 0 } } as any);
+        vi.mocked(neteaseAnswerHadSession).mockReturnValue(true);
+
+        await expect(neteaseProvider.search!.searchSongs('zzzqqqxxyywwvvuu', 30, 0)).resolves.toMatchObject({
+            items: [], total: 0,
+        });
+        expect(neteaseApi.beginAnonymousIdentityRefresh).toHaveBeenCalledTimes(1);
+        expect(neteaseApi.cloudSearch).toHaveBeenCalledTimes(2);
+    });
+
+    // 新身份已确认真空，旧接口这一额外确认失败不把真空变成报错。
+    it('keeps a trusted empty when the older-route check then fails', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 200, result: { songs: [], songCount: 0 } } as any);
+        vi.mocked(neteaseApi.legacySearch).mockRejectedValue(new OnlineProviderError('unavailable', 'timed out', 'netease'));
+        vi.mocked(neteaseAnswerHadSession).mockReturnValue(true);
+
+        await expect(neteaseProvider.search!.searchSongs('zzzqqqxxyywwvvuu', 30, 0)).resolves.toMatchObject({
+            items: [], total: 0,
+        });
+    });
+
+    // 换身份那一次本身失败（超时），旧接口还能救：它路上会重新注册。
+    it('falls through to the older route when the fresh-identity retry fails', async () => {
+        vi.mocked(neteaseApi.cloudSearch)
+            .mockResolvedValueOnce({ code: 200, result: { songCount: 0 } } as any)
+            .mockRejectedValueOnce(new OnlineProviderError('unavailable', 'timed out', 'netease'));
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({
+            code: 200,
+            result: { songs: [{ ...song, sourceRef: undefined }], songCount: 352 },
+        } as any);
+
+        const page = await neteaseProvider.search!.searchSongs('一句再见', 30, 0);
+
+        expect(page).toMatchObject({ total: 352 });
+        expect(neteaseApi.legacySearch).toHaveBeenCalledTimes(1);
+    });
+
     it('does not retry a search that found songs, or an empty later page', async () => {
         vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
             code: 200,
@@ -307,12 +393,11 @@ describe('neteaseProvider', () => {
         expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
     });
 
-    // 重试也失败：把失败交出去，搜索页显示报错和重试，不显示“未找到相关结果”。
-    it('fails when the empty-result retry itself fails', async () => {
-        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
-            code: 200,
-            result: { songCount: 0 },
-        } as any);
+    // 换身份重试和旧接口重试都失败：把失败交出去，搜索页显示报错和重试，不显示“未找到相关结果”。
+    it('fails when both empty-result retries fail', async () => {
+        vi.mocked(neteaseApi.cloudSearch)
+            .mockResolvedValueOnce({ code: 200, result: { songCount: 0 } } as any)
+            .mockRejectedValueOnce(new OnlineProviderError('unavailable', 'timed out', 'netease'));
         vi.mocked(neteaseApi.legacySearch).mockRejectedValue(new OnlineProviderError('unavailable', 'timed out', 'netease'));
 
         await expect(neteaseProvider.search!.searchSongs('一句再见', 30, 0)).rejects.toMatchObject({
@@ -348,7 +433,7 @@ describe('neteaseProvider', () => {
 
     // 第一次空结果已经花掉大半总预算：不再重试，空答案不可信，按报错加重试失败。
     it('fails an empty search that arrived too slowly to retry within the total cap', async () => {
-        const now = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(28_000);
+        const now = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(38_000);
         try {
             vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
                 code: 200,
@@ -359,9 +444,105 @@ describe('neteaseProvider', () => {
                 code: 'unavailable',
             });
             expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+            expect(neteaseApi.beginAnonymousIdentityRefresh).not.toHaveBeenCalled();
         } finally {
             now.mockRestore();
         }
+    });
+
+    // 新身份已确认真空、但封顶只剩不到 3 秒：旧接口不再问，真空照常返回。
+    it('returns a trusted empty when the fresh identity used up the total cap', async () => {
+        const now = vi.spyOn(Date, 'now')
+            .mockReturnValueOnce(0)
+            .mockReturnValueOnce(20_000)
+            .mockReturnValue(39_000);
+        try {
+            vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 200, result: { songs: [], songCount: 0 } } as any);
+            vi.mocked(neteaseAnswerHadSession).mockReturnValue(true);
+
+            await expect(neteaseProvider.search!.searchSongs('zzzqqqxxyywwvvuu', 30, 0)).resolves.toMatchObject({
+                items: [], total: 0,
+            });
+            expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+        } finally {
+            now.mockRestore();
+        }
+    });
+
+    // 换身份那问失败、封顶又只剩不到 3 秒：把那问的失败交出去，不问旧接口。
+    it('throws the fresh-identity failure when no cap is left for the older route', async () => {
+        const now = vi.spyOn(Date, 'now')
+            .mockReturnValueOnce(0)
+            .mockReturnValueOnce(20_000)
+            .mockReturnValue(39_000);
+        try {
+            const failure = new OnlineProviderError('unavailable', 'timed out', 'netease');
+            vi.mocked(neteaseApi.cloudSearch)
+                .mockResolvedValueOnce({ code: 200, result: { songCount: 0 } } as any)
+                .mockRejectedValueOnce(failure);
+
+            await expect(neteaseProvider.search!.searchSongs('一句再见', 30, 0)).rejects.toBe(failure);
+            expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+        } finally {
+            now.mockRestore();
+        }
+    });
+
+    // 登录态空结果来得太慢、封顶只剩不到 3 秒：旧接口也不问，按不可用失败。
+    it('fails a signed-in empty search that arrived too slowly to retry', async () => {
+        const now = vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(38_000);
+        try {
+            vi.mocked(neteaseApi.hasAccountSession).mockReturnValue(true);
+            vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 200, result: { songCount: 0 } } as any);
+
+            await expect(neteaseProvider.search!.searchSongs('一句再见', 30, 0)).rejects.toMatchObject({
+                code: 'unavailable',
+            });
+            expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+            expect(neteaseApi.beginAnonymousIdentityRefresh).not.toHaveBeenCalled();
+        } finally {
+            now.mockRestore();
+        }
+    });
+
+    // 新身份已确认真空，旧接口回空却报 songCount > 0（或没有 result）：以真空为准，
+    // 不把这一自相矛盾的额外确认变成报错。
+    it('keeps a trusted empty when the older route answers empty with a song count', async () => {
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({ code: 200, result: { songs: [], songCount: 0 } } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({ code: 200, result: { songs: [], songCount: 352 } } as any);
+        vi.mocked(neteaseAnswerHadSession).mockReturnValue(true);
+
+        await expect(neteaseProvider.search!.searchSongs('zzzqqqxxyywwvvuu', 30, 0)).resolves.toMatchObject({
+            items: [], total: 0,
+        });
+    });
+
+    // 竞速输家已被 abort：空结果也不换身份、不问旧接口，副作用停在原地。
+    it('does not refresh the identity for a search that was already aborted', async () => {
+        const controller = new AbortController();
+        vi.mocked(neteaseApi.cloudSearch).mockImplementation(async () => {
+            controller.abort();
+            return { code: 200, result: { songCount: 0 } } as any;
+        });
+
+        await expect(neteaseProvider.search!.searchSongs('一句再见', 30, 0, { signal: controller.signal }))
+            .rejects.toMatchObject({ name: 'AbortError' });
+        expect(neteaseApi.beginAnonymousIdentityRefresh).not.toHaveBeenCalled();
+        expect(neteaseApi.legacySearch).not.toHaveBeenCalled();
+    });
+
+    // 换身份那问之后恢复步骤必跑：新身份没写上时由它把旧身份放回去（netease.ts 里测）。
+    it('runs the identity restore step after the fresh-identity ask', async () => {
+        const restore = vi.fn();
+        vi.mocked(neteaseApi.beginAnonymousIdentityRefresh).mockReturnValue(restore);
+        vi.mocked(neteaseApi.cloudSearch)
+            .mockResolvedValueOnce({ code: 200, result: { songCount: 0 } } as any)
+            .mockRejectedValueOnce(new OnlineProviderError('unavailable', 'timed out', 'netease'));
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValue({ code: 200, result: { songCount: 0 } } as any);
+
+        await neteaseProvider.search!.searchSongs('一句再见', 30, 0).catch(() => undefined);
+
+        expect(restore).toHaveBeenCalledTimes(1);
     });
 
     // `/song/detail` takes many ids: songs looked up together go 50 to a request, one request after another.

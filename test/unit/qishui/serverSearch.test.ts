@@ -76,4 +76,18 @@ describe('fetchQishuiSearchSongs', () => {
         )));
         await expect(fetchQishuiSearchSongs('起风了', 20)).rejects.toMatchObject({ code: 'auth-expired' });
     });
+
+    it('stops the request when the caller aborts (a lost fallback race)', async () => {
+        stubWebRuntime();
+        let requestSignal: AbortSignal | undefined;
+        vi.stubGlobal('fetch', vi.fn((_url: string, init?: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+            requestSignal = init?.signal;
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        })));
+        const caller = new AbortController();
+        const pending = fetchQishuiSearchSongs('起风了', 20, 0, { signal: caller.signal });
+        caller.abort();
+        await expect(pending).rejects.toMatchObject({ code: 'network' });
+        expect(requestSignal?.aborted).toBe(true);
+    });
 });

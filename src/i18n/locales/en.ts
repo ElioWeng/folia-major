@@ -2014,6 +2014,7 @@ export default {
   },
   "search": {
     "placeholder": "Search songs...",
+    "waiting": "Searching… waited {{seconds}}s",
     "sourceNetease": "NetEase",
     "sourceLocal": "Local",
     "sourceNavidrome": "Navidrome",
@@ -2331,6 +2332,7 @@ export default {
     "restartBackend": "Restart backend",
     "restartingBackend": "Restarting…",
     "retryQr": "Refresh QR code",
+    "qrCodeWaiting": "Getting the QR code… waited {{seconds}}s (attempt {{attempt}})",
     "qrTipsTitle": "Try these first",
     "qrTipRestart": "Restart Folia, then scan again.",
     "qrTipSwitchNetwork": "Switch to another network (for example a phone hotspot), then restart Folia.",

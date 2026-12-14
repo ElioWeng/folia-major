@@ -2014,6 +2014,7 @@ export default {
   },
   "search": {
     "placeholder": "搜索歌曲...",
+    "waiting": "正在搜索，已等 {{seconds}} 秒",
     "sourceNetease": "网易云",
     "sourceLocal": "本地",
     "sourceNavidrome": "Navidrome",
@@ -2331,6 +2332,7 @@ export default {
     "restartBackend": "重启后端服务",
     "restartingBackend": "正在重启…",
     "retryQr": "刷新二维码",
+    "qrCodeWaiting": "正在获取二维码，已等 {{seconds}} 秒（第 {{attempt}} 次尝试）",
     "qrTipsTitle": "可以先试试",
     "qrTipRestart": "重启 Folia，再重新扫码。",
     "qrTipSwitchNetwork": "换一个网络（例如手机热点），再重启 Folia。",

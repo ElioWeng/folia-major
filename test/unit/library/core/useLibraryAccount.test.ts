@@ -56,6 +56,8 @@ const quillLogin: LibraryLoginSessionSnapshot = {
     selectedMethodId: 'wechat',
     inBrowser: false,
     codeImage: 'qr.png',
+    startAttempt: 1,
+    startStartedAt: 0,
     canReopenLoginPage: true,
     failure: null,
     selfCheck: null,

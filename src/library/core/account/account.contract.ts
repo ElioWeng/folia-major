@@ -115,6 +115,10 @@ export type LibraryLoginSessionSnapshot = {
     inBrowser: boolean;
     /** 二维码图片地址；还没拿到、或者是在浏览器里确认的登录时为空串。 */
     codeImage: string;
+    /** 开始阶段走到第几次尝试（1 起，自动重试后是 2）；还没开始要码时为 0。取码进度文案用。 */
+    startAttempt: number;
+    /** 这一轮开始阶段从什么时刻算起（毫秒时间戳）；还没开始要码时为 0。取码进度文案算已等秒数用。 */
+    startStartedAt: number;
     /** 这一次登录的页面能不能由窗口再打开一次（provider 自己打开、关掉即结束的不能）。 */
     canReopenLoginPage: boolean;
     /**

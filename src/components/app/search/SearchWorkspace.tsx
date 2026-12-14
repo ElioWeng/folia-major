@@ -27,6 +27,7 @@ import { QishuiSearchForm, QishuiTabBody } from '../qishui/QishuiLinkPaste';
 import { useQishuiSearch } from '../qishui/useQishuiSearch';
 import { YouTubeLinkPasteBody } from '../youtube/YouTubeLinkPasteBody';
 import { useCollectionNavigationStore } from '../../../stores/useCollectionNavigationStore';
+import { useElapsedSeconds } from '../../../hooks/useElapsedSeconds';
 import { useSearchSources } from './searchSources';
 import SearchLinkPasteForm from './SearchLinkPasteForm';
 import { collectToScratchpad } from '../../../stores/useScratchpadStore';
@@ -99,6 +100,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
         resultTotal,
         isSearchOpen,
         isSearching,
+        searchRequestId,
         isLoadingMore,
         searchError,
         hasMore,
@@ -115,6 +117,7 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
         resultTotal: state.resultTotal,
         isSearchOpen: state.isSearchOpen,
         isSearching: state.isSearching,
+        searchRequestId: state.requestId,
         isLoadingMore: state.isLoadingMore,
         searchError: state.searchError,
         hasMore: state.hasMore,
@@ -211,6 +214,8 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
         value => value + PLAYER_BOTTOM_BAR_SUBTITLE_CLEARANCE_PX,
     );
     const getSourceLabel = useSearchSourceLabel();
+    // 搜歌进度：转圈之外说已等秒数，慢网络下知道它还在走。
+    const searchWaitSeconds = useElapsedSeconds(isSearching && !isLinkPasteSource, undefined, searchRequestId);
     const collectTrack = useCallback((track: UnifiedSong) => {
         collectToScratchpad([track], submittedQuery.trim() ? { label: t('scratchpad.originSearch', { query: submittedQuery.trim() }) } : undefined);
     }, [submittedQuery, t]);
@@ -375,12 +380,13 @@ const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                                 </div>
                             </div>
                         ) : isSearching ? (
-                            <div className="flex h-full items-center justify-center">
+                            <div className="flex h-full flex-col items-center justify-center gap-4">
                                 <div className="search-loader" role="status" aria-label={t('localMusic.searching')}>
                                     <i />
                                     <i />
                                     <i />
                                 </div>
+                                <p className="text-sm font-semibold tabular-nums opacity-60">{t('search.waiting', { seconds: searchWaitSeconds })}</p>
                             </div>
                         ) : searchError && resultCount === 0 ? (
                             <div className="flex h-full flex-col items-center justify-center gap-6 text-center">

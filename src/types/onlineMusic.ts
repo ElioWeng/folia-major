@@ -446,10 +446,13 @@ export class OnlineProviderError extends Error {
 
 /**
  * Who is searching. `session` tells apart callers whose paging must not disturb each other; absent
- * is the host's own UI.
+ * is the host's own UI. `signal` aborts when the answer is no longer needed (the loser of a
+ * fallback race): a provider that can should stop the request and any side effect it was about
+ * to cause; the rest ignore it.
  */
 export interface ProviderSearchContext {
     session?: string;
+    signal?: AbortSignal;
 }
 
 /** What a search looks for: songs, albums or playlists (`omni.getProviderSearchKinds`). */

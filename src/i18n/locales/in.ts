@@ -2014,6 +2014,7 @@ export default {
   },
   "search": {
     "placeholder": "Cari lagu...",
+    "waiting": "Mencari… sudah menunggu {{seconds}} detik",
     "sourceNetease": "NetEase",
     "sourceLocal": "Lokal",
     "sourceNavidrome": "Navidrome",
@@ -2331,6 +2332,7 @@ export default {
     "restartBackend": "Mulai ulang backend",
     "restartingBackend": "Memulai ulang…",
     "retryQr": "Muat ulang kode QR",
+    "qrCodeWaiting": "Mengambil kode QR… sudah menunggu {{seconds}} detik (percobaan ke-{{attempt}})",
     "qrTipsTitle": "Coba dulu",
     "qrTipRestart": "Mulai ulang Folia, lalu pindai lagi.",
     "qrTipSwitchNetwork": "Ganti ke jaringan lain (misalnya hotspot ponsel), lalu mulai ulang Folia.",

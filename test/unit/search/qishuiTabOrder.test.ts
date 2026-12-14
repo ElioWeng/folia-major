@@ -207,7 +207,7 @@ describe('the Soda tab order', () => {
         const input = unifiedInput()!;
         await typeInto(input, '起风了');
         await submitInput(input);
-        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '起风了', { limit: 20, offset: 0 });
+        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '起风了', { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: 3_000 });
         expect(resolveTrackShare).not.toHaveBeenCalled();
         const stub = place.querySelector('[data-testid="search-results-stub"]');
         expect(stub).not.toBeNull();
@@ -266,7 +266,7 @@ describe('the Soda tab order', () => {
         await typeInto(input, '12345678901234');
         expect(submitButton()!.textContent).toBe(i18n.t('qishui.searchButton'));
         await submitInput(input);
-        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '12345678901234', { limit: 20, offset: 0 });
+        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '12345678901234', { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: 3_000 });
         expect(resolveTrackShare).not.toHaveBeenCalled();
     });
 
@@ -322,6 +322,6 @@ describe('the Soda tab order', () => {
         // And the box is usable again: a fresh keyword search goes through.
         await typeInto(unifiedInput()!, '起风了');
         await submitInput(unifiedInput()!);
-        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '起风了', { limit: 20, offset: 0 });
+        expect(searchProviderSongsWithFallback).toHaveBeenCalledWith('qishui', '起风了', { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: 3_000 });
     });
 });

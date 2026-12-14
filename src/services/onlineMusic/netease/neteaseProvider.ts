@@ -395,11 +395,16 @@ const throwIfUntrustedEmptySearch = (response: unknown, items: unknown): void =>
     }
 };
 
-// The whole song search, first attempt plus the empty-result retry below, is capped at
-// this: the first attempt can already spend its 15 s (plus a slow registration before
-// it), and a retry on top must not turn the search page into a 45 s wait. The retry
-// gets whatever of the cap is left, at most one ordinary search limit.
-const NETEASE_SEARCH_TOTAL_LIMIT_MS = 30_000;
+// The whole song search, first attempt plus the empty-result retries below, is capped
+// at this. The accounting: the first attempt spends at most its 15 s request limit
+// (plus a slow anonymous registration before it, itself limited to 15 s, so 30 s at
+// the very worst); a retry with a fresh anonymous identity then gets at most one
+// ordinary search limit (15 s, registration included); the older-route retry gets
+// whatever of the cap is left. In the ordinary case (identity already stored) that is
+// 15 + 15 + 10 = 40 s, and no path through the retries waits longer than the cap. The
+// cap counts the requests themselves (the web build's shape): on desktop the wait for
+// the local backend's port before a request is sent is not counted in it.
+const NETEASE_SEARCH_TOTAL_LIMIT_MS = 40_000;
 const NETEASE_SEARCH_RETRY_MIN_MS = 3_000;
 
 export const neteaseProvider: OnlineMusicProvider = {
@@ -455,35 +460,114 @@ export const neteaseProvider: OnlineMusicProvider = {
         return song.id ? `https://music.163.com/#/song?id=${encodeURIComponent(String(song.id))}` : null;
     },
     search: {
-        async searchSongs(query, limit, offset) {
+        async searchSongs(query, limit, offset, context) {
+            const signal = context?.signal;
             const startedAt = Date.now();
-            let response = await neteaseApi.cloudSearch(query, limit, offset);
+            let response = await neteaseApi.cloudSearch(query, limit, offset, 1, undefined, signal);
             if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
             let items = (response.result?.songs || []).map(normalizeNeteaseSong);
             // An empty first page is not trusted on its own: the upstream sometimes
             // answers 0 songs, with a session, for a query that has hundreds
             // (2026-12-11, China Mobile 5G: "一句再见" empty after about 14 s while
-            // the backend answered 352), and the page then says "no results" for a
-            // song that exists. Retry once through the older search route before
-            // believing it. A later page coming back empty is just the end of the
-            // list, and a blank query has nothing to retry. The retry is bounded by
-            // the total cap above; with too little of it left, the empty answer is
+            // the backend answered 352; again 2026-12-14, empty after about 15 s),
+            // and the page then says "no results" for a song that exists. A later
+            // page coming back empty is just the end of the list, and a blank query
+            // has nothing to retry.
+            //
+            // The retries, in order, all inside the total cap above:
+            // 1. With no sign-in stored, drop the anonymous identity, register a
+            //    fresh one and ask cloudsearch again. A stale or refused anonymous
+            //    identity is the suspected cause of the false empty, and both routes
+            //    would carry the same identity, so this goes before the older route:
+            //    asking the older route first would spend the budget re-asking with
+            //    the very identity under suspicion. A stored sign-in is never
+            //    dropped, and while one is stored this step is skipped entirely —
+            //    the request carries the sign-in, not the anonymous identity.
+            // 2. The older search route, while enough of the cap is left for it. It
+            //    is a second, independent upstream path, so it still runs when the
+            //    fresh identity also answered empty and time allows; when no time
+            //    is left, a fresh identity answering 0 with songCount 0 is already
+            //    a trusted empty (below), so nothing is lost by skipping it.
+            // With too little of the cap left for any retry, the empty answer is
             // untrusted and fails as unavailable (error plus retry) instead.
             if (items.length === 0 && offset === 0 && query.trim() !== '') {
-                const remainingMs = NETEASE_SEARCH_TOTAL_LIMIT_MS - (Date.now() - startedAt);
-                if (remainingMs < NETEASE_SEARCH_RETRY_MIN_MS) {
-                    throw new OnlineProviderError('unavailable', 'NetEase search answered empty too slowly to retry', 'netease', { emptyTooSlow: true });
+                const remainingMs = () => NETEASE_SEARCH_TOTAL_LIMIT_MS - (Date.now() - startedAt);
+                // The fresh identity answered a trusted empty: 0 songs, songCount 0,
+                // and the request was not sessionless. Only then may "no results" show.
+                let trustedEmpty = false;
+                let freshError: unknown;
+                if (!neteaseApi.hasAccountSession()) {
+                    if (remainingMs() < NETEASE_SEARCH_RETRY_MIN_MS) {
+                        throw new OnlineProviderError('unavailable', 'NetEase search answered empty too slowly to retry', 'netease', { emptyTooSlow: true });
+                    }
+                    // Already aborted (this search lost a fallback race while its first
+                    // ask was out): no identity churn for an answer nobody will read.
+                    signal?.throwIfAborted();
+                    const restoreAnonymousIdentity = neteaseApi.beginAnonymousIdentityRefresh(signal);
+                    console.log('[NeteaseProvider] Search answered empty: retrying with a fresh anonymous identity');
+                    try {
+                        response = await neteaseApi.cloudSearch(query, limit, offset, 1,
+                            Math.min(NETEASE_SEARCH_REQUEST_LIMIT_MS, remainingMs()), signal);
+                        if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
+                        items = (response.result?.songs || []).map(normalizeNeteaseSong);
+                        trustedEmpty = items.length === 0
+                            && typeof response.result === 'object' && response.result !== null
+                            && Number(response.result.songCount || 0) === 0
+                            && neteaseAnswerHadSession(response) !== false;
+                    } catch (error) {
+                        // The fresh attempt failed outright; the older route below is
+                        // still worth asking while the cap allows. With no time for it,
+                        // this error is the answer.
+                        freshError = error;
+                        items = [];
+                    } finally {
+                        // No fresh identity written (registration failed, answered
+                        // without a cookie, or the ask failed first): the previous
+                        // identity goes back, so the next search is not identity-less.
+                        // A fresh one that landed is kept (the restore step checks).
+                        restoreAnonymousIdentity?.();
+                    }
                 }
-                response = await neteaseApi.legacySearch(query, limit, offset, Math.min(NETEASE_SEARCH_REQUEST_LIMIT_MS, remainingMs));
-                if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
-                items = (response.result?.songs || []).map(normalizeNeteaseSong);
-                // Both routes empty and the retry either did not carry a result object
-                // or says songs exist while listing none: that says nothing about
-                // whether songs exist (a real empty answer carries result.songCount 0,
-                // measured 2026-12-11), so it fails instead of showing "no results".
-                if (items.length === 0 && (typeof response.result !== 'object' || response.result === null
-                    || Number(response.result.songCount || 0) > 0)) {
-                    throw new OnlineProviderError('unavailable', 'NetEase search answered empty while reporting results', 'netease', { emptyWithCount: true });
+                if (items.length === 0) {
+                    if (remainingMs() >= NETEASE_SEARCH_RETRY_MIN_MS) {
+                        const freshResponse = response;
+                        let legacyAnswered = true;
+                        try {
+                            signal?.throwIfAborted();
+                            response = await neteaseApi.legacySearch(query, limit, offset,
+                                Math.min(NETEASE_SEARCH_REQUEST_LIMIT_MS, remainingMs()), signal);
+                            if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
+                        } catch (error) {
+                            // A trusted empty from the fresh identity stands even if
+                            // this extra check fails; anything else reports the failure.
+                            if (!trustedEmpty) throw error;
+                            legacyAnswered = false;
+                            response = freshResponse;
+                            console.warn('[NeteaseProvider] Older-route check of an empty search failed; the fresh identity already answered empty:', error);
+                        }
+                        if (legacyAnswered) {
+                            items = (response.result?.songs || []).map(normalizeNeteaseSong);
+                            // Still empty, and the answer either did not carry a result
+                            // object or says songs exist while listing none: that says
+                            // nothing about whether songs exist (a real empty answer
+                            // carries result.songCount 0, measured 2026-12-11), so it
+                            // fails instead of showing "no results" — unless the fresh
+                            // identity already answered a trusted empty, which stands:
+                            // this extra check contradicting itself does not undo it.
+                            if (items.length === 0 && !trustedEmpty && (typeof response.result !== 'object' || response.result === null
+                                || Number(response.result.songCount || 0) > 0)) {
+                                throw new OnlineProviderError('unavailable', 'NetEase search answered empty while reporting results', 'netease', { emptyWithCount: true });
+                            }
+                            if (items.length === 0 && trustedEmpty) response = freshResponse;
+                        }
+                    } else if (!trustedEmpty) {
+                        if (freshError !== undefined) {
+                            throw freshError instanceof Error
+                                ? freshError
+                                : new OnlineProviderError('unavailable', 'NetEase search with a fresh anonymous identity failed', 'netease', freshError);
+                        }
+                        throw new OnlineProviderError('unavailable', 'NetEase search answered empty too slowly to retry', 'netease', { emptyTooSlow: true });
+                    }
                 }
             }
             throwIfUntrustedEmptySearch(response, items);
