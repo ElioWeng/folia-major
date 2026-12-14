@@ -5,7 +5,7 @@
 //   `GET /api/qishuiRecommend?playlistId=<id>&count=20&cursor=…` 读一个歌单的曲目。
 //
 // 只读、不登录、不解密：上游是 qishui-api 的 /recommend/playlist 与
-// /playlist/detail（见 api-ts/qishui.ts），前端只调这个同源入口，不直接碰
+// /playlist/detail（见 api-ts/_qishui.ts），前端只调这个同源入口，不直接碰
 // qishui-api 裸域名。Cookie 只经 X-Qishui-Cookie 头透传给上游（与 /api/track
 // 的汽水分支同款规则：只透传，不记日志、不回显、不进错误详情）；匿名时行为不变。
 // 上游 401/403 同样分两态：带了 Cookie 是凭证失效（qishui_auth_expired），
@@ -15,7 +15,7 @@
 // 错误：入参不合法 400；歌单不存在 404；非 GET 405；上游答不上话 502；超时 504。
 // Cache-Control: private, max-age=60。
 
-import { createQishuiClient, resolveQishuiApiBase } from './qishui.js';
+import { createQishuiClient, resolveQishuiApiBase } from './_qishui.js';
 
 export const config = { runtime: 'nodejs' };
 

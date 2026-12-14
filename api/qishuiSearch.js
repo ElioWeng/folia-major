@@ -4,7 +4,7 @@
 //   `GET /api/qishuiSearch?q=起风了&limit=20&cursor=…` 搜曲目。
 //
 // 只读、不登录、不解密：上游是 qishui-api 的 /search（Luna PC 关键词搜索，
-// 见 api-ts/qishui.ts），前端只调这个同源入口，不直接碰 qishui-api 裸域名。
+// 见 api-ts/_qishui.ts），前端只调这个同源入口，不直接碰 qishui-api 裸域名。
 // Cookie 只经 X-Qishui-Cookie 头透传给上游（与 /api/track、/api/qishuiRecommend
 // 同款规则：只透传，不记日志、不回显、不进错误详情）；匿名时行为不变。
 // 上游 401/403 同样分两态：带了 Cookie 是凭证失效（qishui_auth_expired），
@@ -18,7 +18,7 @@
 // 超时：上游调用时限默认 8 秒（仿 qishuiRecommend），超时回 504。
 // 错误：入参不合法 400；非 GET 405；上游答不上话 502；超时 504。
 // Cache-Control: private, max-age=60。
-import { authFailure, parseRecommendTrack, resolveQishuiApiBase } from './qishui.js';
+import { authFailure, parseRecommendTrack, resolveQishuiApiBase } from './_qishui.js';
 export const config = { runtime: 'nodejs' };
 /** 默认的上游调用时限（毫秒）：留在平台默认函数时长之内。 */
 export const DEFAULT_QISHUI_SEARCH_TIMEOUT_MS = 8000;

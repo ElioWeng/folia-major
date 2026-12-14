@@ -1,12 +1,20 @@
 // api-ts/netease.ts
 //
-// Vercel 上的网易云 API 入口（Edge Runtime）：同源 `/api/netease/<路径>` 由本函数
+// Vercel 上的网易云 API 入口（Node Runtime，iad1）：同源 `/api/netease/<路径>` 由本函数
 // 转发到 api-enhanced 上游，替代旧的 vercel.json 外部 rewrite。
 //
 // 为什么搬进来：2026-12-14 Ma 关 VPN 手机实测，网易云（外部 rewrite）二维码/搜歌/
 // 首页长时间无响应，而走自有函数的酷狗/QQ/KKBOX/波点 1–4 秒正常；境外探针三条路
-// 都正常，差异只在大陆手机到边缘的路径上。Edge 函数在离用户近的 PoP 执行、与 QQ
-// 入口同款，且不占 Node Serverless Function 的 12 个上限。
+// 都正常，差异只在大陆手机到边缘的路径上。
+//
+// 为什么是 Node 不是 Edge：同日晚 Ma 关 VPN 中国移动 5G 无痕复测 Edge 版，
+// 二维码 31 秒无响应、搜歌 14 秒假空，而酷狗/KKBOX 的 Node 函数 2–4 秒正常
+// （QQ 的 Edge 入口也快）；境外探针带 iPhone UA 搜歌 1.6–2.9 秒、取码约 2.3 秒
+// 同样正常，请求头不是差异。假设离 Ma 近的 Edge PoP 到上游慢/被限，故改 Node
+// Runtime 并在 vercel.json 把本函数钉在 iad1，与酷狗/KKBOX/波点同路；Node 名额
+// 靠汽水适配层改下划线 helper 腾出（见 api-ts/_qishui.ts），总数不超 12 上限。
+// vercel.json 同时给本函数 maxDuration 30：Node 默认 10 秒会截断下面的 14 秒
+// 重试预算。
 //
 // 扁平入口：vercel.json 先把 `/api/netease/login/qr/key` rewrite 成
 // `/api/netease?path=/login/qr/key`，本文件从 `path` 还原后端路径（照抄 qq.ts 先例）。
@@ -22,7 +30,7 @@
 // 响应：状态码与 body 原样透传，content-type 与 set-cookie 保留；
 // content-encoding/length 等传输头由运行时重算，不透传。
 
-export const config = { runtime: 'edge' };
+export const config = { runtime: 'nodejs' };
 
 /** api-enhanced 上游默认地址（与 api-ts/track.ts 的默认值一致，换实例两处同步）。 */
 export const DEFAULT_NETEASE_UPSTREAM = 'https://api-enhanced-pied-rho.vercel.app';

@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 // test/unit/onlineMusic/qishuiRecommendServerless.test.ts
 // The recommendation entry (`/api/qishuiRecommend`, api-ts/qishuiRecommend.ts +
-// api-ts/qishui.ts): recommended playlists and one playlist's tracks, with
+// api-ts/_qishui.ts): recommended playlists and one playlist's tracks, with
 // the upstream replaced by a double — never a real request. Fixtures follow
-// the shapes the qishui-api normalizers hand out (see api-ts/qishui.ts).
+// the shapes the qishui-api normalizers hand out (see api-ts/_qishui.ts).
 
-import { createQishuiClient } from '../../../api-ts/qishui';
+import { createQishuiClient } from '../../../api-ts/_qishui';
 import { createQishuiRecommendHandler } from '../../../api-ts/qishuiRecommend';
 import type { TrackFetch, TrackFetchResponse } from '../../../api-ts/track';
 

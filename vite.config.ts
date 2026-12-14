@@ -334,7 +334,7 @@ async function handleTrackDevRequest(
 ): Promise<void> {
     try {
         // Dev runs the same generated entry Vercel runs (api/track.js): edit
-        // api-ts/track.ts (or api-ts/qishui.ts), then run `npm run build:vercel-api`
+        // api-ts/track.ts (or api-ts/_qishui.ts), then run `npm run build:vercel-api`
         // to refresh it. The specifier is computed at runtime so the config
         // bundler does not try to bundle the wrapper.
         const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'track.js')).href;
@@ -375,7 +375,7 @@ async function handleQishuiRecommendDevRequest(
 ): Promise<void> {
     try {
         // Dev runs the same generated entry Vercel runs (api/qishuiRecommend.js): edit
-        // api-ts/qishuiRecommend.ts (or api-ts/qishui.ts), then run `npm run build:vercel-api`
+        // api-ts/qishuiRecommend.ts (or api-ts/_qishui.ts), then run `npm run build:vercel-api`
         // to refresh it. The specifier is computed at runtime so the config
         // bundler does not try to bundle the wrapper.
         const entryUrl = pathToFileURL(path.join(__dirname, 'api', 'qishuiRecommend.js')).href;

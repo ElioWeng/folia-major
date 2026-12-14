@@ -23,7 +23,7 @@
 // 错误：入参不合法 400；曲目不存在 404；非 GET 405；不支持的 provider 501；
 // 上游答不上话 502；超时 504。Cache-Control: private, max-age=60。
 import { parseAppleShareLink } from './apple/resolve.js';
-import { createQishuiClient, resolveQishuiApiBase } from './qishui.js';
+import { createQishuiClient, resolveQishuiApiBase } from './_qishui.js';
 export const config = { runtime: 'nodejs' };
 /** 默认的上游调用时限（毫秒）：留在平台默认函数时长之内。 */
 export const DEFAULT_TRACK_TIMEOUT_MS = 8000;

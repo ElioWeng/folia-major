@@ -2,6 +2,10 @@
   "functions": {
     "api/kugou.js": {
       "includeFiles": "node_modules/kugoumusicapi/module/**"
+    },
+    "api/netease.js": {
+      "regions": ["iad1"],
+      "maxDuration": 30
     }
   },
   "ignoreCommand": "git rev-parse --verify -q HEAD^ >/dev/null && git diff --quiet HEAD^ HEAD -- . ':(exclude)docs/CODEMAP.md'",

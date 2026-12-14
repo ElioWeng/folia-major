@@ -24,7 +24,7 @@
 // 上游答不上话 502；超时 504。Cache-Control: private, max-age=60。
 
 import { parseAppleShareLink } from './apple/resolve.js';
-import { createQishuiClient, resolveQishuiApiBase } from './qishui.js';
+import { createQishuiClient, resolveQishuiApiBase } from './_qishui.js';
 
 export const config = { runtime: 'nodejs' };
 

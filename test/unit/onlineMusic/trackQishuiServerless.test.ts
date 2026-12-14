@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // test/unit/onlineMusic/trackQishuiServerless.test.ts
-// Vercel 曲目聚合入口的汽水音乐分支（api-ts/track.ts + api-ts/qishui.ts）：
+// Vercel 曲目聚合入口的汽水音乐分支（api-ts/track.ts + api-ts/_qishui.ts）：
 // 分享解析、视频分享分支、加密判定、未配置。上游一律用替身代替，
 // 绝不发真实请求；夹具照 2026-12-04 本地实测的响应形状写（音频地址已脱敏）。
 
-import { createQishuiClient, parseQishuiLandingUrl, resolveQishuiApiBase } from '../../../api-ts/qishui';
+import { createQishuiClient, parseQishuiLandingUrl, resolveQishuiApiBase } from '../../../api-ts/_qishui';
 import { createTrackHandler } from '../../../api-ts/track';
 import type { TrackFetch, TrackFetchResponse, TrackHttpRequest, TrackHttpResponse } from '../../../api-ts/track';
 
