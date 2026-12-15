@@ -12,7 +12,6 @@ import PlayerBottomBarPositioner from './floating-player/PlayerBottomBarPosition
 import PlayerControlSlotPicker from './floating-player/PlayerControlSlotPicker';
 import PlayerControlSlotSuggestion from './floating-player/PlayerControlSlotSuggestion';
 import CapsuleQuickActions, { useCapsuleQuickActionsDwell } from './floating-player/CapsuleQuickActions';
-import { DockGlassLayer } from './floating-player/DockGlassLayer';
 import { usePlayerControlSlotCustomization } from './floating-player/usePlayerControlSlotCustomization';
 import { usePlayerBottomBarBottomPx } from '../hooks/usePlayerBottomBarBottomPx';
 import { playerBottomBarLiveOffset } from '../stores/motionSignals';
@@ -229,12 +228,12 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
         wasMorphedRef.current = isMorphedIntoPalette;
     }, [isMorphedIntoPalette]);
     // const isDaylight = theme?.name === 'Daylight Default'; // Deprecated, passed as prop
-    // iOS 27 Phase 2：胶囊的底色和模糊走 Liquid Glass 材质（material-thick），
-    // 描边和投影还用原来的 Tailwind 类；收起态的 hover 提亮随材质一起去掉，
-    // hover:bg-* 会盖掉材质的底色。换按钮的浮层、上方的浮动命令照这个底色
-    // 做成 capsuleGlass，边沿另用面板那条线。
-    const glassBgExpanded = isDaylight ? 'material-thick border border-white/20 shadow-xl' : 'material-thick border border-white/5 shadow-xl';
-    const glassBgCollapsed = isDaylight ? 'material-thick border border-white/20 shadow-lg' : 'material-thick border border-white/5 shadow-lg';
+    // 底部 dock 液态玻璃：胶囊与快捷行、面板按钮共用 bottomDock.css 的
+    // .dock-liquid-glass（CSS 透明玻璃 + 镜面高光描边，明暗跟 data-theme）。
+    // 原先挂 DockGlassLayer 真折射引擎，顶部标签胶囊真机停稳发白后底部一并
+    // 改 CSS，以不白、不卡为准。展开/收起同一套材质，形态切换只动尺寸/裁切。
+    const glassBgExpanded = 'dock-liquid-glass';
+    const glassBgCollapsed = 'dock-liquid-glass';
     // iOS 27 Phase 2：进度条轨道走 --fill-secondary（系统填充色），填充仍是歌曲主题色。
     const trackColor = 'var(--fill-secondary)';
     // Button bg logic
@@ -829,7 +828,6 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                         // 经外层 lift 表达，再让 drag 往这个节点写一份 y 会叠加成两倍位移；
                         // 而且 dragConstraints 依赖的起始值放在 ref 里不会触发重渲染，读到的会是上一帧的。
                         data-ponder="player-bar"
-                        data-glass-host=""
                         onPointerDown={handlePositionDragStart}
                         onPointerMove={handlePositionDragMove}
                         onPointerUp={handlePositionDragEnd}
@@ -847,9 +845,6 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                                 ? `compact-capsule w-full ${glassBgExpanded}`
                                 : `rounded-full ${showExpanded ? `p-3 ${glassBgExpanded} w-full` : `px-4 py-2 ${glassBgCollapsed} ${COLLAPSED_WIDTH_CLASS}`}`}`}
                     >
-                        {/* Liquid Glass 试点：玻璃层必须是宿主第一个子节点；定位拖动时关掉，
-                            拖的是物体不是控件，松手恢复。 */}
-                        <DockGlassLayer disabled={isPositioning} />
                         <motion.div
                             layout
                             transition={{ layout: isCompact ? INSTANT_LAYOUT : CONTROL_LAYOUT_SPRING }}

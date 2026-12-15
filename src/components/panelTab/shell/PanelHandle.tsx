@@ -6,7 +6,6 @@ import type { Theme } from '../../../types';
 import { usePlayerBottomBarBottomPx } from '../../../hooks/usePlayerBottomBarBottomPx';
 import { usePlayerOverlayObstacle } from '../../../hooks/usePlayerOverlayLayout';
 import { holdCompanionHover, releaseCompanionHover, useBottomDockStore, useIsDockCompactWithCapsule } from '../../../stores/useBottomDockStore';
-import { DockGlassLayer } from '../../floating-player/DockGlassLayer';
 
 // src/components/panelTab/shell/PanelHandle.tsx
 // The round button at the bottom right of the playing page that opens the panel and, white, closes
@@ -361,7 +360,7 @@ const PanelHandle: React.FC<PanelHandleProps> = ({
                     // 平移走完再请模组的 player.layout 量一次，不然它拿到的是半路的位置。
                     onTransitionEnd={invalidateLayout}
                     style={{ bottom: bottomBarBottomPx }}
-                    className={`dock-companion dock-companion--panel ${isDocked ? 'is-docked' : ''} pointer-events-auto fixed right-0 z-[60] pr-4 md:pr-8 group w-20 flex justify-end`}
+                    className={`dock-companion dock-companion--panel dock-safe-bottom ${isDocked ? 'is-docked' : ''} pointer-events-auto fixed right-0 z-[60] pr-4 md:pr-8 group w-20 flex justify-end`}
                     onMouseEnter={handleToggleButtonMouseEnter}
                     onMouseLeave={handleToggleButtonMouseLeave}
                     onPointerEnter={handleCompanionPointerEnter}
@@ -428,24 +427,22 @@ const PanelHandle: React.FC<PanelHandleProps> = ({
                         <button
                             ref={toggleButtonRef}
                             type="button"
-                            data-glass-host=""
                             onPointerDown={handleToggleButtonPointerDown}
                             onPointerMove={handleToggleButtonPointerMove}
                             onPointerUp={clearToggleButtonGesture}
                             onPointerCancel={clearToggleButtonGesture}
                             onClick={handleToggleButtonClick}
                             style={{ touchAction: canSlideOpenCommandPalette ? 'none' : undefined }}
-                            className={`w-12 h-12 rounded-full flex items-center justify-center transition-all duration-300 transform
+                            className={`dock-liquid-glass--pressable w-12 h-12 rounded-full flex items-center justify-center
                                 border-none absolute right-0 top-0 z-10 ${isOpen
                     ? 'bg-white text-black shadow-lg'
                     : isDocked
                     // 挂在胶囊上：胶囊的玻璃就是它的底，不再叠一层自己的。
                         ? `bg-transparent ${isDaylight ? 'text-zinc-900 hover:bg-black/5' : 'text-white hover:bg-white/10'}`
-                        : `shadow-lg backdrop-blur-md ${isDaylight ? 'bg-white/70 text-zinc-900' : 'bg-black/40 text-white'}`}`}
+                        // 独立悬浮时与播放胶囊共用 .dock-liquid-glass（bottomDock.css，
+                        // 明暗跟 data-theme）；打开时是白底关闭钮，保留原外观。
+                        : `dock-liquid-glass ${isDaylight ? 'text-zinc-900' : 'text-white'}`}`}
                         >
-                            {/* Liquid Glass 试点：打开时是白底关闭钮、挂在胶囊上时借胶囊的玻璃，
-                                这两种状态关掉自己的玻璃层，保留原外观。 */}
-                            <DockGlassLayer disabled={isOpen || isDocked} />
                             {isOpen ? <X size={20} /> : <Settings2 size={20} />}
                         </button>
                     </div>

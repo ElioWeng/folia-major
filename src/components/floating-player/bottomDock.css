@@ -165,10 +165,119 @@
     transition: none;
 }
 
-/* Liquid Glass 试点：胶囊宿主有 overflow-hidden（紧凑档裁切靠它），玻璃画布伸出宿主外
-   的投影会被裁掉，引擎 ready 后又移除了宿主自己的 shadow。把胶囊原来的投影加回来：
-   宿主自己的 box-shadow 不受 overflow 裁剪。选择器比引擎的
-   [data-glass-host][data-glass-ready] 更具体，同为 !important 时这一条赢。 */
-div[data-ponder='player-bar'][data-glass-host][data-glass-ready] {
-    box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25) !important;
+/* 底部悬浮 dock 的液态玻璃（iOS Telegram 式悬浮胶囊）：播放胶囊、胶囊快捷行、
+   面板按钮共用这一套 CSS 透明玻璃，不再挂 DockGlassLayer 真折射引擎——引擎在
+   顶部标签胶囊真机停稳渲染成白（1992a64 已改 CSS 泡），底部同理以不白、不卡
+   为准。思路借 ObaidQatan/liquid-glass-component-library 的悬浮 TabBar + 弹簧
+   滑块与 rdev/liquid-glass-react 的镜面高光描边/边缘折射层次，参数自己写：
+   半透明底 + backdrop blur/saturate（静态值，不逐帧变）、顶部镜面 sheen、
+   ::before 一圈渐变高光描边、内阴影四边亮线模拟边缘弯折、外阴影 + 暗色
+   ring 兜底轮廓（亮/花背景下也看得清边）。形变只动 transform/opacity。
+   明暗跟 <html data-theme>（与 material-thick 同源，theme store 同步）。 */
+.dock-liquid-glass {
+    background-color: rgb(16 18 24 / 0.52);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.04) 42%, rgb(255 255 255 / 0) 68%);
+    -webkit-backdrop-filter: blur(20px) saturate(1.7);
+    backdrop-filter: blur(20px) saturate(1.7);
+    border: 1px solid rgb(255 255 255 / 0.34);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.5),
+        inset 0 -1px 0 rgb(255 255 255 / 0.16),
+        inset 1px 0 0 rgb(255 255 255 / 0.14),
+        inset -1px 0 0 rgb(255 255 255 / 0.14),
+        inset 0 0 18px rgb(255 255 255 / 0.05),
+        0 0 0 1px rgb(0 0 0 / 0.22),
+        0 18px 40px -12px rgb(0 0 0 / 0.5),
+        0 4px 14px rgb(0 0 0 / 0.3);
+}
+
+/* 镜面高光描边：1px 渐变环（左上最亮、右下次亮），mask 只留边框那一圈；
+   不支持 mask-composite 的浏览器退化为没有这圈环，border + 内阴影仍在。 */
+.dock-liquid-glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: linear-gradient(135deg, rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.12) 38%, rgb(255 255 255 / 0.04) 62%, rgb(255 255 255 / 0.5));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+}
+
+/* 日光模式：白色系玻璃，描边靠白环 + 暗色外 ring 在亮背景上立住。 */
+:root[data-theme='light'] .dock-liquid-glass {
+    background-color: rgb(255 255 255 / 0.55);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.14) 42%, rgb(255 255 255 / 0) 68%);
+    border-color: rgb(255 255 255 / 0.65);
+    box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.9),
+        inset 0 -1px 0 rgb(0 0 0 / 0.06),
+        inset 1px 0 0 rgb(255 255 255 / 0.5),
+        inset -1px 0 0 rgb(255 255 255 / 0.5),
+        inset 0 0 18px rgb(255 255 255 / 0.18),
+        0 0 0 1px rgb(0 0 0 / 0.1),
+        0 18px 40px -12px rgb(0 0 0 / 0.28),
+        0 4px 14px rgb(0 0 0 / 0.16);
+}
+
+/* 按压弹簧形变（面板按钮）：只动 transform，overshoot 曲线模拟弹簧回弹；
+   background-color 一并过渡，免得盖掉按钮原来 transition-all 的底色过渡。 */
+.dock-liquid-glass--pressable {
+    transition: transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 300ms ease, color 300ms ease, opacity 300ms ease;
+}
+
+.dock-liquid-glass--pressable:active {
+    transform: scale(0.94);
+}
+
+/* 快捷行按钮：按压缩小回弹，选中底色（bg-current/12）照旧。 */
+.dock-quick-btn {
+    transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 160ms ease, opacity 160ms ease, color 160ms ease;
+}
+
+.dock-quick-btn:active {
+    transform: scale(0.9);
+}
+
+/* 面板按钮与播放胶囊同抬安全区：胶囊走 .lg-player-bar 的 margin-bottom，
+   面板按钮原来没抬，刘海屏上挂到胶囊右端时会比胶囊中心低一截。 */
+.dock-safe-bottom {
+    margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* 降低透明度偏好：底色加实、去掉 backdrop，文字对比度优先。 */
+@media (prefers-reduced-transparency: reduce) {
+    .dock-liquid-glass {
+        background-color: rgb(16 18 24 / 0.92);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    :root[data-theme='light'] .dock-liquid-glass {
+        background-color: rgb(255 255 255 / 0.94);
+    }
+}
+
+/* 高对比偏好：描边与外 ring 加重。 */
+@media (prefers-contrast: more) {
+    .dock-liquid-glass {
+        border-color: rgb(255 255 255 / 0.75);
+    }
+
+    :root[data-theme='light'] .dock-liquid-glass {
+        border-color: rgb(0 0 0 / 0.45);
+    }
+}
+
+:root[data-reduce-motion~='uiMicroMotion'] .dock-liquid-glass--pressable,
+:root[data-reduce-motion~='uiMicroMotion'] .dock-quick-btn {
+    transition: none;
+}
+
+:root[data-reduce-motion~='uiMicroMotion'] .dock-liquid-glass--pressable:active,
+:root[data-reduce-motion~='uiMicroMotion'] .dock-quick-btn:active {
+    transform: none;
 }

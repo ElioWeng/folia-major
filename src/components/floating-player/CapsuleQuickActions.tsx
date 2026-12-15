@@ -6,8 +6,6 @@ import { COMMAND_PALETTE_COMMANDS } from '../command-palette/commandRegistry';
 import { readCommandFrequencyState } from '../command-palette/commandFrequency';
 import { getCommandTitle } from '../command-palette/commandText';
 import type { CommandPaletteCommand } from '../command-palette/types';
-import { capsuleGlassClass, capsuleGlassStyle } from './capsuleGlass';
-import { DockGlassLayer } from './DockGlassLayer';
 import { openCommandPalette } from '../../stores/useAppViewStore';
 import { resolveCapsuleQuickActions } from './capsuleQuickActionSelection';
 import {
@@ -46,6 +44,7 @@ interface CapsuleQuickActionsProps {
     slotPrimary: PlayerControlSlotActionId;
     slotSecondary: PlayerControlSlotActionId;
     context: PlayerControlSlotContext;
+    /** 玻璃明暗跟 <html data-theme> 走，这个 prop 只为兼容调用处保留。 */
     isDaylight?: boolean;
     /** 手指点开的：按钮放大到手指点得准的 44px，音量不上（见 capsuleQuickActionSelection）。 */
     touch?: boolean;
@@ -75,7 +74,6 @@ const CapsuleQuickActions: React.FC<CapsuleQuickActionsProps> = ({
     slotPrimary,
     slotSecondary,
     context,
-    isDaylight = false,
     touch = false,
     inline = false,
     limit,
@@ -117,16 +115,14 @@ const CapsuleQuickActions: React.FC<CapsuleQuickActionsProps> = ({
             <div
                 role="group"
                 aria-label={t('player.capsuleQuickActions')}
-                // Liquid Glass 试点：浮在胶囊外面的这一排是自己的玻璃面；
-                // 紧凑档 inline 时已经在胶囊玻璃里面，不叠第二层。
-                data-glass-host={inline ? undefined : ''}
+                // 浮在胶囊外面的这一排是自己的玻璃面，与胶囊共用
+                // .dock-liquid-glass（bottomDock.css）；紧凑档 inline 时已经
+                // 在胶囊玻璃里面，不叠第二层。
                 className={inline
                     ? 'flex w-full items-center gap-0.5'
-                    : `relative flex items-center gap-0.5 rounded-full p-1 ${capsuleGlassClass(isDaylight)}`}
-                // 和进度条胶囊同一层玻璃。
-                style={inline ? { color: 'var(--text-primary)' } : capsuleGlassStyle(isDaylight)}
+                    : 'dock-liquid-glass relative flex items-center gap-0.5 rounded-full p-1'}
+                style={{ color: 'var(--text-primary)' }}
             >
-                {!inline && <DockGlassLayer />}
                 {commands.map(command => {
                     const button = resolveButton(command, context);
                     const Icon = button.icon;
@@ -138,7 +134,7 @@ const CapsuleQuickActions: React.FC<CapsuleQuickActionsProps> = ({
                             data-capsule-action={command.id}
                             disabled={button.disabled}
                             onClick={event => button.onActivate(event.currentTarget.getBoundingClientRect())}
-                            className={`rounded-full ${buttonPadding} transition-colors disabled:cursor-not-allowed disabled:opacity-25 ${
+                            className={`dock-quick-btn rounded-full ${buttonPadding} disabled:cursor-not-allowed disabled:opacity-25 ${
                                 button.active ? 'bg-current/12' : 'opacity-70 hover:bg-current/10 hover:opacity-100'
                             }`}
                             title={title}
@@ -156,7 +152,7 @@ const CapsuleQuickActions: React.FC<CapsuleQuickActionsProps> = ({
                     type="button"
                     data-capsule-action="open-command-palette"
                     onClick={() => openCommandPalette()}
-                    className={`rounded-full ${buttonPadding} opacity-70 transition-colors hover:bg-current/10 hover:opacity-100`}
+                    className={`dock-quick-btn rounded-full ${buttonPadding} opacity-70 hover:bg-current/10 hover:opacity-100`}
                     title={t('help.openCommandPalette')}
                     aria-label={t('help.openCommandPalette')}
                 >

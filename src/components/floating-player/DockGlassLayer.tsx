@@ -2,8 +2,10 @@ import { Suspense, lazy, useMemo } from 'react';
 import type { GlassOptics } from '../liquid-glass/glass-layer';
 
 // src/components/floating-player/DockGlassLayer.tsx
-// Liquid Glass 试点（2026-12-12，Ma 确认复制）：播放胶囊、胶囊快捷行、面板 dock 按钮
-// 共用的玻璃材质层。引擎文件在 src/components/liquid-glass/，原样复制自
+// Liquid Glass 真折射引擎的接入层。注意：当前没有调用方——顶部标签胶囊真机
+// 停稳发白（1992a64），底部 dock（播放胶囊/快捷行/面板按钮）随后一并改用
+// bottomDock.css 的 .dock-liquid-glass CSS 透明玻璃。文件保留作回滚/再评估，
+// 重新挂引擎前先在真机验证不发白。引擎文件在 src/components/liquid-glass/，原样复制自
 // bilalgursen/liquid-glass（MIT，许可证在该目录 LICENSE），只通过 props 定制。
 // 宿主保留原来的 CSS 玻璃（material-thick 等）：WebGL2 不可用时引擎不接管，
 // 宿主外观不变；第一帧玻璃画好后引擎才让宿主放下自己的底色/边框/投影。
