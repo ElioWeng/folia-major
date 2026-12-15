@@ -6,6 +6,7 @@ import {
     keyboardTargetIndex,
     lensDisplacementChannels,
     lostPointerCaptureDisposition,
+    maxSlidingTabLabelScale,
     pillCoverageOf,
     pillGeometryAt,
     pointerDownDisposition,
@@ -324,6 +325,47 @@ describe('slidingTabLabelScale', () => {
         // 覆盖比例越界钳制，不放大过头。
         expect(slidingTabLabelScale(2)).toBeCloseTo(1.35);
         expect(slidingTabLabelScale(-1)).toBe(1);
+    });
+
+    it('caps long labels by measured width so the scaled text never crosses the pill edge', () => {
+        // 泡边离未放大文字 11px：上限 = min(1.35, 1 + 22/字宽)。
+        // 中文二字（移动端 24 / 桌面 28）与四字（48/56）上限都高于
+        // 1.35，保持满格不变。
+        for (const width of [24, 28, 48, 56]) {
+            expect(maxSlidingTabLabelScale(width, 11)).toBe(SELECTED_LABEL_SCALE);
+            expect(slidingTabLabelScale(1, width, 11)).toBeCloseTo(1.35);
+        }
+        // 长标签（en Playlists、vi Danh sách phát、Navidrome 量级）
+        // 自动略降：64→1.34375、80→1.275、110→1.2。
+        expect(maxSlidingTabLabelScale(64, 11)).toBeCloseTo(1.34375);
+        expect(maxSlidingTabLabelScale(80, 11)).toBeCloseTo(1.275);
+        expect(maxSlidingTabLabelScale(110, 11)).toBeCloseTo(1.2);
+        // 任意字宽放大后单侧多出都不超过泡边距离 11px；被封顶的
+        // 长标签正好贴边（多出 = 11），不越出水滴。
+        for (const width of [20, 40, 63, 64, 80, 100, 140, 200]) {
+            const excess = width * (maxSlidingTabLabelScale(width, 11) - 1) / 2;
+            expect(excess).toBeLessThanOrEqual(11 + 1e-9);
+            if (width > 22 / 0.35) expect(excess).toBeCloseTo(11);
+        }
+    });
+
+    it('drag coverage interpolates toward the capped scale, disabled cap unchanged', () => {
+        // 拖动连续与静止一致：覆盖 0→1 线性走到封顶倍率，静止
+        // （weight=1）就是封顶值；disabled 封顶 weight 0.35 照旧
+        // 只走到封顶增量的 35%。
+        expect(slidingTabLabelScale(0, 80, 11)).toBe(1);
+        expect(slidingTabLabelScale(0.5, 80, 11)).toBeCloseTo(1.1375);
+        expect(slidingTabLabelScale(1, 80, 11)).toBeCloseTo(maxSlidingTabLabelScale(80, 11));
+        expect(slidingTabLabelScale(0.35, 80, 11)).toBeCloseTo(1 + 0.275 * 0.35);
+        expect(slidingTabLabelScale(2, 80, 11)).toBeCloseTo(1.275);
+    });
+
+    it('falls back to full scale when the label width is unmeasured', () => {
+        expect(maxSlidingTabLabelScale(0, 11)).toBe(SELECTED_LABEL_SCALE);
+        expect(maxSlidingTabLabelScale(Number.NaN, 11)).toBe(SELECTED_LABEL_SCALE);
+        expect(slidingTabLabelScale(1)).toBeCloseTo(1.35);
+        // 泡边距离为 0 时不放大，字边不越泡边。
+        expect(maxSlidingTabLabelScale(80, 0)).toBe(1);
     });
 
     it('four-char label at 1.35x stays inside the pill and its own button', () => {

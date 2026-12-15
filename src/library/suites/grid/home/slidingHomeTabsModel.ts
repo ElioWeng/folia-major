@@ -214,13 +214,32 @@ export const slidingTabLabelColor = (isDaylight: boolean, weight: number): strin
 export const SELECTED_LABEL_SCALE = 1.35;
 
 /**
- * 标签文字放大随胶囊覆盖比例（weight 0–1，disabled 已在调用处封顶）
- * 连续变化：未覆盖 1 倍、覆盖满 SELECTED_LABEL_SCALE 倍。只走
- * transform，不改布局、不挤邻字；几何上靠胶囊内缩量让出放大后的
- * 字宽（见组件 PILL_INSET_X_PX），放大后的字仍留在水滴内。
+ * 某个标签选中放大的倍率上限，按实测字宽封顶：放大后单侧多出的
+ * 字宽 = 字宽 × (倍率 - 1) / 2，不得超过泡边离未放大文字的距离
+ * edgeGapPx（组件里按钮 px-3 的 12px 内边距减胶囊内缩 1px =
+ * 11px），即倍率 ≤ 1 + 2 × edgeGapPx / 字宽，再与
+ * SELECTED_LABEL_SCALE 取小。中文二字（移动端约 24px、桌面约
+ * 28px）与四字（约 48/56px）算出的上限都高于 1.35，保持满格
+ * 不变；Playlists、Danh sách phát、Navidrome 这类长标签字宽大、
+ * 单侧多出会越过泡边约 3–5px，上限自动略降、放大后的字边正好
+ * 贴到泡边不越出（字宽是 advance 宽，字形墨迹还窄一线）。
+ * 字宽测不到（0/非有限）时回落满格倍率，不把字缩没。
  */
-export const slidingTabLabelScale = (weight: number): number => (
-    1 + (SELECTED_LABEL_SCALE - 1) * clamp(weight, 0, 1)
+export const maxSlidingTabLabelScale = (labelWidthPx: number, edgeGapPx: number): number => {
+    if (!Number.isFinite(labelWidthPx) || labelWidthPx <= 0) return SELECTED_LABEL_SCALE;
+    const gap = Number.isFinite(edgeGapPx) ? Math.max(edgeGapPx, 0) : 0;
+    return Math.min(SELECTED_LABEL_SCALE, 1 + (2 * gap) / labelWidthPx);
+};
+
+/**
+ * 标签文字放大随胶囊覆盖比例（weight 0–1，disabled 已在调用处封顶）
+ * 连续变化：未覆盖 1 倍、覆盖满该标签的封顶倍率（见
+ * maxSlidingTabLabelScale，labelWidthPx 为实测未缩放字宽、
+ * edgeGapPx 为泡边离字距离）。拖动与静止共用这一条，覆盖满格时
+ * 两边倍率一致；只走 transform，不改布局、不挤邻字。
+ */
+export const slidingTabLabelScale = (weight: number, labelWidthPx = 0, edgeGapPx = 11): number => (
+    1 + (maxSlidingTabLabelScale(labelWidthPx, edgeGapPx) - 1) * clamp(weight, 0, 1)
 );
 
 /**

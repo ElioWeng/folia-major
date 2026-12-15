@@ -85,10 +85,18 @@ const SCALE_DECAY_DELAY_MS = 80;
  *  单侧多出移动端约 8.4px（12px 字 ×4 ×0.35/2）、桌面约 9.8px
  *  （14px 字），仍留在泡内、离泡边约 1–3px，贴字感靠大字本身补回；
  *  纵向字高放大后移动端约 16px/桌面约 19px，泡高 20/24 也装得下。
+ *  更长的标签（英文/越南文/Navidrome）不靠内缩硬撑：选中倍率按
+ *  实测字宽封顶（见 LABEL_PILL_EDGE_GAP_PX），不越泡边。
  *  transform 放大不改布局、不挤邻字（放大后的字仍在自己按钮内）。
  *  几何在 measure 处统一内缩：泡位置/宽度插值、吸附中心（内缩后
  *  中心不变）、覆盖比例都按内缩后的几何走，按钮热区本身不缩。 */
 const PILL_INSET_X_PX = 1;
+/** 泡边离未放大文字的横向距离：按钮 px-3 内边距 12px 减胶囊内缩
+ *  1px = 11px。选中字放大封顶按它算（模型 maxSlidingTabLabelScale）：
+ *  长标签（Playlists、Danh sách phát、Navidrome）1.35 倍单侧多出
+ *  会越过泡边，按实测字宽把上限降到 1 + 2×11/字宽；中文二字与
+ *  四字上限仍高于 1.35，保持满格。改 px-3 或内缩量时同步这里。 */
+const LABEL_PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;
 /** 径向置换贴图烘成 data URL（全应用只烘一次）：128×64 够胶囊尺寸用，
  *  逐像素走模型 lensDisplacementChannels，B 通道不用、A 不透明。 */
 let lensMapUrlCache: string | null = null;
@@ -262,7 +270,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             label.style.color = slidingTabLabelColor(isDaylight, weight);
             // 泡内放大感：被胶囊覆盖越多的标签文字放得越大（参考液态玻璃泡
             // 内图标文字放大、泡外正常），拖动中随覆盖比例连续变化。
-            label.style.transform = `scale(${slidingTabLabelScale(weight)})`;
+            // offsetWidth 是未缩放布局宽（transform 不影响它），长标签
+            // 按它封顶倍率；拖动与静止同一条公式，覆盖满格倍率一致。
+            label.style.transform = `scale(${slidingTabLabelScale(weight, label.offsetWidth, LABEL_PILL_EDGE_GAP_PX)})`;
         });
     }, [isDaylight]);
 
@@ -479,7 +489,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (!label) return;
             if (index === activeIndex) {
                 label.style.color = slidingTabLabelColor(isDaylight, 1);
-                label.style.transform = `scale(${slidingTabLabelScale(1)})`;
+                label.style.transform = `scale(${slidingTabLabelScale(1, label.offsetWidth, LABEL_PILL_EDGE_GAP_PX)})`;
             } else {
                 label.style.color = '';
                 label.style.transform = '';

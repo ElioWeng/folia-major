@@ -98,6 +98,19 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).not.toContain('rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 62%');
     });
 
+    it('长标签选中倍率按实测字宽封顶：拖动与静止两处都走封顶公式，无裸调用绕过', () => {
+        // 泡边离字 = px-3 的 12px 减胶囊内缩 1px；改内边距/内缩时
+        // 这条与组件常量一起改，免得封顶几何悄悄漂移。
+        expect(SLIDING_TABS).toContain('const LABEL_PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;');
+        expect(SLIDING_TABS).toContain('px-3 py-1 rounded-full');
+        // 拖动直写与静止 layout effect 两处都传实测字宽 + 泡边距离。
+        const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), label\.offsetWidth, LABEL_PILL_EDGE_GAP_PX\)/g) ?? [];
+        expect(capped).toHaveLength(2);
+        // 没有不带字宽的裸调用（那会绕过封顶、长标签溢出泡边）。
+        expect(SLIDING_TABS).not.toContain('slidingTabLabelScale(weight)');
+        expect(SLIDING_TABS).not.toContain('slidingTabLabelScale(1)');
+    });
+
     it('真折射渐进增强：检测通过才挂 url() 置换，无高斯模糊分量不糊字', () => {
         expect(SLIDING_TABS).toContain('supportsSvgBackdropFilter(navigator.userAgent, cssSupportsUrl)');
         expect(SLIDING_TABS).toContain('<feDisplacementMap');
