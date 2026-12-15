@@ -15,7 +15,7 @@ import {
     pointerLayoutX,
     pressDisposition,
     pressedTabIndexAt,
-    pressScaleYFor,
+    pressPillHeightFor,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
     slidingTabLabelColor,
@@ -43,20 +43,25 @@ import {
 // 抓胶囊边缘拖、或吸附动画中途抓住，越过阈值接管时中心落到手指处，不回跳；
 // 轻点按下先启动滑动，越过拖动阈值则停掉滑动、改跟手指，拖动行为不变。
 //
-// 玻璃取舍：胶囊静止/拖动/吸附全程全透明（底色 alpha 近 0、不挂
-// backdrop blur/雾面，只留 0.5px 发丝描边、细色散环与镜面高光），
+// 玻璃取舍：胶囊静止/拖动/吸附全程全透明（底色 alpha 近 0：日光
+// 0.008、深色 0.004，不挂 backdrop blur/雾面，只留 0.5px 发丝描边、
+// 细色散环与镜面高光），
 // 底下页签条与背景原样透出，泡内大字不被雾面糊住。原先静止时
 // 叠 DockGlassLayer 真折射，但真机实测停稳就渲染成白（拖动中 CSS 半透明
 // 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
 //
-// 水滴透镜：按下/拖动时胶囊纵向膨胀、上下溢出底槽边框成悬浮水滴
+// 水滴透镜：按下/拖动/轻点滑动时水滴胀到底槽高 1.7 倍（移动端高
+// 约 49.3px、上下各溢出底槽约 10.2px；桌面约 56.1px、各溢出约
+// 11.6px），上下大幅溢出底槽边框成悬浮水滴；高度/视觉宽度直接
+// 动画、不走 scale 拉伸，描边与色散环膨胀后仍恒 0.5px 视觉厚度。
 // （disabled 落点不膨胀、不建 session；当前页签不在滑动组时水滴只出现
 // 在按下的页签上，不在假位置冒头），轻点未选中页签时膨胀着滑过去、
 // 到位果冻吸附，松手低阻尼弹簧回弹收缩贴合。连续快速点时新滑动从
 // 水滴当前位置带速度接管旧滑动，不卡死也不回跳起点。光学分两层——
 // 底层全透明玻璃在文字之下（发丝描边），上层
-// 只有细色散环与镜面高光压在文字边缘上（无 backdrop、不挡点按），描边
-// 一律发丝线（色散环 0.5px、膨胀后纵向约 0.9px，不做粗框）。真折射（SVG
+// 只有细色散环与镜面高光压在文字边缘上（无 backdrop、两层都
+// pointer-events-none，溢出部分不挡上下内容点按），描边一律极细
+// 发丝线（色散环/描边/高光线恒 0.5px，色散只加颜色浓度不加粗）。真折射（SVG
 // feDisplacementMap + 径向置换贴图，无高斯模糊分量，只弯折边缘不糊字）
 // 只在检测到桌面 Chromium 支持 backdrop-filter: url() 时才挂到底层（见
 // 模型 supportsSvgBackdropFilter）；iPhone Safari 等不支持的就全透明 +
@@ -93,18 +98,21 @@ type PillSpring = {
 };
 /** 位移小于它算轻点（原行为：按钮 click 直接切换），超过才进入拖动。 */
 const DRAG_THRESHOLD_PX = 6;
-/** 按住/拖动时水滴的横向膨胀：略胀，拖动中再按速度多拉伸一点，上限
- *  见 move 处理。纵向倍率按页签条真实高度算（模型 pressScaleYFor：
- *  移动端胶囊高 20、底槽高 29，1.75 倍上下各溢出底槽约 3px；桌面
- *  1.625 倍同样约 3px），静止回 1 贴合。 */
-const PRESS_SCALE_X = 1.1;
+/** 按住/拖动/轻点滑动时水滴的横向膨胀（视觉宽度倍率）：基础 1.18
+ *  倍适度加宽，拖动中再按速度多拉伸一点（上限见 move 处理，最高
+ *  约 1.24 倍）。纵向目标高度按页签条真实高度算（模型
+ *  pressPillHeightFor：底槽高 1.7 倍，上下各溢出约 10–12px）。
+ *  高度/视觉宽度都直接动画几何、不走 scale，0.5px 描边不被拉厚；
+ *  静止膨胀回 0、宽度回 1，收缩贴字。 */
+const PRESS_SCALE_X = 1.18;
 /** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
 const SCALE_DECAY_DELAY_MS = 80;
 /** 玻璃泡比按钮热区左右各内缩这么多（按钮 px-3 的 12px 内边距减去
- *  它，泡边离未放大文字约 11px）：泡内文字放大 1.5 倍后，二字标签
- *  单侧多出移动端约 6px（12px 字 ×2 ×0.5/2）、桌面约 7px（14px
- *  字），仍留在泡内、离泡边约 4–5px；纵向字高放大后移动端约
- *  18px/桌面约 21px，泡高 20/24 也装得下。四字与更长的标签
+ *  它，泡边离未放大文字约 11px）：泡内文字放大 1.55 倍后，二字标签
+ *  单侧多出移动端约 6.6px（12px 字 ×2 ×0.55/2）、桌面约 7.7px
+ *  （14px 字），仍留在泡内、离泡边约 3–4px；纵向字高放大后移动端
+ *  约 18.6px/桌面约 21.7px，静止泡高 20/24 也装得下，膨胀后泡高
+ *  49.3/56.1 更宽裕。四字与更长的标签
  *  （英文/越南文/Navidrome）不靠内缩硬撑：选中倍率按实测字宽
  *  封顶（见 LABEL_PILL_EDGE_GAP_PX），字边贴泡边但不越出。
  *  transform 放大不改布局、不挤邻字（放大后的字仍在自己按钮内）。
@@ -113,9 +121,9 @@ const SCALE_DECAY_DELAY_MS = 80;
 const PILL_INSET_X_PX = 1;
 /** 泡边离未放大文字的横向距离：按钮 px-3 内边距 12px 减胶囊内缩
  *  1px = 11px。选中字放大封顶按它算（模型 maxSlidingTabLabelScale）：
- *  四字与长标签（Playlists、Danh sách phát、Navidrome）1.5 倍
+ *  四字与长标签（Playlists、Danh sách phát、Navidrome）1.55 倍
  *  单侧多出会越过泡边，按实测字宽把上限降到 1 + 2×11/字宽；
- *  中文二字上限仍高于 1.5，保持满格。改 px-3 或内缩量时同步这里。 */
+ *  中文二字上限仍高于 1.55，保持满格。改 px-3 或内缩量时同步这里。 */
 const LABEL_PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;
 /** 径向置换贴图烘成 data URL（全应用只烘一次）：128×64 够胶囊尺寸用，
  *  逐像素走模型 lensDisplacementChannels，B 通道不用、A 不透明。 */
@@ -165,8 +173,6 @@ type DragSession = {
     dragging: boolean;
     /** 按下的页签下标（可用页签才建 session）：水滴落点与松手处置都看它。 */
     pressedIndex: number;
-    /** 按下时按页签条高度算好的纵向膨胀倍率，拖动中续用同一值。 */
-    pressScaleY: number;
     lastClientX: number;
     lastClientY: number;
     lastTime: number;
@@ -218,11 +224,30 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
 
     const pillLeft = useMotionValue(0);
     const pillWidth = useMotionValue(0);
-    const pillScaleX = useMotionValue(1);
-    const pillScaleY = useMotionValue(1);
-    /** 水滴膨胀程度 0（静止贴合）–1（按住饱满溢出）：驱动色散环/高光
-     *  不透明度与折射强度，逐帧只动 transform/opacity 与滤镜 scale 属性。 */
+    /** 横向视觉宽度倍率（静止 1、按住 1.18、拖动速度拉伸更高）：只
+     *  派生视觉 left/width，不改覆盖/吸附用的 pillLeft/pillWidth。 */
+    const pillStretchX = useMotionValue(1);
+    /** 水滴静止高与膨胀目标高（measure 按页签条真实高度刷新：静止
+     *  页签条高-4、膨胀底槽高 1.7 倍）；初值按移动端。 */
+    const pillBaseHeight = useMotionValue(20);
+    const pillPressHeight = useMotionValue(49.3);
+    /** 水滴膨胀程度 0（静止贴合）–1（按住饱满溢出）：驱动水滴高度
+     *  （静止高→膨胀高直接插值几何）、色散环/高光不透明度与折射
+     *  强度。高度/宽度都不走 scale，0.5px 描边膨胀后不变厚。 */
     const pillInflate = useMotionValue(0);
+    const pillHeight = useTransform(
+        [pillInflate, pillBaseHeight, pillPressHeight],
+        ([inflate, base, press]: number[]) => base + (press - base) * inflate,
+    );
+    /** 视觉宽度/左缘：以胶囊中心为轴按 pillStretchX 加宽，中心不动。 */
+    const pillVisualWidth = useTransform(
+        [pillWidth, pillStretchX],
+        ([width, stretch]: number[]) => width * stretch,
+    );
+    const pillVisualLeft = useTransform(
+        [pillLeft, pillWidth, pillStretchX],
+        ([left, width, stretch]: number[]) => left - (width * (stretch - 1)) / 2,
+    );
     const rimOpacity = useTransform(pillInflate, [0, 1], [0.4, 1]);
     const filterId = `folia-lens-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     /** 真折射只在检测通过后挂（见文件头）；首帧与不支持时都是全透明
@@ -254,8 +279,15 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             };
         });
         geometriesRef.current = geometries;
+        // 水滴静止/膨胀高度随页签条真实高度刷新（旋转跨断点、字体
+        // 加载改高时膨胀目标跟着走）；测不到容器时保留上一组。
+        const containerHeight = containerRef.current?.offsetHeight ?? 0;
+        if (containerHeight > 4) {
+            pillBaseHeight.set(containerHeight - 4);
+            pillPressHeight.set(pressPillHeightFor(containerHeight));
+        }
         return geometries;
-    }, []);
+    }, [pillBaseHeight, pillPressHeight]);
 
     const stopScaleDecay = useCallback(() => {
         if (scaleDecayTimerRef.current !== null) {
@@ -405,7 +437,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
      *  就是水滴所在页签时原地膨胀；当前页签不在滑动组时只在落点
      *  出现膨胀，不从假位置滑过来（判定见模型 tapPressDisposition）。
      *  reduced-motion 直接落位、不膨胀。 */
-    const inflatePill = useCallback((geometry: SlidingTabGeometry, pressScaleY: number, pressedKey: LibraryHomeTabKey) => {
+    const inflatePill = useCallback((geometry: SlidingTabGeometry, pressedKey: LibraryHomeTabKey) => {
         const velocity = { left: pillLeft.getVelocity(), width: pillWidth.getVelocity() };
         const disposition = tapPressDisposition({
             activeIndex: tabsRef.current.findIndex(tab => tab.key === activeKeyRef.current),
@@ -419,8 +451,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
             paintLabelHighlight(geometry);
-            pillScaleX.set(1);
-            pillScaleY.set(1);
+            pillStretchX.set(1);
             pillInflate.set(0);
             return;
         }
@@ -432,11 +463,10 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             paintLabelHighlight(geometry);
         }
         pressControlsRef.current = [
-            animate(pillScaleY, pressScaleY, SCALE_SPRING),
-            animate(pillScaleX, PRESS_SCALE_X, SCALE_SPRING),
+            animate(pillStretchX, PRESS_SCALE_X, SCALE_SPRING),
             animate(pillInflate, 1, SCALE_SPRING),
         ];
-    }, [calm, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, startPositionAnimation, stopAnimations]);
+    }, [calm, paintLabelHighlight, pillInflate, pillLeft, pillStretchX, pillWidth, startPositionAnimation, stopAnimations]);
 
     /** 水滴果冻回弹收缩，收完再清 moving（当前页签不在滑动组时胶囊靠
      *  moving 显示，提前清会瞬间消失）。keepMoving 给 calm 模式等 click
@@ -444,8 +474,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
      *  轻点滑动途中松手用：膨胀慢收、滑到落点附近才贴合，不一下收完。 */
     const deflatePill = useCallback((options?: { keepMoving?: boolean; slow?: boolean }) => {
         if (calm) {
-            pillScaleX.set(1);
-            pillScaleY.set(1);
+            pillStretchX.set(1);
             pillInflate.set(0);
             if (!options?.keepMoving) setPillMoving(false);
             return;
@@ -453,8 +482,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         pressControlsRef.current.forEach(controls => controls.stop());
         const spring = options?.slow ? TAP_DEFLATE_SPRING : SCALE_SPRING;
         const controls = [
-            animate(pillScaleY, 1, spring),
-            animate(pillScaleX, 1, spring),
+            animate(pillStretchX, 1, spring),
             animate(pillInflate, 0, spring),
         ];
         pressControlsRef.current = controls;
@@ -464,7 +492,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (dragRef.current || animatingToRef.current !== null || pressControlsRef.current !== controls) return;
             setPillMoving(false);
         });
-    }, [calm, pillInflate, pillScaleX, pillScaleY]);
+    }, [calm, pillInflate, pillStretchX]);
 
     /** 胶囊滑到某个页签几何并收缩贴合；calm 时直接落位。默认拖动
      *  松手吸附的快弹簧，轻点收回/键盘/外部切换传 TAP_SLIDE_SPRING
@@ -480,8 +508,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             clearLabelHighlight();
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
-            pillScaleX.set(1);
-            pillScaleY.set(1);
+            pillStretchX.set(1);
             pillInflate.set(0);
             pendingRemeasureRef.current = false;
             setPillMoving(false);
@@ -489,12 +516,11 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         }
         const scaleSpring = options?.scaleSpring ?? SCALE_SPRING;
         settleScaleRef.current = [
-            animate(pillScaleX, 1, scaleSpring),
-            animate(pillScaleY, 1, scaleSpring),
+            animate(pillStretchX, 1, scaleSpring),
             animate(pillInflate, 0, scaleSpring),
         ];
         startPositionAnimation(geometry, targetKey, options?.spring ?? SPRING, velocity);
-    }, [calm, clearLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, startPositionAnimation, stopAnimations]);
+    }, [calm, clearLabelHighlight, pillInflate, pillLeft, pillStretchX, pillWidth, startPositionAnimation, stopAnimations]);
 
     /** 按下预览没变成选择（取消/转竖滑/在落点外松手/click 没来）时把
      *  胶囊收回：当前页签在滑动组就以轻点慢弹簧滑回它、膨胀慢收，
@@ -542,8 +568,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             lastActiveKeyRef.current = activeKey;
             if (animatingToRef.current !== null) {
                 stopAnimations();
-                pillScaleX.set(1);
-                pillScaleY.set(1);
+                pillStretchX.set(1);
                 pillInflate.set(0);
                 clearLabelHighlight();
                 setPillMoving(false);
@@ -572,7 +597,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
         }
-    }, [activeIndex, activeKey, clearLabelHighlight, firstEnabledIndex, measure, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, retargetPositionAnimation, settlePill, stopAnimations, tabs]);
+    }, [activeIndex, activeKey, clearLabelHighlight, firstEnabledIndex, measure, pillInflate, pillLeft, pillStretchX, pillWidth, retargetPositionAnimation, settlePill, stopAnimations, tabs]);
 
     // 容器尺寸变化（窗口、字体加载、语言切换撑宽）后重新对齐；
     // 拖动/动画中只记标记，move 时或停稳后重测，不中途抢几何。
@@ -799,10 +824,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 }
             }
             if (!calm) {
-                // 按下已膨胀；stopAnimations 刚停了按下动画，这里续上纵向
-                // 膨胀与光学强度。横向拉伸在 move 里按速度直写（带平滑）。
+                // 按下已膨胀；stopAnimations 刚停了按下动画，这里续上
+                // 膨胀（高度/光学强度）。横向拉伸在 move 里按速度直写。
                 dragScaleRef.current = [
-                    animate(pillScaleY, session.pressScaleY, SCALE_SPRING),
                     animate(pillInflate, 1, SCALE_SPRING),
                 ];
             }
@@ -823,16 +847,16 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             // 手指停住没有 move 时，定时把拉伸回落到基础放大。
             const elapsed = Math.max(event.timeStamp - previousTime, 1);
             const velocity = Math.abs(event.clientX - previousClientX) / session.scaleRatio / elapsed;
-            const target = PRESS_SCALE_X + Math.min(0.08, velocity * 0.04);
+            const target = PRESS_SCALE_X + Math.min(0.06, velocity * 0.03);
             stopScaleDecay();
-            pillScaleX.set(smoothScaleX(pillScaleX.get(), target, elapsed));
+            pillStretchX.set(smoothScaleX(pillStretchX.get(), target, elapsed));
             scaleDecayTimerRef.current = setTimeout(() => {
                 scaleDecayTimerRef.current = null;
                 if (dragRef.current !== session || !session.dragging) return;
-                scaleDecayControlsRef.current = animate(pillScaleX, PRESS_SCALE_X, SCALE_SPRING);
+                scaleDecayControlsRef.current = animate(pillStretchX, PRESS_SCALE_X, SCALE_SPRING);
             }, SCALE_DECAY_DELAY_MS);
         }
-    }, [calm, detachWindowListeners, finishDrag, measure, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, restorePillAfterPress, stopAnimations, stopScaleDecay]);
+    }, [calm, detachWindowListeners, finishDrag, measure, paintLabelHighlight, pillInflate, pillLeft, pillStretchX, pillWidth, restorePillAfterPress, stopAnimations, stopScaleDecay]);
 
     // window 兜底监听在 session 期间常驻：捕获前指针移出容器松手、捕获失败、
     // 窗口失焦，都能把 session 清掉、胶囊恢复，不泄漏到下一次按下。
@@ -899,7 +923,6 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         if (!pressedGeometry || !pressedKey) return;
         if (pressRestoreTimerRef.current !== null) clearTimeout(pressRestoreTimerRef.current);
         pressRestoreTimerRef.current = null;
-        const pressScaleY = pressScaleYFor(container.offsetHeight);
         dragRef.current = {
             pointerId: event.pointerId,
             startClientX: event.clientX,
@@ -908,13 +931,12 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             scaleRatio: scaleRatio > 0 ? scaleRatio : 1,
             dragging: false,
             pressedIndex,
-            pressScaleY,
             lastClientX: event.clientX,
             lastClientY: event.clientY,
             lastTime: event.timeStamp,
         };
         attachWindowListeners();
-        inflatePill(pressedGeometry, pressScaleY, pressedKey);
+        inflatePill(pressedGeometry, pressedKey);
     };
 
     const handleLostPointerCapture = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -994,22 +1016,25 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             )}
             {/* 滑动水滴底层：在文字之下，全透明（底色 alpha 近 0、无
                 backdrop blur，桌面 Chromium 才挂无模糊的折射置换）+
-                0.5px 发丝内描边与上下镜面细高光，不用粗边框。 */}
+                0.5px 发丝内描边与上下 0.5px 镜面细高光，不用粗边框。
+                高度/视觉宽度直接动画几何（不用 scale），膨胀到 1.7 倍
+                底槽高时描边仍恒 0.5px；pointer-events-none，上下溢出
+                部分不挡内容点按。 */}
             <motion.span
                 aria-hidden="true"
-                className="absolute inset-y-[2px] left-0 rounded-full pointer-events-none"
+                className="absolute left-0 top-1/2 rounded-full pointer-events-none"
                 style={{
-                    x: pillLeft,
-                    width: pillWidth,
-                    scaleX: pillScaleX,
-                    scaleY: pillScaleY,
+                    x: pillVisualLeft,
+                    y: '-50%',
+                    width: pillVisualWidth,
+                    height: pillHeight,
                     opacity: pillVisible ? 1 : 0,
-                    backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.01)',
-                    // 只留发丝内描边与上下 1px 镜面细高光：不加外投影
-                    // 光晕、不挂 backdrop blur，泡内保持全透明不糊字。
+                    backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.008)' : 'rgba(255, 255, 255, 0.004)',
+                    // 只留 0.5px 发丝内描边与上下 0.5px 镜面细高光：
+                    // 不加外投影光晕、不挂 backdrop blur，泡内全透明。
                     boxShadow: isDaylight
-                        ? 'inset 0 0 0 0.5px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(0, 0, 0, 0.05)'
-                        : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(0, 0, 0, 0.18)',
+                        ? 'inset 0 0 0 0.5px rgba(0, 0, 0, 0.12), inset 0 0.5px 0 rgba(255, 255, 255, 0.45), inset 0 -0.5px 0 rgba(0, 0, 0, 0.04)'
+                        : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.32), inset 0 -0.5px 0 rgba(0, 0, 0, 0.14)',
                     backdropFilter: refraction ? `url(#${filterId})` : undefined,
                 }}
             />
@@ -1018,24 +1043,25 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 一起溢出底槽；静止时环淡到若有若无。 */}
             <motion.span
                 aria-hidden="true"
-                className="absolute inset-y-[2px] left-0 z-20 rounded-full pointer-events-none"
+                className="absolute left-0 top-1/2 z-20 rounded-full pointer-events-none"
                 style={{
-                    x: pillLeft,
-                    width: pillWidth,
-                    scaleX: pillScaleX,
-                    scaleY: pillScaleY,
+                    x: pillVisualLeft,
+                    y: '-50%',
+                    width: pillVisualWidth,
+                    height: pillHeight,
                     opacity: pillVisible ? rimOpacity : 0,
                 }}
             >
                 <span
                     className="absolute inset-0 rounded-full"
                     style={{
-                        // 0.5px 环随胶囊缩放：膨胀后纵向 0.5×1.75≈0.88px、
-                        // 横向 0.5×1.1=0.55px，按下厚度仍 ≤ 约 1px。
+                        // 恒 0.5px 极细环：水滴几何直接动画、不走 scale，
+                        // 膨胀后环厚仍 0.5px；色散只加颜色浓度（彩虹
+                        // 更明显），线条不加粗。
                         padding: '0.5px',
                         background: isDaylight
-                            ? 'linear-gradient(120deg, rgba(255, 64, 96, 0.4), rgba(255, 180, 64, 0.14) 28%, rgba(255, 255, 255, 0) 48%, rgba(64, 200, 255, 0.16) 72%, rgba(120, 90, 255, 0.4))'
-                            : 'linear-gradient(120deg, rgba(255, 64, 96, 0.55), rgba(255, 180, 64, 0.2) 28%, rgba(255, 255, 255, 0) 48%, rgba(64, 200, 255, 0.22) 72%, rgba(120, 90, 255, 0.55))',
+                            ? 'linear-gradient(120deg, rgba(255, 64, 96, 0.7), rgba(255, 180, 64, 0.38) 26%, rgba(255, 255, 255, 0) 46%, rgba(64, 255, 170, 0.3) 60%, rgba(64, 200, 255, 0.42) 76%, rgba(120, 90, 255, 0.7))'
+                            : 'linear-gradient(120deg, rgba(255, 64, 96, 0.9), rgba(255, 180, 64, 0.5) 26%, rgba(255, 255, 255, 0) 46%, rgba(64, 255, 170, 0.4) 60%, rgba(64, 200, 255, 0.55) 76%, rgba(120, 90, 255, 0.9))',
                         WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
                         WebkitMaskComposite: 'xor',
                         mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
@@ -1092,7 +1118,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                                 className="relative pointer-events-none"
                                 // 透明胶囊下给文字一层淡淡阴影兜底对比度，
                                 // 背景透过来再花也读得清（选中/未选中都适用）。
-                                style={{ textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.45)' : '0 1px 3px rgba(0, 0, 0, 0.5)' }}
+                                style={{ textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.55)' : '0 1px 3px rgba(0, 0, 0, 0.55)' }}
                             >
                                 {tab.label}
                             </span>

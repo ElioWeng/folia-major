@@ -263,18 +263,19 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
     // Background style mappings
     const mainBg = isDaylight ? 'bg-white/40' : 'bg-black/20';
     const inputBg = isDaylight ? 'bg-black/5 focus:bg-black/10' : 'bg-white/5 focus:bg-white/10';
-    // 页签条底槽是透明玻璃，不要黑底：极低 alpha 白 + backdrop-blur（渲染处）
-    // + 0.5px 发丝高光描边/内阴影定形（描边只用极细线、不做粗框），透出
-    // 底下背景，透明玻璃泡在上面滑。日光模式同理走低 alpha 白 + 淡黑描边。底槽透了，未选中文字靠提 alpha + 槽上继承的
-    // text-shadow（渲染处）保对比，不把底槽加黑。
+    // 页签条底槽全透明：底色 alpha 近 0（日光 0.02、深色 0.01）、不挂
+    // backdrop blur 雾面，只留 0.5px 发丝描边与 0.5px 高光线定形，透出
+    // 底下背景，透明水滴在上面滑。文字对比靠字 alpha + 槽上继承的
+    // text-shadow（渲染处），不靠底色、不把底槽加黑/加灰。
     const navPillBg = isDaylight
-        ? 'bg-white/[0.20] border-[0.5px] border-black/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.65),inset_0_-1px_0_rgba(0,0,0,0.04)]'
-        : 'bg-white/[0.07] border-[0.5px] border-white/[0.18] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.06)]';
-    // 「最近播放」与底槽同一套透明玻璃，只比底槽亮一档分出按钮形。不能用
-    // lg-chip：它的底色是主题底色 45% 混色，深色下叠在槽上比槽还黑。
+        ? 'bg-white/[0.02] border-[0.5px] border-black/[0.08] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.4),inset_0_-0.5px_0_rgba(0,0,0,0.03)]'
+        : 'bg-white/[0.01] border-[0.5px] border-white/[0.14] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.18),inset_0_-0.5px_0_rgba(255,255,255,0.04)]';
+    // 「最近播放」与底槽同一套全透明：底色 alpha 近 0（日光 0.03、
+    // 深色 0.015，hover 才略亮一档），只留 0.5px 发丝描边/高光线。
+    // 不能用 lg-chip：它的底色是主题底色 45% 混色，深色下比槽还黑。
     const navRecentPillBg = isDaylight
-        ? 'bg-white/[0.30] border-[0.5px] border-black/[0.10] hover:bg-white/[0.45] shadow-[inset_0_1px_0_rgba(255,255,255,0.70)]'
-        : 'bg-white/[0.09] border-[0.5px] border-white/[0.24] hover:bg-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]';
+        ? 'bg-white/[0.03] border-[0.5px] border-black/[0.10] hover:bg-white/[0.08] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45)]'
+        : 'bg-white/[0.015] border-[0.5px] border-white/[0.18] hover:bg-white/[0.05] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.22)]';
     const navPillInactiveText = isDaylight ? 'text-black/70 hover:text-black' : 'text-white/75 hover:text-white';
     // 胶囊边框贴紧文字后按钮视觉高度只剩约 28px：伪元素把纵向热区上下各
     // 扩 8px（约 44px），只扩热区不扩视觉；横向不扩，免得抢邻居的点按。
@@ -407,8 +408,8 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                         {/* text-shadow 写在槽上靠继承兜住非页签按钮（extraTabs / Stage /
                             Lattice / 最近播放）的文字对比；页签标签有自己的阴影，不受影响。 */}
                         <div
-                            className={`relative z-20 overflow-visible ${navPillBg} backdrop-blur-xl backdrop-saturate-150 p-0.5 rounded-full scale-90 lg:scale-100 origin-center`}
-                            style={{ textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.45)' : '0 1px 3px rgba(0, 0, 0, 0.45)' }}
+                            className={`relative z-20 overflow-visible ${navPillBg} p-0.5 rounded-full scale-90 lg:scale-100 origin-center`}
+                            style={{ textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.55)' : '0 1px 3px rgba(0, 0, 0, 0.5)' }}
                         >
                             <div className="inline-flex items-center gap-0">
                                 {/* 一级页签滑动选择（拖动胶囊跟随、松手吸附）；下面的
@@ -463,7 +464,7 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                                 {/* 最近播放：与命令台同一面板的可见入口（点开就是最近播放 / 听歌统计 / 为你推荐三页签），
                                     不是新页签；胶囊与底槽同一套透明玻璃（navRecentPillBg，不用 lg-chip 的主题底色混色）。 */}
                                 <PlaybackHistoryHomeButton
-                                    className={`relative inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full text-xs md:text-sm font-medium transition-colors duration-300 whitespace-nowrap backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${navPillHitArea} ${navPillInactiveText} ${navRecentPillBg}`}
+                                    className={`relative inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full text-xs md:text-sm font-medium transition-colors duration-300 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${navPillHitArea} ${navPillInactiveText} ${navRecentPillBg}`}
                                 />
                             </div>
                         </div>

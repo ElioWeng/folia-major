@@ -212,15 +212,15 @@ export const slidingTabLabelColor = (isDaylight: boolean, weight: number): strin
 };
 
 /** 泡内选中文字的放大倍率（静止与拖动覆盖满格时）：明显大一圈。 */
-export const SELECTED_LABEL_SCALE = 1.5;
+export const SELECTED_LABEL_SCALE = 1.55;
 
 /**
  * 某个标签选中放大的倍率上限，按实测字宽封顶：放大后单侧多出的
  * 字宽 = 字宽 × (倍率 - 1) / 2，不得超过泡边离未放大文字的距离
  * edgeGapPx（组件里按钮 px-3 的 12px 内边距减胶囊内缩 1px =
  * 11px），即倍率 ≤ 1 + 2 × edgeGapPx / 字宽，再与
- * SELECTED_LABEL_SCALE 取小。中文二字（移动端约 24px、桌面约
- * 28px）算出的上限高于 1.5，保持满格；四字（约 48/56px）上限
+ * SELECTED_LABEL_SCALE（1.55）取小。中文二字（移动端约 24px、桌面约
+ * 28px）算出的上限高于 1.55，保持满格；四字（约 48/56px）上限
  * 约 1.46/1.39、略低于满格，Playlists、Danh sách phát、
  * Navidrome 这类长标签上限更低——都自动降到放大后的字边正好
  * 贴到泡边不越出（字宽是 advance 宽，字形墨迹还窄一线）。
@@ -311,18 +311,20 @@ export const tapPressDisposition = ({ activeIndex, placed, pillCenter, pressedCe
 );
 
 /**
- * 按下膨胀的纵向倍率，按真实几何算到上下各溢出底槽约 3px：
- * 胶囊高 = 页签条高 - 4（上下各内缩 2px），底槽高 = 页签条高 + 5
- * （底槽 p-0.5 上下共 4px + 0.5px 边框上下共 1px），目标胶囊高 =
- * 底槽高 + 6。移动端页签条高 24：胶囊 20、底槽 29，倍率 35/20 =
- * 1.75，上下各溢出 (35-29)/2 = 3px（祖先 scale-90 时屏幕上约
- * 2.7px）；桌面页签条高 28：胶囊 24、底槽 33，倍率 39/24 =
- * 1.625，同样各溢出约 3px，不会因为桌面胶囊更高就胀过头。
- * 测不到高度时按移动端 1.75；极端高度钳制在 1.42–1.8。
+ * 按下/拖动/轻点滑动中水滴的目标高度 = 底槽高的 1.7 倍：胶囊静止高
+ * = 页签条高 - 4（上下各内缩 2px），底槽高 = 页签条高 + 5（底槽
+ * p-0.5 上下共 4px + 0.5px 边框上下共 1px）。移动端页签条高 24：
+ * 底槽 29、水滴 49.3，上下各溢出底槽 (49.3-29)/2 ≈ 10.2px；桌面
+ * 页签条高 28：底槽 33、水滴 56.1，上下各溢出约 11.6px（祖先
+ * scale-90 时屏幕上移动端约 9.1px）。组件直接动画水滴的高度/视觉
+ * 宽度到这个目标、不走 scale 拉伸，0.5px 发丝描边与色散环膨胀后
+ * 仍是 0.5px 视觉厚度，不被倍率放大变厚。测不到高度时按移动端
+ * 49.3。
  */
-export const pressScaleYFor = (containerHeight: number): number => {
-    if (!Number.isFinite(containerHeight) || containerHeight <= 4) return 1.75;
-    return clamp((containerHeight + 11) / (containerHeight - 4), 1.42, 1.8);
+export const PRESS_PILL_HEIGHT_RATIO = 1.7;
+export const pressPillHeightFor = (containerHeight: number): number => {
+    if (!Number.isFinite(containerHeight) || containerHeight <= 4) return 49.3;
+    return (containerHeight + 5) * PRESS_PILL_HEIGHT_RATIO;
 };
 
 /**

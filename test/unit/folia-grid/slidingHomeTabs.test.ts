@@ -13,7 +13,8 @@ import {
     pointerLayoutX,
     pressDisposition,
     pressedTabIndexAt,
-    pressScaleYFor,
+    PRESS_PILL_HEIGHT_RATIO,
+    pressPillHeightFor,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
     SELECTED_LABEL_SCALE,
@@ -320,23 +321,23 @@ describe('pressedTabIndexAt / pressDisposition', () => {
 });
 
 describe('slidingTabLabelScale', () => {
-    it('selected label is 1.5x, scaling continuously with pill coverage', () => {
-        expect(SELECTED_LABEL_SCALE).toBe(1.5);
+    it('selected label is 1.55x, scaling continuously with pill coverage', () => {
+        expect(SELECTED_LABEL_SCALE).toBe(1.55);
         expect(slidingTabLabelScale(0)).toBe(1);
-        expect(slidingTabLabelScale(0.5)).toBeCloseTo(1.25);
-        expect(slidingTabLabelScale(1)).toBeCloseTo(1.5);
+        expect(slidingTabLabelScale(0.5)).toBeCloseTo(1.275);
+        expect(slidingTabLabelScale(1)).toBeCloseTo(1.55);
         // 覆盖比例越界钳制，不放大过头。
-        expect(slidingTabLabelScale(2)).toBeCloseTo(1.5);
+        expect(slidingTabLabelScale(2)).toBeCloseTo(1.55);
         expect(slidingTabLabelScale(-1)).toBe(1);
     });
 
     it('caps long labels by measured width so the scaled text never crosses the pill edge', () => {
-        // 泡边离未放大文字 11px：上限 = min(1.5, 1 + 22/字宽)。
-        // 中文二字（移动端 24 / 桌面 28）上限高于 1.5，保持满格；
+        // 泡边离未放大文字 11px：上限 = min(1.55, 1 + 22/字宽)。
+        // 中文二字（移动端 24 / 桌面 28）上限高于 1.55，保持满格；
         // 四字（48/56）上限约 1.458/1.393，略降但不越泡边。
         for (const width of [24, 28]) {
             expect(maxSlidingTabLabelScale(width, 11)).toBe(SELECTED_LABEL_SCALE);
-            expect(slidingTabLabelScale(1, width, 11)).toBeCloseTo(1.5);
+            expect(slidingTabLabelScale(1, width, 11)).toBeCloseTo(1.55);
         }
         expect(maxSlidingTabLabelScale(48, 11)).toBeCloseTo(1 + 22 / 48);
         expect(maxSlidingTabLabelScale(56, 11)).toBeCloseTo(1 + 22 / 56);
@@ -350,7 +351,7 @@ describe('slidingTabLabelScale', () => {
         for (const width of [20, 40, 63, 64, 80, 100, 140, 200]) {
             const excess = width * (maxSlidingTabLabelScale(width, 11) - 1) / 2;
             expect(excess).toBeLessThanOrEqual(11 + 1e-9);
-            if (width > 22 / 0.5) expect(excess).toBeCloseTo(11);
+            if (width > 22 / 0.55) expect(excess).toBeCloseTo(11);
         }
     });
 
@@ -368,15 +369,15 @@ describe('slidingTabLabelScale', () => {
     it('falls back to full scale when the label width is unmeasured', () => {
         expect(maxSlidingTabLabelScale(0, 11)).toBe(SELECTED_LABEL_SCALE);
         expect(maxSlidingTabLabelScale(Number.NaN, 11)).toBe(SELECTED_LABEL_SCALE);
-        expect(slidingTabLabelScale(1)).toBeCloseTo(1.5);
+        expect(slidingTabLabelScale(1)).toBeCloseTo(1.55);
         // 泡边距离为 0 时不放大，字边不越泡边。
         expect(maxSlidingTabLabelScale(80, 0)).toBe(1);
     });
 
-    it('two-char label at 1.5x and capped four-char label stay inside the pill', () => {
+    it('two-char label at 1.55x and capped four-char label stay inside the pill', () => {
         // 按钮 px-3：泡边离未放大文字 12-1=11px（PILL_INSET_X_PX=1）。
-        // 二字满格 1.5 倍单侧多出：移动端 12px 字 24*0.5/2=6、桌面
-        // 14px 字 28*0.5/2=7，都小于 11；字高放大后 18/21 小于泡高
+        // 二字满格 1.55 倍单侧多出：移动端 12px 字 24*0.55/2=6.6、桌面
+        // 14px 字 28*0.55/2=7.7，都小于 11；字高放大后 18.6/21.7 小于泡高
         // 20/24。四字按封顶倍率（48→约1.458、56→约1.393）单侧多出
         // 正好 11 贴泡边不越出，放大后字宽一半 35/39 小于按钮半宽
         // 36/40 不挤邻字，字高约 17.5/19.5 小于泡高。
@@ -394,26 +395,31 @@ describe('slidingTabLabelScale', () => {
     });
 });
 
-describe('pressScaleYFor', () => {
-    it('mobile: pill 20 / trough 29 at 1.75 overflows about 3px per side', () => {
-        // 页签条高 24：胶囊高 24-4=20，底槽高 24+5=29。
-        const scale = pressScaleYFor(24);
-        expect(scale).toBeCloseTo(1.75);
-        expect((20 * scale - 29) / 2).toBeCloseTo(3);
+describe('pressPillHeightFor', () => {
+    it('mobile: droplet 49.3 = 1.7x trough 29, overflows about 10.2px per side', () => {
+        // 页签条高 24：静止胶囊高 24-4=20，底槽高 24+5=29，水滴
+        // 高 29*1.7=49.3，上下各溢出底槽 (49.3-29)/2≈10.2px。
+        expect(PRESS_PILL_HEIGHT_RATIO).toBe(1.7);
+        const height = pressPillHeightFor(24);
+        expect(height).toBeCloseTo(49.3);
+        expect(height / 29).toBeCloseTo(1.7);
+        expect((height - 29) / 2).toBeCloseTo(10.15);
     });
 
-    it('desktop: pill 24 / trough 33 at 1.625 overflows the same 3px, not more', () => {
-        const scale = pressScaleYFor(28);
-        expect(scale).toBeCloseTo(1.625);
-        expect((24 * scale - 33) / 2).toBeCloseTo(3);
-        expect(scale).toBeLessThan(pressScaleYFor(24));
+    it('desktop: droplet 56.1 = 1.7x trough 33, overflows about 11.6px per side', () => {
+        const height = pressPillHeightFor(28);
+        expect(height).toBeCloseTo(56.1);
+        expect(height / 33).toBeCloseTo(1.7);
+        expect((height - 33) / 2).toBeCloseTo(11.55);
     });
 
-    it('falls back to the mobile scale without a usable height and clamps extremes', () => {
-        expect(pressScaleYFor(0)).toBe(1.75);
-        expect(pressScaleYFor(Number.NaN)).toBe(1.75);
-        expect(pressScaleYFor(8)).toBeLessThanOrEqual(1.8);
-        expect(pressScaleYFor(200)).toBeGreaterThanOrEqual(1.42);
+    it('falls back to the mobile height without a usable container height', () => {
+        expect(pressPillHeightFor(0)).toBe(49.3);
+        expect(pressPillHeightFor(Number.NaN)).toBe(49.3);
+        // 任意可用高度都恰好是底槽（高+5）的 1.7 倍。
+        for (const h of [8, 24, 28, 40, 200]) {
+            expect(pressPillHeightFor(h) / (h + 5)).toBeCloseTo(1.7);
+        }
     });
 });
 

@@ -3,9 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // test/unit/app/grid3DNavPillGlass.test.ts
-// 首页顶部标签栏的透明玻璃：底槽与「最近播放」不要黑底（真机反馈底槽
-// 太黑、最近播放比底槽更黑），走极低 alpha 白 + 高光描边透出背景；
-// 胶囊边框贴紧文字（内边距收紧、玻璃泡几何内缩），热区靠伪元素保留。
+// 首页顶部标签栏的全透明玻璃：水滴/底槽/「最近播放」底色 alpha 近 0、
+// 无 backdrop 雾面，只留恒 0.5px 极细发丝边与色散环；水滴滑动中胀到
+// 底槽高 1.7 倍上下大幅溢出（几何直接动画、不走 scale 拉厚描边），
+// 溢出层 pointer-events-none 不挡上下内容。胶囊贴紧文字、热区靠伪元素。
 
 const readSource = (relative: string): string =>
     readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
@@ -14,24 +15,29 @@ const GRID3D = readSource('../../../src/library/suites/grid/home/Grid3D.tsx');
 const SLIDING_TABS = readSource('../../../src/library/suites/grid/home/SlidingHomeTabs.tsx');
 
 describe('顶部标签栏透明玻璃', () => {
-    it('底槽是极低 alpha 白玻璃，没有黑底', () => {
-        expect(GRID3D).toContain('bg-white/[0.07] border-[0.5px] border-white/[0.18]');
-        expect(GRID3D).toContain('bg-white/[0.20] border-[0.5px] border-black/[0.08]');
+    it('底槽底色 alpha 近 0 全透明，没有黑底/灰底/雾面', () => {
+        expect(GRID3D).toContain('bg-white/[0.01] border-[0.5px] border-white/[0.14]');
+        expect(GRID3D).toContain('bg-white/[0.02] border-[0.5px] border-black/[0.08]');
         expect(GRID3D).not.toContain('bg-black/40');
-        expect(GRID3D).not.toContain('bg-black/[0.08]');
-        expect(GRID3D).toContain('backdrop-blur-xl backdrop-saturate-150');
+        expect(GRID3D).not.toContain('bg-white/[0.07]');
+        expect(GRID3D).not.toContain('bg-white/[0.20]');
+        // 底槽不挂 backdrop blur/saturate 雾面。
+        expect(GRID3D).not.toContain('${navPillBg} backdrop-blur');
+        expect(GRID3D).not.toContain('backdrop-saturate-150');
     });
 
-    it('最近播放同套透明玻璃，不用 lg-chip 的主题底色混色', () => {
-        expect(GRID3D).toContain('bg-white/[0.09] border-[0.5px] border-white/[0.24] hover:bg-white/[0.16]');
-        expect(GRID3D).toContain('bg-white/[0.30] border-[0.5px] border-black/[0.10] hover:bg-white/[0.45]');
+    it('最近播放同套全透明（alpha 近 0、无雾面），不用 lg-chip 主题混色', () => {
+        expect(GRID3D).toContain('bg-white/[0.015] border-[0.5px] border-white/[0.18] hover:bg-white/[0.05]');
+        expect(GRID3D).toContain('bg-white/[0.03] border-[0.5px] border-black/[0.10] hover:bg-white/[0.08]');
+        const recentLine = GRID3D.split('\n').find(line => line.includes('${navRecentPillBg}')) ?? '';
+        expect(recentLine).not.toContain('backdrop-blur');
         expect(GRID3D).not.toContain("liquidGlassClass('chip')");
     });
 
     it('未选中文字提 alpha 保对比，底槽带继承的文字阴影', () => {
         expect(GRID3D).toContain('text-white/75 hover:text-white');
         expect(SLIDING_TABS).toContain('text-white/75 hover:text-white');
-        expect(GRID3D).toContain("textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.45)' : '0 1px 3px rgba(0, 0, 0, 0.45)'");
+        expect(GRID3D).toContain("textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.55)' : '0 1px 3px rgba(0, 0, 0, 0.5)'");
     });
 
     it('胶囊贴紧文字：内边距与底槽收紧，热区靠伪元素纵向扩', () => {
@@ -47,7 +53,8 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).toContain('const PILL_INSET_X_PX = 1;');
         expect(SLIDING_TABS).toContain('left: (button?.offsetLeft ?? 0) + PILL_INSET_X_PX');
         expect(SLIDING_TABS).toContain('width: Math.max((button?.offsetWidth ?? 0) - PILL_INSET_X_PX * 2, 0)');
-        expect(SLIDING_TABS).toContain('inset-y-[2px]');
+        // 静止高 = 页签条高-4（上下各内缩 2px），measure 处刷新。
+        expect(SLIDING_TABS).toContain('pillBaseHeight.set(containerHeight - 4);');
     });
 
     it('描边全是发丝线：底槽/最近播放 0.5px，水滴不用粗边框', () => {
@@ -59,21 +66,32 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).not.toContain('border: isDaylight');
     });
 
-    it('水滴按下膨胀溢出底槽，容器与底槽都不裁剪', () => {
-        // 纵向倍率按页签条真实高度算（移动端 1.75、桌面 1.625，上下
-        // 各溢出底槽约 3px，几何断言在 slidingHomeTabs 模型测试里）。
-        expect(SLIDING_TABS).toContain('pressScaleYFor(container.offsetHeight)');
-        expect(SLIDING_TABS).not.toContain('PRESS_SCALE_Y = 1.42');
+    it('水滴胀到底槽高 1.7 倍大幅溢出，几何直动不走 scale，溢出不挡点按', () => {
+        // 目标高按页签条真实高度算（底槽高 1.7 倍：移动端 49.3 上下
+        // 各溢出约 10.2px、桌面 56.1 各约 11.6px，几何断言在
+        // slidingHomeTabs 模型测试里）；measure 刷新膨胀目标高。
+        expect(SLIDING_TABS).toContain('pillPressHeight.set(pressPillHeightFor(containerHeight));');
+        expect(SLIDING_TABS).toContain('const PRESS_SCALE_X = 1.18;');
+        // 高度/视觉宽度直接动画几何：两层共用 pillHeight/pillVisual*，
+        // 不挂 scaleX/scaleY，0.5px 描边膨胀后不被拉厚。
+        expect(SLIDING_TABS).not.toContain('scaleX:');
+        expect(SLIDING_TABS).not.toContain('scaleY:');
+        expect(SLIDING_TABS.match(/height: pillHeight,/g) ?? []).toHaveLength(2);
+        expect(SLIDING_TABS.match(/width: pillVisualWidth,/g) ?? []).toHaveLength(2);
+        // 两层都 pointer-events-none：上下溢出部分不挡内容点击。
+        expect(SLIDING_TABS.match(/rounded-full pointer-events-none/g) ?? []).toHaveLength(2);
         expect(SLIDING_TABS).toContain('overflow-visible');
         expect(GRID3D).toContain('relative z-20 overflow-visible');
     });
 
     it('吸附中按下不卡住：按下同步作废吸附，完成只等位置/宽度', () => {
         expect(SLIDING_TABS).toContain('waitForSettlePosition(');
-        expect(SLIDING_TABS).toContain('inflatePill(pressedGeometry, pressScaleY, pressedKey)');
+        expect(SLIDING_TABS).toContain('inflatePill(pressedGeometry, pressedKey)');
         // inflate 先 stopAnimations（清 animatingToRef、作废旧吸附回调）。
         const inflateBody = SLIDING_TABS.slice(SLIDING_TABS.indexOf('const inflatePill'));
-        expect(inflateBody.indexOf('stopAnimations();')).toBeLessThan(inflateBody.indexOf('animate(pillScaleY'));
+        expect(inflateBody.indexOf('stopAnimations();')).toBeLessThan(inflateBody.indexOf('animate(pillInflate, 1'));
+        // 膨胀走 pillInflate 驱动高度几何，横向走视觉宽度倍率。
+        expect(inflateBody).toContain('animate(pillStretchX, PRESS_SCALE_X, SCALE_SPRING)');
     });
 
     it('轻点未选中页签水滴缓慢滑过去：按下不瞬移落点，打断带速度继续', () => {
@@ -127,13 +145,27 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).toContain('restorePillAfterPress');
     });
 
-    it('色散环按下厚度不超过约 1px', () => {
+    it('边缘极细发丝：色散环/描边/高光线恒 0.5px，色散只加色不加粗', () => {
         expect(SLIDING_TABS).toContain("padding: '0.5px'");
         expect(SLIDING_TABS).not.toContain("padding: '1px'");
+        // 高光线压到 0.5px，不留 1px 内高光厚边（底槽/最近播放同理）。
+        expect(SLIDING_TABS).toContain('inset 0 0.5px 0');
+        expect(SLIDING_TABS).not.toContain('inset 0 1px 0');
+        // 只钉底槽/最近播放的定义行（文件里别的控件高光不在此列）。
+        const navLines = GRID3D.split('\n').filter(line => line.includes('bg-white/[0.0'));
+        expect(navLines.length).toBeGreaterThanOrEqual(4);
+        for (const line of navLines) {
+            expect(line).not.toContain('inset_0_1px_0');
+            expect(line).toContain('inset_0_0.5px_0');
+        }
+        // 色散颜色明显（深色红/紫 0.9、青 0.55），线条仍 0.5px。
+        expect(SLIDING_TABS).toContain('rgba(255, 64, 96, 0.9)');
+        expect(SLIDING_TABS).toContain('rgba(120, 90, 255, 0.9)');
+        expect(SLIDING_TABS).toContain('rgba(64, 200, 255, 0.55)');
     });
 
     it('滑动水滴全透明：底色 alpha 近 0、无 backdrop blur/雾面，只留发丝边与色散高光', () => {
-        expect(SLIDING_TABS).toContain("backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.01)'");
+        expect(SLIDING_TABS).toContain("backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.008)' : 'rgba(255, 255, 255, 0.004)'");
         expect(SLIDING_TABS).not.toContain('blur(6px)');
         expect(SLIDING_TABS).not.toContain('saturate(1.6)');
         expect(SLIDING_TABS).not.toContain('WebkitBackdropFilter');
