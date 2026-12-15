@@ -1,0 +1,613 @@
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { animate, motion, useMotionValue, type AnimationPlaybackControls } from 'framer-motion';
+import { DockGlassLayer } from '../../../../components/floating-player/DockGlassLayer';
+import { useReducedMotionFor } from '../../../../hooks/useReducedMotionFor';
+import type { LibraryHomeTabKey, LibraryHomeTabView } from '../../../core/home/homeModel.contract';
+import {
+    clampPillCenter,
+    isClickBlockedByDrag,
+    isPointerReleased,
+    keyboardTargetIndex,
+    pillCoverageOf,
+    pillGeometryAt,
+    pointerDownDisposition,
+    pointerLayoutX,
+    shouldSuppressClick,
+    smoothScaleX,
+    snapTabIndexAt,
+    type SlidingTabGeometry,
+    type SuppressedClick,
+} from './slidingHomeTabsModel';
+
+// src/library/suites/grid/home/SlidingHomeTabs.tsx
+// 首页顶部一级页签（歌单/推荐/探索/专辑/本地…）的滑动选择：按住横向拖动时白色
+// 玻璃胶囊跟随手指连续移动（位置/宽度在相邻页签间插值、略放大拉伸），标签文字
+// 随胶囊覆盖比例渐变高亮，松手弹簧吸附到最近可用页签并切换；轻点与原来一样
+// 直接切换。extraTabs / Stage / Lattice / 最近播放不是页签，不进这个滑动组。
+//
+// 胶囊中心跟手指的绝对位置走（滑到哪项哪项高亮），不按按下点的相对位移推：
+// 抓胶囊边缘拖、或吸附动画中途抓住，越过阈值接管时中心落到手指处，不回跳；
+// 按下瞬间不动，轻点行为不变。
+//
+// 玻璃取舍：胶囊静止时由 DockGlassLayer 做折射（宿主保留 CSS 白胶囊兜底，
+// WebGL 不可用外观不变）；拖动与吸附动画期间关掉玻璃层。引擎不监听宿主位移，
+// 宽度插值会逐帧触发它的 ResizeObserver，胶囊一走出 slack（32px）就要重拍
+// 背景快照（drawDom 整页区域），逐帧重拍在 iPhone 上必卡；关掉后拖动中是
+// CSS 白胶囊 + 放大拉伸，停稳再启用、只拍一次快照。代价是动/静之间玻璃
+// 质感切换一次，换拖动跟手不掉帧。
+//
+// 坐标一律用布局坐标（offsetLeft/offsetWidth，不含祖先 scale-90 的缩放），
+// 手指屏幕坐标按容器 rect 与实测缩放比（rect 宽 / offsetWidth）换算回来。
+// 胶囊位置/宽度/缩放走 MotionValue、标签颜色直写 DOM，拖动逐帧不进 React state。
+//
+// 几何快照会过期：daylight 下当前页签 font-bold 会撑宽、字体加载/窗口变化
+// 也会改宽度。吸附动画停稳后重测并对齐目标页签的真实几何；动画/拖动期间
+// ResizeObserver 的变化只记标记，拖动中下一次 move 重测、停稳时重测对齐。
+// 容器位置平移（滚动、布局推移）不触发 ResizeObserver，所以拖动中每次
+// move 都先重读容器 rect 刷新原点与缩放比再定位（先读后写，不强制重排），
+// 松手吸附也用松手坐标 + 新测几何算中心，不用可能过期的胶囊中心。
+
+const SPRING = { type: 'spring', stiffness: 460, damping: 36, mass: 0.9 } as const;
+const SCALE_SPRING = { type: 'spring', stiffness: 380, damping: 26, mass: 0.8 } as const;
+/** 位移小于它算轻点（原行为：按钮 click 直接切换），超过才进入拖动。 */
+const DRAG_THRESHOLD_PX = 6;
+/** 拖动中胶囊的放大（形变感）；横向再按速度多拉伸一点，上限见 move 处理。 */
+const DRAG_SCALE_Y = 1.1;
+const DRAG_SCALE_X = 1.06;
+/** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
+const SCALE_DECAY_DELAY_MS = 80;
+
+type SlidingHomeTabsProps = {
+    tabs: readonly LibraryHomeTabView[];
+    activeKey: LibraryHomeTabKey;
+    isDaylight: boolean;
+    /** pointer：轻点/拖动吸附（宿主切页后把焦点交回海报轨道，原语义）；
+     *  keyboard：方向键切换，焦点留在页签上继续走。 */
+    onSelect: (key: LibraryHomeTabKey, source: 'pointer' | 'keyboard') => void;
+};
+
+type DragSession = {
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    /** 容器 rect 左缘（屏幕坐标），手指绝对位置换布局坐标的原点；每次 move 刷新。 */
+    containerLeft: number;
+    /** 祖先缩放比（横屏 scale-90 时约 0.9），屏幕坐标除以它换布局坐标；每次 move 刷新。 */
+    scaleRatio: number;
+    dragging: boolean;
+    lastClientX: number;
+    lastClientY: number;
+    lastTime: number;
+};
+
+const lerpChannel = (from: number, to: number, ratio: number): number => Math.round(from + (to - from) * ratio);
+
+export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKey, isDaylight, onSelect }) => {
+    const calm = useReducedMotionFor('uiMicroMotion');
+    const containerRef = useRef<HTMLDivElement>(null);
+    const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
+    const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
+    const geometriesRef = useRef<SlidingTabGeometry[]>([]);
+    const dragRef = useRef<DragSession | null>(null);
+    const animationsRef = useRef<AnimationPlaybackControls[]>([]);
+    const animationTokenRef = useRef(0);
+    /** 正在吸附/滑向的页签：activeKey 随之变化时 effect 不再重复驱动同一段动画。 */
+    const animatingToRef = useRef<LibraryHomeTabKey | null>(null);
+    const suppressClickRef = useRef<SuppressedClick | null>(null);
+    const placedRef = useRef(false);
+    /** 拖动/动画期间容器尺寸变了：记标记，move 时或停稳后重测，不中途抢几何。 */
+    const pendingRemeasureRef = useRef(false);
+    /** session 期间挂在 window 上的兜底监听的解除函数；session 结束/卸载时调用。 */
+    const detachWindowRef = useRef<(() => void) | null>(null);
+    /** 同一个原生 move 事件会先到容器再冒泡到 window 兜底，记下已处理的那一个。 */
+    const handledMoveRef = useRef<PointerEvent | null>(null);
+    const scaleDecayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const scaleDecayControlsRef = useRef<AnimationPlaybackControls | null>(null);
+    const tabsRef = useRef(tabs);
+    const activeKeyRef = useRef(activeKey);
+    const [ready, setReady] = useState(false);
+    /** 玻璃层开关：拖动或胶囊动画期间关（见文件头取舍），停稳开。 */
+    const [glassOff, setGlassOff] = useState(false);
+
+    const pillLeft = useMotionValue(0);
+    const pillWidth = useMotionValue(0);
+    const pillScaleX = useMotionValue(1);
+    const pillScaleY = useMotionValue(1);
+
+    const activeIndex = tabs.findIndex(tab => tab.key === activeKey);
+    const firstEnabledIndex = tabs.findIndex(tab => !tab.disabledReason);
+    const tabbableIndex = activeIndex >= 0 && !tabs[activeIndex].disabledReason ? activeIndex : firstEnabledIndex;
+
+    const measure = useCallback((): SlidingTabGeometry[] => {
+        const geometries = tabsRef.current.map((tab, index) => {
+            const button = buttonRefs.current[index];
+            return {
+                left: button?.offsetLeft ?? 0,
+                width: button?.offsetWidth ?? 0,
+                disabled: Boolean(tab.disabledReason),
+            };
+        });
+        geometriesRef.current = geometries;
+        return geometries;
+    }, []);
+
+    const stopScaleDecay = useCallback(() => {
+        if (scaleDecayTimerRef.current !== null) {
+            clearTimeout(scaleDecayTimerRef.current);
+            scaleDecayTimerRef.current = null;
+        }
+        scaleDecayControlsRef.current?.stop();
+        scaleDecayControlsRef.current = null;
+    }, []);
+
+    const stopAnimations = useCallback(() => {
+        animationTokenRef.current += 1;
+        animationsRef.current.forEach(controls => controls.stop());
+        animationsRef.current = [];
+        animatingToRef.current = null;
+        stopScaleDecay();
+    }, [stopScaleDecay]);
+
+    const clearLabelHighlight = useCallback(() => {
+        labelRefs.current.forEach(label => {
+            if (label) label.style.color = '';
+        });
+    }, []);
+
+    const paintLabelHighlight = useCallback((pill: { left: number; width: number }) => {
+        // 未覆盖：与 navPillInactiveText 同色；全覆盖：白胶囊上的黑字。
+        const inactive = isDaylight ? [0, 0, 0, 0.6] : [255, 255, 255, 0.6];
+        geometriesRef.current.forEach((geometry, index) => {
+            const label = labelRefs.current[index];
+            if (!label) return;
+            // disabled 页签不吸、也不该看起来被选中，高亮封顶。
+            const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
+            const alpha = inactive[3] + (1 - inactive[3]) * weight;
+            label.style.color = `rgba(${lerpChannel(inactive[0], 0, weight)}, ${lerpChannel(inactive[1], 0, weight)}, ${lerpChannel(inactive[2], 0, weight)}, ${alpha.toFixed(3)})`;
+        });
+    }, [isDaylight]);
+
+    /** 胶囊滑到某个页签几何；calm 时直接落位。停稳后重测对齐并恢复玻璃层。 */
+    const settlePill = useCallback((geometry: SlidingTabGeometry, targetKey: LibraryHomeTabKey | null) => {
+        stopAnimations();
+        if (calm) {
+            clearLabelHighlight();
+            pillLeft.set(geometry.left);
+            pillWidth.set(geometry.width);
+            pillScaleX.set(1);
+            pillScaleY.set(1);
+            pendingRemeasureRef.current = false;
+            setGlassOff(false);
+            return;
+        }
+        // 同步先按胶囊当前位置刷一遍标签色：新当前页签的黑字 class 已生效、
+        // 胶囊还没滑到时，不闪一帧白底外的黑字（或白胶囊上的白字）。
+        paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() });
+        const token = animationTokenRef.current;
+        animatingToRef.current = targetKey;
+        setGlassOff(true);
+        const controls = [
+            animate(pillLeft, geometry.left, { ...SPRING, onUpdate: () => paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() }) }),
+            animate(pillWidth, geometry.width, SPRING),
+            animate(pillScaleX, 1, SCALE_SPRING),
+            animate(pillScaleY, 1, SCALE_SPRING),
+        ];
+        animationsRef.current = controls;
+        void Promise.all(controls.map(control => control.then(() => undefined))).then(() => {
+            if (animationTokenRef.current !== token) return;
+            animationsRef.current = [];
+            animatingToRef.current = null;
+            // 停稳重测对齐：动画用的几何是快照，daylight 下新当前页签
+            // font-bold 撑宽、或动画期间尺寸变化，都会让快照差几像素。
+            pendingRemeasureRef.current = false;
+            const geometries = measure();
+            const alignKey = targetKey ?? activeKeyRef.current;
+            const alignIndex = tabsRef.current.findIndex(tab => tab.key === alignKey);
+            const aligned = alignIndex >= 0 ? geometries.at(alignIndex) : undefined;
+            if (aligned) {
+                pillLeft.set(aligned.left);
+                pillWidth.set(aligned.width);
+            }
+            clearLabelHighlight();
+            setGlassOff(false);
+        });
+    }, [calm, clearLabelHighlight, measure, paintLabelHighlight, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations]);
+
+    // 首帧落位与 activeKey 外部变化（轻点、Tab 循环、方向键）时滑过去；
+    // 拖动吸附自己驱动的那段动画不重复驱动。页签集合/文案变化只重新测量：
+    // 没在动就直接对齐当前页签，不播动画。当前页签不在滑动组时胶囊隐藏
+    // （opacity 见渲染处），不假装选中第一个。
+    const lastActiveKeyRef = useRef(activeKey);
+    useLayoutEffect(() => {
+        tabsRef.current = tabs;
+        activeKeyRef.current = activeKey;
+    });
+    useLayoutEffect(() => {
+        const geometries = measure();
+        const geometry = (activeIndex >= 0 ? geometries.at(activeIndex) : undefined) ?? geometries.at(firstEnabledIndex) ?? geometries.at(0);
+        if (!geometry) return;
+        if (!placedRef.current) {
+            placedRef.current = true;
+            pillLeft.set(geometry.left);
+            pillWidth.set(geometry.width);
+            setReady(true);
+            lastActiveKeyRef.current = activeKey;
+            return;
+        }
+        if (dragRef.current?.dragging) return;
+        if (activeIndex < 0) {
+            lastActiveKeyRef.current = activeKey;
+            if (animatingToRef.current !== null) {
+                stopAnimations();
+                clearLabelHighlight();
+                setGlassOff(false);
+            }
+            pillLeft.set(geometry.left);
+            pillWidth.set(geometry.width);
+            return;
+        }
+        if (activeKey !== lastActiveKeyRef.current) {
+            lastActiveKeyRef.current = activeKey;
+            if (animatingToRef.current === activeKey) return;
+            settlePill(geometry, activeKey);
+            return;
+        }
+        if (animatingToRef.current === null) {
+            pillLeft.set(geometry.left);
+            pillWidth.set(geometry.width);
+        }
+    }, [activeIndex, activeKey, clearLabelHighlight, firstEnabledIndex, measure, pillLeft, pillWidth, settlePill, stopAnimations, tabs]);
+
+    // 容器尺寸变化（窗口、字体加载、语言切换撑宽）后重新对齐；
+    // 拖动/动画中只记标记，move 时或停稳后重测，不中途抢几何。
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container || typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(() => {
+            if (dragRef.current?.dragging || animatingToRef.current !== null) {
+                pendingRemeasureRef.current = true;
+                return;
+            }
+            const geometries = measure();
+            const geometry = (activeIndex >= 0 ? geometries.at(activeIndex) : undefined) ?? geometries.at(firstEnabledIndex) ?? geometries.at(0);
+            if (!geometry) return;
+            pillLeft.set(geometry.left);
+            pillWidth.set(geometry.width);
+        });
+        observer.observe(container);
+        return () => observer.disconnect();
+    }, [activeIndex, firstEnabledIndex, measure, pillLeft, pillWidth]);
+
+    useEffect(() => () => {
+        animationTokenRef.current += 1;
+        animationsRef.current.forEach(controls => controls.stop());
+        stopScaleDecay();
+        detachWindowRef.current?.();
+        detachWindowRef.current = null;
+        dragRef.current = null;
+    }, [stopScaleDecay]);
+
+    const detachWindowListeners = useCallback(() => {
+        detachWindowRef.current?.();
+        detachWindowRef.current = null;
+    }, []);
+
+    const finishDrag = useCallback((
+        pointerId: number,
+        cancelled: boolean,
+        clientX: number,
+        clientY: number,
+        options?: { suppressClick?: boolean },
+    ) => {
+        const session = dragRef.current;
+        if (!session || session.pointerId !== pointerId) return;
+        dragRef.current = null;
+        detachWindowListeners();
+        if (!session.dragging) return;
+        // 拖动松手后浏览器补发的那下 click 只挡结束位置附近、350ms 内的；
+        // 键盘合成 click 与稍后的真实点按不误伤（判定见模型）。窗外松手
+        // 判定/失效替换这类收尾后面没有补发 click，不记抑制，免得误挡
+        // 紧接着的真实点按。
+        if (options?.suppressClick !== false) {
+            suppressClickRef.current = { until: performance.now() + 350, x: clientX, y: clientY };
+        }
+        // 松手时重测一遍再吸附：拖动期间尺寸变化的标记在这里一并消化。
+        pendingRemeasureRef.current = false;
+        const geometries = measure();
+        // 吸附中心用松手坐标 + 新测几何算，不用胶囊旧中心：拖动中容器
+        // 平移/缩放后旧中心已过期。取消（pointercancel/失焦/窗外松手
+        // 判定/失效替换）不算吸附，一律吸回当前页签、不切换。
+        let snapIndex = activeIndex;
+        if (!cancelled) {
+            const container = containerRef.current;
+            let containerLeft = session.containerLeft;
+            let scaleRatio = session.scaleRatio;
+            if (container) {
+                const rect = container.getBoundingClientRect();
+                containerLeft = rect.left;
+                const measuredRatio = container.offsetWidth > 0 ? rect.width / container.offsetWidth : 1;
+                scaleRatio = measuredRatio > 0 ? measuredRatio : 1;
+            }
+            const center = clampPillCenter(pointerLayoutX(clientX, containerLeft, scaleRatio), geometries);
+            snapIndex = snapTabIndexAt(center, geometries);
+        }
+        const targetIndex = snapIndex >= 0 ? snapIndex : activeIndex;
+        if (targetIndex < 0) {
+            // 当前页签不在滑动组、又没吸到任何页签：胶囊原地收起，不滑向假目标。
+            stopAnimations();
+            pillScaleX.set(1);
+            pillScaleY.set(1);
+            clearLabelHighlight();
+            setGlassOff(false);
+            return;
+        }
+        const geometry = geometries.at(targetIndex) ?? geometries.at(firstEnabledIndex) ?? geometries.at(0);
+        if (!geometry) {
+            stopAnimations();
+            pillScaleX.set(1);
+            pillScaleY.set(1);
+            clearLabelHighlight();
+            setGlassOff(false);
+            return;
+        }
+        const targetKey = tabs.at(targetIndex)?.key ?? null;
+        settlePill(geometry, targetKey);
+        if (!cancelled && targetKey && targetKey !== activeKey && !tabs.at(targetIndex)?.disabledReason) {
+            onSelect(targetKey, 'pointer');
+        }
+    }, [activeIndex, activeKey, clearLabelHighlight, detachWindowListeners, firstEnabledIndex, measure, onSelect, pillScaleX, pillScaleY, settlePill, stopAnimations, tabs]);
+
+    const handlePointerMove = useCallback((event: PointerEvent) => {
+        if (handledMoveRef.current === event) return;
+        handledMoveRef.current = event;
+        const session = dragRef.current;
+        if (!session || session.pointerId !== event.pointerId) return;
+        // 鼠标/笔在窗外松手时 pointerup 不送达：回窗悬停 move 的主键位
+        // 为 0，据此判定 session 失效并按取消收尾（不吸附切换、胶囊回
+        // 当前页签、玻璃恢复），不让悬停误入或续上拖动。触摸 move 本身
+        // 即接触中，不套此判定（判定见模型）。
+        if (isPointerReleased(event.pointerType, event.buttons)) {
+            finishDrag(event.pointerId, true, event.clientX, event.clientY, { suppressClick: false });
+            return;
+        }
+        // 先读后写：每次 move 先重读容器 rect 刷新原点与缩放比（位置平移
+        // 不触发 ResizeObserver，缓存原点会让胶囊偏离手指），待重测的页签
+        // 几何也在这里读完，之后才写 MotionValue/标签色，不在写后读、
+        // 避免强制重排。rect 读取本身不贵，指针按下期间每 move 一次可接受。
+        const container = containerRef.current;
+        if (container) {
+            const rect = container.getBoundingClientRect();
+            session.containerLeft = rect.left;
+            const scaleRatio = container.offsetWidth > 0 ? rect.width / container.offsetWidth : 1;
+            session.scaleRatio = scaleRatio > 0 ? scaleRatio : 1;
+        }
+        if (pendingRemeasureRef.current) {
+            pendingRemeasureRef.current = false;
+            measure();
+        }
+        const deltaX = event.clientX - session.startClientX;
+        const deltaY = event.clientY - session.startClientY;
+        const previousClientX = session.lastClientX;
+        const previousTime = session.lastTime;
+        session.lastClientX = event.clientX;
+        session.lastClientY = event.clientY;
+        session.lastTime = event.timeStamp;
+        if (!session.dragging) {
+            // 先纵向动：是滚页面（touch-action: pan-y 也会接管并 pointercancel），放弃跟踪。
+            if (Math.abs(deltaY) > Math.abs(deltaX) && Math.abs(deltaY) > DRAG_THRESHOLD_PX) {
+                dragRef.current = null;
+                detachWindowListeners();
+                return;
+            }
+            if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
+            session.dragging = true;
+            stopAnimations();
+            setGlassOff(true);
+            // 捕获后后续 move/up 都回到容器；轻点不捕获，按钮 click 照常触发。
+            // 捕获失败（指针已失效等）不致命：window 兜底监听还在，session 必清。
+            try {
+                containerRef.current?.setPointerCapture(event.pointerId);
+            } catch {
+                // 忽略：靠 window pointerup/pointercancel 兜底收尾。
+            }
+            if (!calm) {
+                // 横向拉伸在 move 里按速度直写（带平滑），这里只弹簧放大纵向。
+                animationsRef.current = [animate(pillScaleY, DRAG_SCALE_Y, SCALE_SPRING)];
+            }
+        }
+        // 中心 = 手指当前绝对位置（钳制在首尾页签中心之间）：滑到哪项哪项高亮；
+        // 吸附动画中途抓住也以手指为准，不按旧位置的相对位移回跳。
+        const center = clampPillCenter(
+            pointerLayoutX(event.clientX, session.containerLeft, session.scaleRatio),
+            geometriesRef.current,
+        );
+        const pill = pillGeometryAt(center, geometriesRef.current);
+        if (!pill) return;
+        pillLeft.set(pill.left);
+        pillWidth.set(pill.width);
+        paintLabelHighlight(pill);
+        if (!calm) {
+            // 速度拉伸：滑得越快胶囊横向越长（形变感），按真实间隔平滑；
+            // 手指停住没有 move 时，定时把拉伸回落到基础放大。
+            const elapsed = Math.max(event.timeStamp - previousTime, 1);
+            const velocity = Math.abs(event.clientX - previousClientX) / session.scaleRatio / elapsed;
+            const target = DRAG_SCALE_X + Math.min(0.06, velocity * 0.04);
+            stopScaleDecay();
+            pillScaleX.set(smoothScaleX(pillScaleX.get(), target, elapsed));
+            scaleDecayTimerRef.current = setTimeout(() => {
+                scaleDecayTimerRef.current = null;
+                if (dragRef.current !== session || !session.dragging) return;
+                scaleDecayControlsRef.current = animate(pillScaleX, DRAG_SCALE_X, SCALE_SPRING);
+            }, SCALE_DECAY_DELAY_MS);
+        }
+    }, [calm, detachWindowListeners, finishDrag, measure, paintLabelHighlight, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations, stopScaleDecay]);
+
+    // window 兜底监听在 session 期间常驻：捕获前指针移出容器松手、捕获失败、
+    // 窗口失焦，都能把 session 清掉、玻璃恢复，不泄漏到下一次按下。
+    const moveHandlerRef = useRef(handlePointerMove);
+    const finishHandlerRef = useRef(finishDrag);
+    useLayoutEffect(() => {
+        moveHandlerRef.current = handlePointerMove;
+        finishHandlerRef.current = finishDrag;
+    });
+
+    const attachWindowListeners = useCallback(() => {
+        detachWindowListeners();
+        const onMove = (event: PointerEvent) => moveHandlerRef.current(event);
+        const onUp = (event: PointerEvent) => finishHandlerRef.current(event.pointerId, false, event.clientX, event.clientY);
+        const onCancel = (event: PointerEvent) => finishHandlerRef.current(event.pointerId, true, event.clientX, event.clientY);
+        const onBlur = () => {
+            const session = dragRef.current;
+            if (session) finishHandlerRef.current(session.pointerId, true, session.lastClientX, session.lastClientY);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
+        window.addEventListener('blur', onBlur);
+        detachWindowRef.current = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onCancel);
+            window.removeEventListener('blur', onBlur);
+        };
+    }, [detachWindowListeners]);
+
+    const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        // 已有 session（无论是否已进入拖动）时第二根手指不接管也不替换；
+        // 同 pointerId 再次按下说明上次接触早已结束、松手事件丢了，旧
+        // session 已失效：按取消收尾后换掉（拖动中被换时胶囊回当前页签、
+        // 玻璃恢复），不让失效 session 堵住这次按下（判定见模型）。
+        const disposition = pointerDownDisposition(dragRef.current?.pointerId ?? null, event.pointerId);
+        if (disposition === 'ignore') return;
+        if (disposition === 'replace' && dragRef.current) {
+            const stale = dragRef.current;
+            finishDrag(stale.pointerId, true, stale.lastClientX, stale.lastClientY, { suppressClick: false });
+        }
+        const container = containerRef.current;
+        if (!container) return;
+        measure();
+        pendingRemeasureRef.current = false;
+        const rect = container.getBoundingClientRect();
+        const scaleRatio = container.offsetWidth > 0 ? rect.width / container.offsetWidth : 1;
+        dragRef.current = {
+            pointerId: event.pointerId,
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            containerLeft: rect.left,
+            scaleRatio: scaleRatio > 0 ? scaleRatio : 1,
+            dragging: false,
+            lastClientX: event.clientX,
+            lastClientY: event.clientY,
+            lastTime: event.timeStamp,
+        };
+        attachWindowListeners();
+    };
+
+    const handleLostPointerCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+        const session = dragRef.current;
+        if (!session || session.pointerId !== event.pointerId) return;
+        // 正常松手后也会触发：那时 session 已清、这里直接返回。拖动中捕获
+        // 被浏览器收回而 up/cancel 没来时，按取消收尾，玻璃与 session 必清。
+        finishDrag(event.pointerId, true, event.clientX, event.clientY);
+    };
+
+    const selectByKeyboard = (index: number) => {
+        const tab = tabs.at(index);
+        if (!tab || tab.disabledReason) return;
+        onSelect(tab.key, 'keyboard');
+        requestAnimationFrame(() => {
+            buttonRefs.current[index]?.focus({ preventScroll: true });
+        });
+    };
+
+    const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+        // 带 alt/ctrl/meta 的方向键是系统/浏览器快捷键，不接管。
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const enabledIndexes = tabs.flatMap((tab, index) => (tab.disabledReason ? [] : [index]));
+        // 以焦点页签为基准走（点过哪个从哪个走），没有焦点页签时用当前页签；
+        // 当前页签不在滑动组时左右键落首/尾可用页签（判定见模型）。
+        const focusedIndex = buttonRefs.current.findIndex(button => button !== null && button === document.activeElement);
+        const baseIndex = focusedIndex >= 0 ? focusedIndex : activeIndex;
+        const next = keyboardTargetIndex(enabledIndexes, baseIndex, event.key);
+        if (next === undefined) return;
+        event.preventDefault();
+        selectByKeyboard(next);
+    };
+
+    const inactiveText = isDaylight ? 'text-black/60 hover:text-black' : 'text-white/60 hover:text-white';
+    const activeText = isDaylight ? 'text-black font-bold' : 'text-black';
+    // 当前页签不在滑动组时隐藏胶囊，不假装选中；拖动/吸附中（glassOff）
+    // 照常显示，给手指反馈，停稳后若仍无当前页签再隐藏。
+    const pillVisible = ready && (activeIndex >= 0 || glassOff);
+
+    return (
+        <div
+            ref={containerRef}
+            role="tablist"
+            className="relative inline-flex items-center select-none [-webkit-touch-callout:none]"
+            style={{ touchAction: 'pan-y' }}
+            onPointerDown={handlePointerDown}
+            onPointerMove={event => handlePointerMove(event.nativeEvent)}
+            onPointerUp={event => finishDrag(event.pointerId, false, event.clientX, event.clientY)}
+            onPointerCancel={event => finishDrag(event.pointerId, true, event.clientX, event.clientY)}
+            onLostPointerCapture={handleLostPointerCapture}
+            onKeyDown={handleKeyDown}
+        >
+            {/* 滑动胶囊：宿主保留 CSS 白胶囊兜底，静止时玻璃层做折射（见文件头）。 */}
+            <motion.span
+                aria-hidden="true"
+                data-glass-host=""
+                className="absolute inset-y-0 left-0 rounded-full bg-white shadow-sm"
+                style={{
+                    x: pillLeft,
+                    width: pillWidth,
+                    scaleX: pillScaleX,
+                    scaleY: pillScaleY,
+                    opacity: pillVisible ? 1 : 0,
+                }}
+            >
+                <DockGlassLayer disabled={glassOff} />
+            </motion.span>
+            {tabs.map((tab, index) => {
+                const isActive = tab.key === activeKey;
+                return (
+                    <span key={tab.key} title={tab.disabledReason || tab.label} className="inline-flex">
+                        <button
+                            ref={element => {
+                                buttonRefs.current[index] = element;
+                            }}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            aria-label={tab.disabledReason || tab.label}
+                            disabled={Boolean(tab.disabledReason)}
+                            tabIndex={index === tabbableIndex ? 0 : -1}
+                            onClick={event => {
+                                // 拖动中到达的 click 是第二根手指的点按，不处理，
+                                // 免得中途切页与松手吸附打架（判定见模型）。轻点
+                                // 自身的 click 在 pointerup 清掉 session 之后才
+                                // 到达，不会被挡。
+                                if (isClickBlockedByDrag(dragRef.current?.dragging ?? false, event.detail)) return;
+                                if (shouldSuppressClick(suppressClickRef.current, performance.now(), event.clientX, event.clientY, event.detail)) return;
+                                onSelect(tab.key, 'pointer');
+                            }}
+                            className={`relative z-10 inline-flex items-center justify-center px-4 py-1.5 rounded-full text-xs md:text-sm font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-35 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${isActive ? activeText : inactiveText}`}
+                        >
+                            <span
+                                ref={element => {
+                                    labelRefs.current[index] = element;
+                                }}
+                                className="relative"
+                            >
+                                {tab.label}
+                            </span>
+                        </button>
+                    </span>
+                );
+            })}
+        </div>
+    );
+};
+
+export default SlidingHomeTabs;

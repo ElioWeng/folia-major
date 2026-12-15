@@ -8,6 +8,7 @@ import { SongResult, LocalSong, LocalPlaylist, LocalLibraryGroup, Theme, type St
 import LocalGrid3DView from './LocalGrid3DView';
 import NavidromeGrid3DView from './NavidromeGrid3DView';
 import { useGrid3DTabKeys } from './useGrid3DTabKeys';
+import { SlidingHomeTabs } from './SlidingHomeTabs';
 import './Grid3D.css';
 import DesktopGrid3DSurface from './DesktopGrid3DSurface';
 import OnlineProviderAccountlessPanel from '../account/OnlineProviderAccountlessPanel';
@@ -265,7 +266,6 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
     const inputBg = isDaylight ? 'bg-black/5 focus:bg-black/10' : 'bg-white/5 focus:bg-white/10';
     const navPillBg = isDaylight ? 'bg-black/5' : 'bg-white/10';
     const navPillInactiveText = isDaylight ? 'text-black/60 hover:text-black' : 'text-white/60 hover:text-white';
-    const activeTabBg = isDaylight ? 'text-black font-bold' : 'text-black';
 
     const bottomPadding = currentTrack ? 'pb-28 md:pb-32' : '';
 
@@ -393,35 +393,17 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                     <div className="flex justify-center order-3 lg:order-none col-span-2 lg:col-span-1">
                         <div className={`relative ${navPillBg} backdrop-blur-md p-1 rounded-full scale-90 lg:scale-100 origin-center`}>
                             <div className="inline-flex items-center gap-0">
-                                {homeTabs.map((tab) => {
-                                    const isActive = homeViewTab === tab.key;
-                                    return (
-                                        <span
-                                            key={tab.key}
-                                            title={tab.disabledReason || tab.label}
-                                            className="inline-flex"
-                                        >
-                                            <button
-                                                disabled={Boolean(tab.disabledReason)}
-                                                aria-label={tab.disabledReason || tab.label}
-                                                onClick={() => {
-                                                    setHomeViewTab(tab.key);
-                                                    focusActiveSlider();
-                                                }}
-                                                className={`relative inline-flex items-center justify-center px-4 py-1.5 rounded-full text-xs md:text-sm font-medium transition-colors duration-300 whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-35 ${isActive ? activeTabBg : navPillInactiveText}`}
-                                            >
-                                                {isActive && (
-                                                    <motion.span
-                                                        layoutId="home-active-tab-pill-desktop"
-                                                        className="absolute inset-0 rounded-full bg-white shadow-sm"
-                                                        transition={{ type: 'spring', stiffness: 460, damping: 36, mass: 0.9 }}
-                                                    />
-                                                )}
-                                                <span className="relative z-10">{tab.label}</span>
-                                            </button>
-                                        </span>
-                                    );
-                                })}
+                                {/* 一级页签滑动选择（拖动胶囊跟随、松手吸附）；下面的
+                                    extraTabs / Stage / Lattice / 最近播放不是页签，保持原按钮。 */}
+                                <SlidingHomeTabs
+                                    tabs={homeTabs}
+                                    activeKey={homeViewTab}
+                                    isDaylight={isDaylight}
+                                    onSelect={(key, source) => {
+                                        setHomeViewTab(key);
+                                        if (source === 'pointer') focusActiveSlider();
+                                    }}
+                                />
                                 {props.extraTabs?.map(tab => (
                                     <button key={tab.id} type="button" onClick={tab.select}
                                         className={`relative inline-flex items-center justify-center px-4 py-1.5 rounded-full text-xs md:text-sm font-medium whitespace-nowrap ${navPillInactiveText}`}>

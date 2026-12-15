@@ -1,0 +1,229 @@
+import { describe, expect, it } from 'vitest';
+import {
+    clampPillCenter,
+    isClickBlockedByDrag,
+    isPointerReleased,
+    keyboardTargetIndex,
+    pillCoverageOf,
+    pillGeometryAt,
+    pointerDownDisposition,
+    pointerLayoutX,
+    shouldSuppressClick,
+    smoothScaleX,
+    snapTabIndexAt,
+    type SlidingTabGeometry,
+} from '@/library/suites/grid/home/slidingHomeTabsModel';
+
+// test/unit/folia-grid/slidingHomeTabs.test.ts
+// 首页顶部页签滑动选择的吸附/插值规则：最近可用、disabled 跳过、边界钳制；
+// 以及手指绝对位置换算、拖后 click 抑制、方向键落点、速度拉伸平滑、
+// 指针 session 失效与多指处置判定。
+
+// 五个页签，宽度不一；下标 2（探索位）不可用。
+const tabs: SlidingTabGeometry[] = [
+    { left: 0, width: 60, disabled: false },
+    { left: 60, width: 60, disabled: false },
+    { left: 120, width: 80, disabled: true },
+    { left: 200, width: 60, disabled: false },
+    { left: 260, width: 100, disabled: false },
+];
+// 中心依次为 30 / 90 / 160 / 230 / 310。
+
+describe('clampPillCenter', () => {
+    it('clamps to the first and last tab centres', () => {
+        expect(clampPillCenter(-50, tabs)).toBe(30);
+        expect(clampPillCenter(999, tabs)).toBe(310);
+        expect(clampPillCenter(150, tabs)).toBe(150);
+    });
+
+    it('returns the centre unchanged without tabs', () => {
+        expect(clampPillCenter(42, [])).toBe(42);
+    });
+});
+
+describe('pillGeometryAt', () => {
+    it('matches a tab exactly at its centre', () => {
+        expect(pillGeometryAt(90, tabs)).toEqual({ left: 60, width: 60 });
+        expect(pillGeometryAt(310, tabs)).toEqual({ left: 260, width: 100 });
+    });
+
+    it('interpolates left and width between neighbouring centres', () => {
+        // 90 与 160 正中间：left 60→120、width 60→80 各走一半。
+        expect(pillGeometryAt(125, tabs)).toEqual({ left: 90, width: 70 });
+    });
+
+    it('clamps beyond both ends to the end tabs', () => {
+        expect(pillGeometryAt(-100, tabs)).toEqual({ left: 0, width: 60 });
+        expect(pillGeometryAt(1000, tabs)).toEqual({ left: 260, width: 100 });
+    });
+
+    it('returns null without tabs and the only tab for a single tab', () => {
+        expect(pillGeometryAt(10, [])).toBeNull();
+        expect(pillGeometryAt(500, [tabs[0]])).toEqual({ left: 0, width: 60 });
+    });
+});
+
+describe('snapTabIndexAt', () => {
+    it('snaps to the nearest enabled tab', () => {
+        expect(snapTabIndexAt(30, tabs)).toBe(0);
+        expect(snapTabIndexAt(100, tabs)).toBe(1);
+        expect(snapTabIndexAt(300, tabs)).toBe(4);
+    });
+
+    it('skips a disabled tab even when released right on it', () => {
+        // 正落在 disabled 的 160 上：离 90 差 70、离 230 差 70，相等取靠左的可用页签。
+        expect(snapTabIndexAt(160, tabs)).toBe(1);
+        expect(snapTabIndexAt(170, tabs)).toBe(3);
+        expect(snapTabIndexAt(150, tabs)).toBe(1);
+    });
+
+    it('clamps releases beyond the ends to the end tabs', () => {
+        expect(snapTabIndexAt(-200, tabs)).toBe(0);
+        expect(snapTabIndexAt(2000, tabs)).toBe(4);
+    });
+
+    it('returns -1 when nothing is enabled', () => {
+        expect(snapTabIndexAt(0, [])).toBe(-1);
+        expect(snapTabIndexAt(30, tabs.map(tab => ({ ...tab, disabled: true })))).toBe(-1);
+    });
+});
+
+describe('pillCoverageOf', () => {
+    it('is 1 when the pill covers the tab and 0 when it misses', () => {
+        expect(pillCoverageOf({ left: 60, width: 60 }, tabs[1])).toBe(1);
+        expect(pillCoverageOf({ left: 0, width: 60 }, tabs[1])).toBe(0);
+    });
+
+    it('is the overlapped share in between', () => {
+        expect(pillCoverageOf({ left: 90, width: 60 }, tabs[1])).toBe(0.5);
+        expect(pillCoverageOf({ left: 90, width: 70 }, tabs[2])).toBe(0.5);
+    });
+});
+
+describe('pointerLayoutX', () => {
+    it('maps the finger absolute position into layout coordinates', () => {
+        // 容器左缘在屏幕 100、祖先 scale-90：手指在 190 处即布局 100。
+        expect(pointerLayoutX(190, 100, 0.9)).toBeCloseTo(100);
+        expect(pointerLayoutX(100, 100, 0.9)).toBe(0);
+        expect(pointerLayoutX(55, 100, 1)).toBe(-45);
+    });
+
+    it('falls back to unscaled offset when the ratio is unusable', () => {
+        expect(pointerLayoutX(190, 100, 0)).toBe(90);
+    });
+});
+
+describe('shouldSuppressClick', () => {
+    const record = { until: 1000, x: 200, y: 50 };
+
+    it('suppresses the click the browser fires at the drag end', () => {
+        expect(shouldSuppressClick(record, 900, 200, 50, 1)).toBe(true);
+        expect(shouldSuppressClick(record, 900, 215, 60, 1)).toBe(true);
+    });
+
+    it('does not suppress a later or far-away real tap', () => {
+        expect(shouldSuppressClick(record, 1000, 200, 50, 1)).toBe(false);
+        expect(shouldSuppressClick(record, 900, 300, 50, 1)).toBe(false);
+        expect(shouldSuppressClick(null, 900, 200, 50, 1)).toBe(false);
+    });
+
+    it('never suppresses a keyboard-synthesised click', () => {
+        expect(shouldSuppressClick(record, 900, 0, 0, 0)).toBe(false);
+        expect(shouldSuppressClick(record, 900, 200, 50, 0)).toBe(false);
+    });
+});
+
+describe('keyboardTargetIndex', () => {
+    // 可用下标跳过 disabled 的 2。
+    const enabled = [0, 1, 3, 4];
+
+    it('moves from the base tab and wraps around, skipping disabled', () => {
+        expect(keyboardTargetIndex(enabled, 1, 'ArrowRight')).toBe(3);
+        expect(keyboardTargetIndex(enabled, 4, 'ArrowRight')).toBe(0);
+        expect(keyboardTargetIndex(enabled, 0, 'ArrowLeft')).toBe(4);
+        expect(keyboardTargetIndex(enabled, 3, 'ArrowLeft')).toBe(1);
+    });
+
+    it('lands on the first or last enabled tab when the base is not in the list', () => {
+        // 当前页签不在滑动组（-1）或基准被禁用（2）时左右键都可用。
+        expect(keyboardTargetIndex(enabled, -1, 'ArrowRight')).toBe(0);
+        expect(keyboardTargetIndex(enabled, -1, 'ArrowLeft')).toBe(4);
+        expect(keyboardTargetIndex(enabled, 2, 'ArrowRight')).toBe(0);
+        expect(keyboardTargetIndex(enabled, 2, 'ArrowLeft')).toBe(4);
+    });
+
+    it('handles Home and End and ignores other keys', () => {
+        expect(keyboardTargetIndex(enabled, 3, 'Home')).toBe(0);
+        expect(keyboardTargetIndex(enabled, 1, 'End')).toBe(4);
+        expect(keyboardTargetIndex(enabled, 1, 'Tab')).toBeUndefined();
+        expect(keyboardTargetIndex([], -1, 'ArrowRight')).toBeUndefined();
+    });
+});
+
+describe('isPointerReleased', () => {
+    it('treats a mouse or pen hover move (primary button up) as released', () => {
+        // 窗外松手后回窗悬停：主键位为 0，只剩右键/中键也算已松开。
+        expect(isPointerReleased('mouse', 0)).toBe(true);
+        expect(isPointerReleased('mouse', 2)).toBe(true);
+        expect(isPointerReleased('pen', 0)).toBe(true);
+    });
+
+    it('keeps tracking while the primary button is held', () => {
+        expect(isPointerReleased('mouse', 1)).toBe(false);
+        expect(isPointerReleased('mouse', 3)).toBe(false);
+        expect(isPointerReleased('pen', 1)).toBe(false);
+    });
+
+    it('never applies the buttons check to touch moves', () => {
+        // 触摸 move 本身即接触中（buttons 恒为 1），报 0 也不误杀真拖动。
+        expect(isPointerReleased('touch', 1)).toBe(false);
+        expect(isPointerReleased('touch', 0)).toBe(false);
+    });
+});
+
+describe('pointerDownDisposition', () => {
+    it('starts a session when none exists', () => {
+        expect(pointerDownDisposition(null, 7)).toBe('start');
+    });
+
+    it('ignores a second pointer while a session exists', () => {
+        expect(pointerDownDisposition(7, 8)).toBe('ignore');
+    });
+
+    it('replaces a stale session when the same pointer presses again', () => {
+        // 同 pointerId 再次按下说明上次接触早已结束、松手事件丢了。
+        expect(pointerDownDisposition(7, 7)).toBe('replace');
+    });
+});
+
+describe('isClickBlockedByDrag', () => {
+    it('blocks a second finger tap click during a drag', () => {
+        expect(isClickBlockedByDrag(true, 1)).toBe(true);
+    });
+
+    it('lets clicks through when not dragging (a tap clears its session first)', () => {
+        expect(isClickBlockedByDrag(false, 1)).toBe(false);
+    });
+
+    it('never blocks a keyboard-synthesised click', () => {
+        expect(isClickBlockedByDrag(true, 0)).toBe(false);
+    });
+});
+
+describe('smoothScaleX', () => {
+    it('approaches the target by elapsed time, not by event count', () => {
+        expect(smoothScaleX(1.06, 1.12, 0)).toBe(1.06);
+        const short = smoothScaleX(1.06, 1.12, 8);
+        const long = smoothScaleX(1.06, 1.12, 50);
+        expect(short).toBeGreaterThan(1.06);
+        expect(long).toBeGreaterThan(short);
+        expect(long).toBeLessThan(1.12);
+        expect(smoothScaleX(1.06, 1.12, 5000)).toBeCloseTo(1.12);
+    });
+
+    it('also relaxes back down toward a lower target', () => {
+        const next = smoothScaleX(1.12, 1.06, 50);
+        expect(next).toBeLessThan(1.12);
+        expect(next).toBeGreaterThan(1.06);
+    });
+});
