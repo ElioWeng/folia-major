@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 // test/unit/app/grid3DNavPillGlass.test.ts
 // 首页顶部标签栏的全透明玻璃：水滴/底槽/「最近播放」底色 alpha 近 0、
 // 无 backdrop 雾面，只留恒 0.5px 极细发丝边与色散环；水滴滑动中胀到
-// 底槽高 1.7 倍上下大幅溢出（几何直接动画、不走 scale 拉厚描边），
+// 屏幕溢出约 12px 上下大幅溢出（按祖先缩放补偿、几何直接动画、
+// 不走 scale 拉厚描边，峰值钳 1.08），
 // 溢出层 pointer-events-none 不挡上下内容。胶囊贴紧文字、热区靠伪元素。
 
 const readSource = (relative: string): string =>
@@ -66,11 +67,16 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).not.toContain('border: isDaylight');
     });
 
-    it('水滴胀到底槽高 1.7 倍大幅溢出，几何直动不走 scale，溢出不挡点按', () => {
-        // 目标高按页签条真实高度算（底槽高 1.7 倍：移动端 49.3 上下
-        // 各溢出约 10.2px、桌面 56.1 各约 11.6px，几何断言在
-        // slidingHomeTabs 模型测试里）；measure 刷新膨胀目标高。
-        expect(SLIDING_TABS).toContain('pillPressHeight.set(pressPillHeightFor(containerHeight));');
+    it('水滴胀到屏幕溢出约 12px 大幅溢出，几何直动不走 scale，溢出不挡点按', () => {
+        // 目标高按页签条真实高度与祖先缩放算（移动端 scale-90 高
+        // 约 55.7、桌面 scale-100 高 57.0，屏幕溢出同约 12px，几何
+        // 断言在 slidingHomeTabs 模型测试里）；measure 刷新膨胀目标。
+        expect(SLIDING_TABS).toContain('pillPressHeight.set(pressPillHeightFor(containerHeight, ancestorScale));');
+        expect(SLIDING_TABS).toContain('const ancestorScale = rectHeight > 0 ? rectHeight / containerHeight : 1;');
+        // 膨胀峰值钳 1.08（阻尼 21 过冲约 9% 再兜底），峰值屏幕
+        // 溢出约 13.3px，不再冲到旧桌面约 14.3px。
+        expect(SLIDING_TABS).toContain('clampPillInflateForHeight(inflate)');
+        expect(SLIDING_TABS).toContain('damping: 21');
         expect(SLIDING_TABS).toContain('const PRESS_SCALE_X = 1.18;');
         // 高度/视觉宽度直接动画几何：两层共用 pillHeight/pillVisual*，
         // 不挂 scaleX/scaleY，0.5px 描边膨胀后不被拉厚。
@@ -145,12 +151,17 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).toContain('restorePillAfterPress');
     });
 
-    it('边缘极细发丝：色散环/描边/高光线恒 0.5px，色散只加色不加粗', () => {
+    it('边缘极细发丝：只认一条 0.5px 色散环，底环减弱、不叠偏移高光线', () => {
         expect(SLIDING_TABS).toContain("padding: '0.5px'");
         expect(SLIDING_TABS).not.toContain("padding: '1px'");
-        // 高光线压到 0.5px，不留 1px 内高光厚边（底槽/最近播放同理）。
-        expect(SLIDING_TABS).toContain('inset 0 0.5px 0');
-        expect(SLIDING_TABS).not.toContain('inset 0 1px 0');
+        // 三层合并：删上下偏移高光线，底环同几何 alpha 压低作衬底，
+        // 总视觉边缘约 0.5px，不再复合显约 1px。
+        expect(SLIDING_TABS).not.toContain('inset 0 0.5px 0');
+        expect(SLIDING_TABS).not.toContain('inset 0 -0.5px 0');
+        expect(SLIDING_TABS).toContain('inset 0 0 0 0.5px rgba(0, 0, 0, 0.06)');
+        expect(SLIDING_TABS).toContain('inset 0 0 0 0.5px rgba(255, 255, 255, 0.16)');
+        // 静止色散环淡（0.15）、滑动中明显（0.35 处 0.75、满格 1）。
+        expect(SLIDING_TABS).toContain('useTransform(pillInflate, [0, 0.35, 1], [0.15, 0.75, 1])');
         // 只钉底槽/最近播放的定义行（文件里别的控件高光不在此列）。
         const navLines = GRID3D.split('\n').filter(line => line.includes('bg-white/[0.0'));
         expect(navLines.length).toBeGreaterThanOrEqual(4);

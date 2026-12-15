@@ -311,21 +311,41 @@ export const tapPressDisposition = ({ activeIndex, placed, pillCenter, pressedCe
 );
 
 /**
- * 按下/拖动/轻点滑动中水滴的目标高度 = 底槽高的 1.7 倍：胶囊静止高
- * = 页签条高 - 4（上下各内缩 2px），底槽高 = 页签条高 + 5（底槽
- * p-0.5 上下共 4px + 0.5px 边框上下共 1px）。移动端页签条高 24：
- * 底槽 29、水滴 49.3，上下各溢出底槽 (49.3-29)/2 ≈ 10.2px；桌面
- * 页签条高 28：底槽 33、水滴 56.1，上下各溢出约 11.6px（祖先
- * scale-90 时屏幕上移动端约 9.1px）。组件直接动画水滴的高度/视觉
- * 宽度到这个目标、不走 scale 拉伸，0.5px 发丝描边与色散环膨胀后
- * 仍是 0.5px 视觉厚度，不被倍率放大变厚。测不到高度时按移动端
- * 49.3。
+ * 按下/拖动/轻点滑动中水滴的目标高度：按屏幕上上下各溢出底槽
+ * PRESS_PILL_SCREEN_OVERFLOW_PX（12px）反推，不再用固定倍率——
+ * 祖先 scale-90（lg 以下）会把布局溢出再乘 0.9，固定 1.7 倍时
+ * 移动端屏幕溢出只有约 9.1px，低于 10–14px 目标；只抬倍率又会
+ * 让桌面（scale-100）溢出过头。底槽高 = 页签条高 + 5（底槽 p-0.5
+ * 上下共 4px + 0.5px 边框上下共 1px），布局溢出 = 12 / 祖先缩放，
+ * 目标高 = 底槽高 + 2 × 布局溢出：移动端页签条 24、缩放 0.9 →
+ * 55.7（底槽 29 的约 1.92 倍，屏幕溢出 12.0）；桌面页签条 28、
+ * 缩放 1 → 57.0（底槽 33 的约 1.73 倍，屏幕溢出 12.0）；md–lg
+ * 页签条 28、缩放 0.9 → 59.7，屏幕溢出同为 12.0。组件直接动画
+ * 水滴的高度/视觉宽度到这个目标、不走 scale 拉伸，0.5px 色散环
+ * 膨胀后仍是 0.5px 视觉厚度，不被倍率放大变厚。缩放测不到/不
+ * 合法时按 1 处理并钳在 0.5–2，免得异常缩放把高度推飞；测不到
+ * 页签条高度时按移动端 55.7。
  */
-export const PRESS_PILL_HEIGHT_RATIO = 1.7;
-export const pressPillHeightFor = (containerHeight: number): number => {
-    if (!Number.isFinite(containerHeight) || containerHeight <= 4) return 49.3;
-    return (containerHeight + 5) * PRESS_PILL_HEIGHT_RATIO;
+export const PRESS_PILL_SCREEN_OVERFLOW_PX = 12;
+export const pressPillHeightFor = (containerHeight: number, ancestorScale = 1): number => {
+    if (!Number.isFinite(containerHeight) || containerHeight <= 4) return 55.7;
+    const scale = Number.isFinite(ancestorScale) && ancestorScale > 0
+        ? clamp(ancestorScale, 0.5, 2)
+        : 1;
+    return containerHeight + 5 + (2 * PRESS_PILL_SCREEN_OVERFLOW_PX) / scale;
 };
+
+/**
+ * 水滴高度用的膨胀程度钳制：膨胀弹簧（组件 SCALE_SPRING，阻尼
+ * 已抬到过冲约 9%）带速度接管时仍可能冲过 1，高度只认到
+ * MAX_PILL_INFLATE（1.08），峰值屏幕溢出约 13.3px（移动端高约
+ * 58.5、桌面约 59.6），果冻略超稳态 12px 但不失控（旧弹簧过冲
+ * 约 17%，桌面峰值溢出曾达约 14.3px）。只钳高度这一路：色散环
+ * 不透明度与折射强度仍吃原始膨胀值，峰值时照常满格；收缩下冲
+ * （负值）不钳，保留贴合时的果冻回弹。
+ */
+export const MAX_PILL_INFLATE = 1.08;
+export const clampPillInflateForHeight = (inflate: number): number => Math.min(inflate, MAX_PILL_INFLATE);
 
 /**
  * 吸附动画的完成只等位置/宽度，不等缩放：按下膨胀会 stop 掉吸附的

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     clampPillCenter,
+    clampPillInflateForHeight,
     isClickBlockedByDrag,
     isPointerReleased,
     keyboardTargetIndex,
@@ -13,7 +14,8 @@ import {
     pointerLayoutX,
     pressDisposition,
     pressedTabIndexAt,
-    PRESS_PILL_HEIGHT_RATIO,
+    MAX_PILL_INFLATE,
+    PRESS_PILL_SCREEN_OVERFLOW_PX,
     pressPillHeightFor,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
@@ -396,30 +398,49 @@ describe('slidingTabLabelScale', () => {
 });
 
 describe('pressPillHeightFor', () => {
-    it('mobile: droplet 49.3 = 1.7x trough 29, overflows about 10.2px per side', () => {
-        // 页签条高 24：静止胶囊高 24-4=20，底槽高 24+5=29，水滴
-        // 高 29*1.7=49.3，上下各溢出底槽 (49.3-29)/2≈10.2px。
-        expect(PRESS_PILL_HEIGHT_RATIO).toBe(1.7);
-        const height = pressPillHeightFor(24);
-        expect(height).toBeCloseTo(49.3);
-        expect(height / 29).toBeCloseTo(1.7);
-        expect((height - 29) / 2).toBeCloseTo(10.15);
+    it('mobile scale-90: droplet about 55.7, screen overflow 12px per side', () => {
+        // 页签条高 24、祖先 scale-90：底槽 29，布局溢出 12/0.9≈13.3，
+        // 高 29+26.7≈55.7，屏幕溢出 13.3*0.9=12.0（旧固定 1.7 倍
+        // 屏幕溢出仅约 9.1，低于 10–14 目标）。
+        expect(PRESS_PILL_SCREEN_OVERFLOW_PX).toBe(12);
+        const height = pressPillHeightFor(24, 0.9);
+        expect(height).toBeCloseTo(55.67, 1);
+        expect(((height - 29) / 2) * 0.9).toBeCloseTo(12);
     });
 
-    it('desktop: droplet 56.1 = 1.7x trough 33, overflows about 11.6px per side', () => {
-        const height = pressPillHeightFor(28);
-        expect(height).toBeCloseTo(56.1);
-        expect(height / 33).toBeCloseTo(1.7);
-        expect((height - 33) / 2).toBeCloseTo(11.55);
+    it('desktop scale-100: droplet 57.0, screen overflow 12px per side', () => {
+        const height = pressPillHeightFor(28, 1);
+        expect(height).toBeCloseTo(57.0);
+        expect((height - 33) / 2).toBeCloseTo(12);
+        // md–lg 页签条 28 但仍 scale-90：高约 59.7，屏幕溢出同为 12。
+        const mid = pressPillHeightFor(28, 0.9);
+        expect(mid).toBeCloseTo(59.67, 1);
+        expect(((mid - 33) / 2) * 0.9).toBeCloseTo(12);
     });
 
-    it('falls back to the mobile height without a usable container height', () => {
-        expect(pressPillHeightFor(0)).toBe(49.3);
-        expect(pressPillHeightFor(Number.NaN)).toBe(49.3);
-        // 任意可用高度都恰好是底槽（高+5）的 1.7 倍。
-        for (const h of [8, 24, 28, 40, 200]) {
-            expect(pressPillHeightFor(h) / (h + 5)).toBeCloseTo(1.7);
+    it('peak inflate clamped at 1.08: peak screen overflow about 13.3px', () => {
+        expect(MAX_PILL_INFLATE).toBe(1.08);
+        expect(clampPillInflateForHeight(1.17)).toBe(1.08);
+        expect(clampPillInflateForHeight(0.5)).toBe(0.5);
+        // 收缩下冲不钳，保留果冻回弹。
+        expect(clampPillInflateForHeight(-0.09)).toBe(-0.09);
+        // 峰值高 = 静止高 + (膨胀高-静止高)*1.08，屏幕溢出约 13.3，
+        // 略超稳态 12 但远离旧桌面峰值约 14.3。
+        for (const [container, scale, base, slot] of [[24, 0.9, 20, 29], [28, 1, 24, 33]] as const) {
+            const press = pressPillHeightFor(container, scale);
+            const peak = base + (press - base) * clampPillInflateForHeight(1.17);
+            expect(((peak - slot) / 2) * scale).toBeCloseTo(13.3, 0);
+            expect(((peak - slot) / 2) * scale).toBeLessThan(14);
         }
+    });
+
+    it('falls back to the mobile height and sanitizes ancestor scale', () => {
+        expect(pressPillHeightFor(0)).toBe(55.7);
+        expect(pressPillHeightFor(Number.NaN)).toBe(55.7);
+        // 缩放测不到/非法按 1；异常小缩放钳到 0.5，高度不推飞。
+        expect(pressPillHeightFor(28, Number.NaN)).toBeCloseTo(57.0);
+        expect(pressPillHeightFor(28, 0)).toBeCloseTo(57.0);
+        expect(pressPillHeightFor(28, 0.1)).toBeCloseTo(33 + 48);
     });
 });
 

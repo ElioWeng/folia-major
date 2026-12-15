@@ -4,6 +4,7 @@ import { useReducedMotionFor } from '../../../../hooks/useReducedMotionFor';
 import type { LibraryHomeTabKey, LibraryHomeTabView } from '../../../core/home/homeModel.contract';
 import {
     clampPillCenter,
+    clampPillInflateForHeight,
     isClickBlockedByDrag,
     isPointerReleased,
     keyboardTargetIndex,
@@ -50,18 +51,22 @@ import {
 // 叠 DockGlassLayer 真折射，但真机实测停稳就渲染成白（拖动中 CSS 半透明
 // 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
 //
-// 水滴透镜：按下/拖动/轻点滑动时水滴胀到底槽高 1.7 倍（移动端高
-// 约 49.3px、上下各溢出底槽约 10.2px；桌面约 56.1px、各溢出约
-// 11.6px），上下大幅溢出底槽边框成悬浮水滴；高度/视觉宽度直接
-// 动画、不走 scale 拉伸，描边与色散环膨胀后仍恒 0.5px 视觉厚度。
+// 水滴透镜：按下/拖动/轻点滑动时水滴胀到屏幕上上下各溢出底槽
+// 约 12px（按祖先缩放补偿：移动端 scale-90 高约 55.7px、桌面
+// scale-100 高约 57.0px，见模型 pressPillHeightFor），上下大幅
+// 溢出底槽边框成悬浮水滴；高度/视觉宽度直接动画、不走 scale
+// 拉伸，色散环膨胀后仍恒 0.5px 视觉厚度，膨胀峰值钳在 1.08、
+// 峰值屏幕溢出约 13.3px 不失控。
 // （disabled 落点不膨胀、不建 session；当前页签不在滑动组时水滴只出现
 // 在按下的页签上，不在假位置冒头），轻点未选中页签时膨胀着滑过去、
 // 到位果冻吸附，松手低阻尼弹簧回弹收缩贴合。连续快速点时新滑动从
 // 水滴当前位置带速度接管旧滑动，不卡死也不回跳起点。光学分两层——
-// 底层全透明玻璃在文字之下（发丝描边），上层
-// 只有细色散环与镜面高光压在文字边缘上（无 backdrop、两层都
-// pointer-events-none，溢出部分不挡上下内容点按），描边一律极细
-// 发丝线（色散环/描边/高光线恒 0.5px，色散只加颜色浓度不加粗）。真折射（SVG
+// 底层全透明玻璃在文字之下（只留一圈减弱的发丝底环），上层
+// 只有细色散环与镜面高光渐变压在文字边缘上（无 backdrop、两层
+// 都 pointer-events-none，溢出部分不挡上下内容点按）。边缘只认
+// 一条 0.5px 色散环为视觉边：底环同几何、alpha 压低只作静止
+// 衬底，不再叠上下偏移高光线，三层复合不再显约 1px；色散只加
+// 颜色浓度不加粗，静止时环淡（rimOpacity 0.15）、滑动中明显。真折射（SVG
 // feDisplacementMap + 径向置换贴图，无高斯模糊分量，只弯折边缘不糊字）
 // 只在检测到桌面 Chromium 支持 backdrop-filter: url() 时才挂到底层（见
 // 模型 supportsSvgBackdropFilter）；iPhone Safari 等不支持的就全透明 +
@@ -82,7 +87,10 @@ import {
 
 // 低阻尼：松手吸附带一点过冲、缩放带果冻回弹，但不过头到胶囊飞出页签条。
 const SPRING = { type: 'spring', stiffness: 460, damping: 29, mass: 0.9 } as const;
-const SCALE_SPRING = { type: 'spring', stiffness: 380, damping: 17, mass: 0.8 } as const;
+/** 膨胀/横向拉伸弹簧：阻尼 21（过冲约 9%，旧 17 时约 17%、桌面
+ *  峰值溢出曾达约 14.3px），果冻感保留、峰值再由高度钳制
+ *  clampPillInflateForHeight（1.08）兜底，峰值屏幕溢出约 13.3px。 */
+const SCALE_SPRING = { type: 'spring', stiffness: 380, damping: 21, mass: 0.8 } as const;
 /** 轻点滑动途中的慢收缩：松手时水滴还在滑，膨胀别一下收完——慢弹簧
  *  让它滑到落点附近才贴合、带一点下冲果冻（约 640ms 收完）。按住
  *  到滑动已停稳才松手、或按当前页签时仍用 SCALE_SPRING 快回弹。 */
@@ -100,8 +108,8 @@ type PillSpring = {
 const DRAG_THRESHOLD_PX = 6;
 /** 按住/拖动/轻点滑动时水滴的横向膨胀（视觉宽度倍率）：基础 1.18
  *  倍适度加宽，拖动中再按速度多拉伸一点（上限见 move 处理，最高
- *  约 1.24 倍）。纵向目标高度按页签条真实高度算（模型
- *  pressPillHeightFor：底槽高 1.7 倍，上下各溢出约 10–12px）。
+ *  约 1.24 倍）。纵向目标高度按页签条真实高度与祖先缩放算（模型
+ *  pressPillHeightFor：屏幕上上下各溢出底槽约 12px）。
  *  高度/视觉宽度都直接动画几何、不走 scale，0.5px 描边不被拉厚；
  *  静止膨胀回 0、宽度回 1，收缩贴字。 */
 const PRESS_SCALE_X = 1.18;
@@ -112,7 +120,7 @@ const SCALE_DECAY_DELAY_MS = 80;
  *  单侧多出移动端约 6.6px（12px 字 ×2 ×0.55/2）、桌面约 7.7px
  *  （14px 字），仍留在泡内、离泡边约 3–4px；纵向字高放大后移动端
  *  约 18.6px/桌面约 21.7px，静止泡高 20/24 也装得下，膨胀后泡高
- *  49.3/56.1 更宽裕。四字与更长的标签
+ *  55.7/57.0 更宽裕。四字与更长的标签
  *  （英文/越南文/Navidrome）不靠内缩硬撑：选中倍率按实测字宽
  *  封顶（见 LABEL_PILL_EDGE_GAP_PX），字边贴泡边但不越出。
  *  transform 放大不改布局、不挤邻字（放大后的字仍在自己按钮内）。
@@ -227,17 +235,17 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     /** 横向视觉宽度倍率（静止 1、按住 1.18、拖动速度拉伸更高）：只
      *  派生视觉 left/width，不改覆盖/吸附用的 pillLeft/pillWidth。 */
     const pillStretchX = useMotionValue(1);
-    /** 水滴静止高与膨胀目标高（measure 按页签条真实高度刷新：静止
-     *  页签条高-4、膨胀底槽高 1.7 倍）；初值按移动端。 */
+    /** 水滴静止高与膨胀目标高（measure 按页签条真实高度与祖先缩放
+     *  刷新：静止页签条高-4、膨胀到屏幕溢出约 12px）；初值移动端。 */
     const pillBaseHeight = useMotionValue(20);
-    const pillPressHeight = useMotionValue(49.3);
+    const pillPressHeight = useMotionValue(55.7);
     /** 水滴膨胀程度 0（静止贴合）–1（按住饱满溢出）：驱动水滴高度
      *  （静止高→膨胀高直接插值几何）、色散环/高光不透明度与折射
      *  强度。高度/宽度都不走 scale，0.5px 描边膨胀后不变厚。 */
     const pillInflate = useMotionValue(0);
     const pillHeight = useTransform(
         [pillInflate, pillBaseHeight, pillPressHeight],
-        ([inflate, base, press]: number[]) => base + (press - base) * inflate,
+        ([inflate, base, press]: number[]) => base + (press - base) * clampPillInflateForHeight(inflate),
     );
     /** 视觉宽度/左缘：以胶囊中心为轴按 pillStretchX 加宽，中心不动。 */
     const pillVisualWidth = useTransform(
@@ -248,7 +256,10 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         [pillLeft, pillWidth, pillStretchX],
         ([left, width, stretch]: number[]) => left - (width * (stretch - 1)) / 2,
     );
-    const rimOpacity = useTransform(pillInflate, [0, 1], [0.4, 1]);
+    /** 色散环不透明度：静止 0.15 若有若无（底环衬底定边），膨胀
+     *  一起来就快速升到明显（0.35 处 0.75）、满膨胀 1，滑动中
+     *  色散看得清、停稳不抢眼。只动画既有 opacity，不新增重绘层。 */
+    const rimOpacity = useTransform(pillInflate, [0, 0.35, 1], [0.15, 0.75, 1]);
     const filterId = `folia-lens-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     /** 真折射只在检测通过后挂（见文件头）；首帧与不支持时都是全透明
      *  兜底，检测在 effect 里做，挂上时只是底层 backdrop 换成 url()
@@ -279,12 +290,18 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             };
         });
         geometriesRef.current = geometries;
-        // 水滴静止/膨胀高度随页签条真实高度刷新（旋转跨断点、字体
-        // 加载改高时膨胀目标跟着走）；测不到容器时保留上一组。
-        const containerHeight = containerRef.current?.offsetHeight ?? 0;
-        if (containerHeight > 4) {
+        // 水滴静止/膨胀高度随页签条真实高度与祖先缩放刷新（旋转跨
+        // 断点、字体加载改高、lg 跨界 scale-90↔100 时膨胀目标跟着
+        // 走；每次按下都 measure，跨界后第一次按下即按新缩放补偿）；
+        // 测不到容器时保留上一组。rect 只在 measure 读（按下/停稳/
+        // 尺寸变化），不进逐帧路径，不新增重绘。
+        const container = containerRef.current;
+        const containerHeight = container?.offsetHeight ?? 0;
+        if (container && containerHeight > 4) {
+            const rectHeight = container.getBoundingClientRect().height;
+            const ancestorScale = rectHeight > 0 ? rectHeight / containerHeight : 1;
             pillBaseHeight.set(containerHeight - 4);
-            pillPressHeight.set(pressPillHeightFor(containerHeight));
+            pillPressHeight.set(pressPillHeightFor(containerHeight, ancestorScale));
         }
         return geometries;
     }, [pillBaseHeight, pillPressHeight]);
@@ -1016,10 +1033,10 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             )}
             {/* 滑动水滴底层：在文字之下，全透明（底色 alpha 近 0、无
                 backdrop blur，桌面 Chromium 才挂无模糊的折射置换）+
-                0.5px 发丝内描边与上下 0.5px 镜面细高光，不用粗边框。
-                高度/视觉宽度直接动画几何（不用 scale），膨胀到 1.7 倍
-                底槽高时描边仍恒 0.5px；pointer-events-none，上下溢出
-                部分不挡内容点按。 */}
+                一圈减弱的 0.5px 发丝底环，不用粗边框、不叠上下偏移
+                高光线。高度/视觉宽度直接动画几何（不用 scale），膨胀
+                到屏幕溢出约 12px 时底环仍恒 0.5px；pointer-events-none，
+                上下溢出部分不挡内容点按。 */}
             <motion.span
                 aria-hidden="true"
                 className="absolute left-0 top-1/2 rounded-full pointer-events-none"
@@ -1030,17 +1047,21 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                     height: pillHeight,
                     opacity: pillVisible ? 1 : 0,
                     backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.008)' : 'rgba(255, 255, 255, 0.004)',
-                    // 只留 0.5px 发丝内描边与上下 0.5px 镜面细高光：
-                    // 不加外投影光晕、不挂 backdrop blur，泡内全透明。
+                    // 边缘合并：只留一圈与色散环同几何的 0.5px 发丝
+                    // 底环且 alpha 压低（日光 0.06、深色 0.16），作
+                    // 静止衬底；删掉上下偏移 0.5px 高光线（镜面感由
+                    // 上层高光渐变承担），三层不再复合显约 1px，总
+                    // 视觉边缘约 0.5px。不加外投影、不挂 backdrop blur。
                     boxShadow: isDaylight
-                        ? 'inset 0 0 0 0.5px rgba(0, 0, 0, 0.12), inset 0 0.5px 0 rgba(255, 255, 255, 0.45), inset 0 -0.5px 0 rgba(0, 0, 0, 0.04)'
-                        : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.32), inset 0 -0.5px 0 rgba(0, 0, 0, 0.14)',
+                        ? 'inset 0 0 0 0.5px rgba(0, 0, 0, 0.06)'
+                        : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.16)',
                     backdropFilter: refraction ? `url(#${filterId})` : undefined,
                 }}
             />
-            {/* 水滴上层：只有 0.5px 细色散环与镜面高光压在文字边缘上（无
-                backdrop、不挡点按），与底层共用同一组 transform，膨胀时
-                一起溢出底槽；静止时环淡到若有若无。 */}
+            {/* 水滴上层：只有 0.5px 细色散环（唯一视觉边，颜色保留）
+                与镜面高光渐变压在文字边缘上（无 backdrop、不挡点按），
+                与底层共用同一组 transform，膨胀时一起溢出底槽；静止
+                时环淡到 0.15、滑动中升到明显。 */}
             <motion.span
                 aria-hidden="true"
                 className="absolute left-0 top-1/2 z-20 rounded-full pointer-events-none"
