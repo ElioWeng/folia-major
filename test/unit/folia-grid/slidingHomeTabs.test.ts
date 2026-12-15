@@ -4,10 +4,12 @@ import {
     isClickBlockedByDrag,
     isPointerReleased,
     keyboardTargetIndex,
+    lostPointerCaptureDisposition,
     pillCoverageOf,
     pillGeometryAt,
     pointerDownDisposition,
     pointerLayoutX,
+    shouldCapturePointerOnDrag,
     shouldSuppressClick,
     smoothScaleX,
     snapTabIndexAt,
@@ -17,7 +19,7 @@ import {
 // test/unit/folia-grid/slidingHomeTabs.test.ts
 // 首页顶部页签滑动选择的吸附/插值规则：最近可用、disabled 跳过、边界钳制；
 // 以及手指绝对位置换算、拖后 click 抑制、方向键落点、速度拉伸平滑、
-// 指针 session 失效与多指处置判定。
+// 指针 session 失效与多指处置判定、触摸隐式捕获的转移处置。
 
 // 五个页签，宽度不一；下标 2（探索位）不可用。
 const tabs: SlidingTabGeometry[] = [
@@ -225,5 +227,38 @@ describe('smoothScaleX', () => {
         const next = smoothScaleX(1.12, 1.06, 50);
         expect(next).toBeLessThan(1.12);
         expect(next).toBeGreaterThan(1.06);
+    });
+});
+
+describe('shouldCapturePointerOnDrag', () => {
+    it('does not transfer capture for touch: implicit capture already targets the pressed tab', () => {
+        // 触摸按下即被浏览器隐式捕获到落点元素（标签/按钮），move 照常冒泡到
+        // 容器。阈值时再 setPointerCapture 到容器是转移捕获：落点元素会收到
+        // lostpointercapture 并冒泡到容器，误判取消会把刚开始的拖动杀掉
+        // （iPhone 实测胶囊不动，鼠标无隐式捕获所以桌面正常）。
+        expect(shouldCapturePointerOnDrag('touch')).toBe(false);
+    });
+
+    it('captures for mouse and pen, which have no implicit capture', () => {
+        expect(shouldCapturePointerOnDrag('mouse')).toBe(true);
+        expect(shouldCapturePointerOnDrag('pen')).toBe(true);
+    });
+});
+
+describe('lostPointerCaptureDisposition', () => {
+    it('ignores a transfer: a descendant lost capture while the container now holds it', () => {
+        // 捕获从标签/按钮转到容器时，lostpointercapture 的 target 是后代、
+        // 冒泡到容器，且此刻容器 hasPointerCapture 为真——这不是丢失。
+        expect(lostPointerCaptureDisposition(false, true)).toBe('ignore');
+    });
+
+    it('ignores a descendant loss even without container capture (up/cancel/blur still guard)', () => {
+        expect(lostPointerCaptureDisposition(false, false)).toBe('ignore');
+    });
+
+    it('cancels only when the container itself lost the capture it held', () => {
+        expect(lostPointerCaptureDisposition(true, false)).toBe('cancel');
+        // 容器仍持有捕获时报的 lost 不是真丢失，不取消。
+        expect(lostPointerCaptureDisposition(true, true)).toBe('ignore');
     });
 });

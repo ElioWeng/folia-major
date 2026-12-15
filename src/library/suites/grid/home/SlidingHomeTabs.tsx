@@ -8,10 +8,12 @@ import {
     isClickBlockedByDrag,
     isPointerReleased,
     keyboardTargetIndex,
+    lostPointerCaptureDisposition,
     pillCoverageOf,
     pillGeometryAt,
     pointerDownDisposition,
     pointerLayoutX,
+    shouldCapturePointerOnDrag,
     shouldSuppressClick,
     smoothScaleX,
     snapTabIndexAt,
@@ -403,12 +405,17 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             session.dragging = true;
             stopAnimations();
             setGlassOff(true);
-            // 捕获后后续 move/up 都回到容器；轻点不捕获，按钮 click 照常触发。
-            // 捕获失败（指针已失效等）不致命：window 兜底监听还在，session 必清。
-            try {
-                containerRef.current?.setPointerCapture(event.pointerId);
-            } catch {
-                // 忽略：靠 window pointerup/pointercancel 兜底收尾。
+            // 鼠标/笔捕获到容器，后续 move/up 都回到容器；轻点不捕获，按钮
+            // click 照常触发。触摸不转移捕获：按下即隐式捕获到落点按钮，
+            // move 照常冒泡，转移反而触发落点的 lostpointercapture 冒泡
+            // 误杀拖动（判定见模型）。捕获失败（指针已失效等）不致命：
+            // window 兜底监听还在，session 必清。
+            if (shouldCapturePointerOnDrag(event.pointerType)) {
+                try {
+                    containerRef.current?.setPointerCapture(event.pointerId);
+                } catch {
+                    // 忽略：靠 window pointerup/pointercancel 兜底收尾。
+                }
             }
             if (!calm) {
                 // 横向拉伸在 move 里按速度直写（带平滑），这里只弹簧放大纵向。
@@ -507,8 +514,16 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const handleLostPointerCapture = (event: React.PointerEvent<HTMLDivElement>) => {
         const session = dragRef.current;
         if (!session || session.pointerId !== event.pointerId) return;
-        // 正常松手后也会触发：那时 session 已清、这里直接返回。拖动中捕获
-        // 被浏览器收回而 up/cancel 没来时，按取消收尾，玻璃与 session 必清。
+        // 正常松手后也会触发：那时 session 已清、这里直接返回。后代（按钮）
+        // 丢捕获是捕获转移、冒泡到这里的，不是丢失，忽略（判定见模型）；
+        // 只有容器自己丢掉持有的捕获、且 up/cancel 没来时，才按取消收尾，
+        // 玻璃与 session 必清。
+        const container = containerRef.current;
+        const disposition = lostPointerCaptureDisposition(
+            event.target === container,
+            container?.hasPointerCapture(event.pointerId) ?? false,
+        );
+        if (disposition === 'ignore') return;
         finishDrag(event.pointerId, true, event.clientX, event.clientY);
     };
 
@@ -558,7 +573,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             <motion.span
                 aria-hidden="true"
                 data-glass-host=""
-                className="absolute inset-y-0 left-0 rounded-full bg-white shadow-sm"
+                className="absolute inset-y-0 left-0 rounded-full bg-white shadow-sm pointer-events-none"
                 style={{
                     x: pillLeft,
                     width: pillWidth,
@@ -583,6 +598,10 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                             aria-label={tab.disabledReason || tab.label}
                             disabled={Boolean(tab.disabledReason)}
                             tabIndex={index === tabbableIndex ? 0 : -1}
+                            // touch-action 写在落点按钮本身（不只靠容器祖先交集）：
+                            // 横滑归拖动、竖滑仍滚页面，Safari 对子元素单独判定
+                            // 时也不会把横滑当滚动接管发 pointercancel。
+                            style={{ touchAction: 'pan-y' }}
                             onClick={event => {
                                 // 拖动中到达的 click 是第二根手指的点按，不处理，
                                 // 免得中途切页与松手吸附打架（判定见模型）。轻点
@@ -598,7 +617,10 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                                 ref={element => {
                                     labelRefs.current[index] = element;
                                 }}
-                                className="relative"
+                                // 标签不作落点：落点统一是按钮，隐式捕获与
+                                // touch-action 都落在按钮上（inline 元素不吃
+                                // touch-action）。
+                                className="relative pointer-events-none"
                             >
                                 {tab.label}
                             </span>

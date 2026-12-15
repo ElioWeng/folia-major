@@ -1,8 +1,8 @@
 // src/library/suites/grid/home/slidingHomeTabsModel.ts
 // 首页顶部页签滑动选择的纯规则：胶囊中心钳制、相邻页签间的位置/宽度插值、
 // 松手吸附到最近可用页签、标签被胶囊覆盖的比例，以及指针坐标换算、拖后
-// click 抑制、方向键落点、速度拉伸平滑、指针 session 失效与多指处置判定。
-// 组件只负责测量与事件接线。
+// click 抑制、方向键落点、速度拉伸平滑、指针 session 失效与多指处置判定、
+// 触摸隐式捕获的转移处置。组件只负责测量与事件接线。
 
 /** 一个页签在页签条内的布局几何（未缩放的布局坐标，offsetLeft/offsetWidth）。 */
 export type SlidingTabGeometry = {
@@ -173,3 +173,24 @@ export const isClickBlockedByDrag = (dragging: boolean, detail: number): boolean
 export const smoothScaleX = (current: number, target: number, elapsedMs: number): number => (
     current + (target - current) * (1 - Math.exp(-Math.max(elapsedMs, 0) / 50))
 );
+
+/**
+ * 进入拖动时要不要把指针捕获到页签条容器：触摸按下即被浏览器隐式捕获到
+ * 落点元素（标签/按钮），后续 move 照常冒泡到容器和 window，不需要转移；
+ * 转移捕获会让落点元素收到 lostpointercapture 并冒泡到容器，容易被误判
+ * 成浏览器收回手势、把刚开始的拖动取消（iPhone 实测胶囊不动的根因，
+ * 鼠标没有隐式捕获所以桌面一直正常）。鼠标/笔没有隐式捕获，捕获到容器
+ * 才能在指针移出页签条后继续收到 move。
+ */
+export const shouldCapturePointerOnDrag = (pointerType: string): boolean => pointerType !== 'touch';
+
+/**
+ * 容器收到 lostpointercapture 时的处置：只有容器自己丢掉它持有的捕获才
+ * 按取消收尾。后代（标签/按钮）丢捕获是捕获转移（转到容器时容器此刻
+ * hasPointerCapture 为真），不是丢失，一律忽略——真丢失还有 pointerup /
+ * pointercancel / window 失焦兜底清 session。
+ */
+export const lostPointerCaptureDisposition = (
+    lostFromContainer: boolean,
+    containerHasCapture: boolean,
+): 'cancel' | 'ignore' => (lostFromContainer && !containerHasCapture ? 'cancel' : 'ignore');
