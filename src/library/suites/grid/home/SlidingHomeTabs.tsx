@@ -276,6 +276,25 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         });
     }, [isDaylight]);
 
+    /** 静止态标签：只给当前页签写全亮 + 按实测字宽封顶的放大，其余
+     *  清 inline，免得常驻 inline 色盖掉未选中标签的 hover、或当前页签
+     *  离开滑动组后残留选中样（currentIndex 为 -1 时全清）。静止 layout
+     *  effect 与 ResizeObserver 的非拖动/非动画分支共用：旋转跨 md 断点
+     *  字号 12→14、字体加载都会改字宽，静止 effect 不重跑，只对齐胶囊
+     *  不重刷倍率的话，旧封顶倍率配新字宽会让长标签越过泡边。 */
+    const paintRestingLabelHighlight = useCallback((currentIndex: number) => {
+        labelRefs.current.forEach((label, index) => {
+            if (!label) return;
+            if (index === currentIndex) {
+                label.style.color = slidingTabLabelColor(isDaylight, 1);
+                label.style.transform = `scale(${slidingTabLabelScale(1, label.offsetWidth, LABEL_PILL_EDGE_GAP_PX)})`;
+            } else {
+                label.style.color = '';
+                label.style.transform = '';
+            }
+        });
+    }, [isDaylight]);
+
     /** 按下膨胀成水滴，落点就是按下的页签：先同步作废正在滑的吸附
      *  （stopAnimations 递增 token 并清 animatingToRef，旧吸附的完成
      *  回调作废、缩放被 stop 也不会让完成判定悬空卡住），胶囊直接落
@@ -469,33 +488,22 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (!geometry) return;
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
+            // 尺寸变化可能来自字宽变化（旋转跨 md 断点字号 12→14、
+            // 字体加载）：对齐胶囊后按静止逻辑重刷当前标签倍率，封顶
+            // 按新字宽重算，不让旧倍率把长标签撑出泡边。
+            paintRestingLabelHighlight(activeIndex);
         });
         observer.observe(container);
         return () => observer.disconnect();
-    }, [activeIndex, firstEnabledIndex, measure, pillLeft, pillWidth]);
+    }, [activeIndex, firstEnabledIndex, measure, paintRestingLabelHighlight, pillLeft, pillWidth]);
 
     // 停稳时泡内选中文字保持放大：transform 全程只走直写（不挂 React
     // style/transition，免得拖动直写被重渲染抹掉或被过渡追赶滞后），
     // 静止态在这里按当前页签几何刷一遍覆盖高亮+放大。
     useLayoutEffect(() => {
         if (!ready || pillMoving) return;
-        if (activeIndex < 0) {
-            clearLabelHighlight();
-            return;
-        }
-        // 只给当前页签写全亮+放大，其余清 inline，免得常驻 inline 色
-        // 盖掉未选中标签的 hover、或当前页签离开滑动组后残留选中样。
-        labelRefs.current.forEach((label, index) => {
-            if (!label) return;
-            if (index === activeIndex) {
-                label.style.color = slidingTabLabelColor(isDaylight, 1);
-                label.style.transform = `scale(${slidingTabLabelScale(1, label.offsetWidth, LABEL_PILL_EDGE_GAP_PX)})`;
-            } else {
-                label.style.color = '';
-                label.style.transform = '';
-            }
-        });
-    }, [activeIndex, activeKey, clearLabelHighlight, isDaylight, pillMoving, ready, tabs]);
+        paintRestingLabelHighlight(activeIndex);
+    }, [activeIndex, activeKey, paintRestingLabelHighlight, pillMoving, ready, tabs]);
 
     useEffect(() => () => {
         animationTokenRef.current += 1;

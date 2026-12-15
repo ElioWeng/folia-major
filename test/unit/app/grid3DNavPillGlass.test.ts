@@ -103,12 +103,29 @@ describe('顶部标签栏透明玻璃', () => {
         // 这条与组件常量一起改，免得封顶几何悄悄漂移。
         expect(SLIDING_TABS).toContain('const LABEL_PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;');
         expect(SLIDING_TABS).toContain('px-3 py-1 rounded-full');
-        // 拖动直写与静止 layout effect 两处都传实测字宽 + 泡边距离。
+        // 拖动直写与静止共用函数两处都传实测字宽 + 泡边距离。
         const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), label\.offsetWidth, LABEL_PILL_EDGE_GAP_PX\)/g) ?? [];
         expect(capped).toHaveLength(2);
         // 没有不带字宽的裸调用（那会绕过封顶、长标签溢出泡边）。
         expect(SLIDING_TABS).not.toContain('slidingTabLabelScale(weight)');
         expect(SLIDING_TABS).not.toContain('slidingTabLabelScale(1)');
+    });
+
+    it('静止倍率随尺寸重测：ResizeObserver 非拖动/非动画分支对齐胶囊后重刷', () => {
+        // 旋转跨 md 断点字号 12→14、字体加载都会改字宽，静止 layout
+        // effect 不重跑；RO 只对齐胶囊不重刷倍率的话，旧封顶倍率配新
+        // 字宽会让长标签越过泡边（审查实测约 1.83px）。
+        const roStart = SLIDING_TABS.indexOf('new ResizeObserver');
+        const roBody = SLIDING_TABS.slice(roStart, SLIDING_TABS.indexOf('observer.observe(container);', roStart));
+        // 拖动/动画中只记标记，不中途抢几何与标签。
+        expect(roBody).toContain('if (dragRef.current || animatingToRef.current !== null)');
+        expect(roBody).toContain('pendingRemeasureRef.current = true;');
+        // 非拖动/非动画分支：先对齐胶囊，再按静止逻辑重刷当前标签。
+        expect(roBody.indexOf('pillWidth.set(geometry.width);'))
+            .toBeLessThan(roBody.indexOf('paintRestingLabelHighlight(activeIndex);'));
+        // 静止 layout effect 与 RO 共用同一函数，不各写一份倍率逻辑。
+        const calls = SLIDING_TABS.match(/paintRestingLabelHighlight\(activeIndex\);/g) ?? [];
+        expect(calls).toHaveLength(2);
     });
 
     it('真折射渐进增强：检测通过才挂 url() 置换，无高斯模糊分量不糊字', () => {
