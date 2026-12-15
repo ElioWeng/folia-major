@@ -44,7 +44,7 @@ describe('顶部标签栏透明玻璃', () => {
     });
 
     it('玻璃泡几何在 measure 处内缩，吸附与覆盖按内缩几何走', () => {
-        expect(SLIDING_TABS).toContain('const PILL_INSET_X_PX = 4;');
+        expect(SLIDING_TABS).toContain('const PILL_INSET_X_PX = 1;');
         expect(SLIDING_TABS).toContain('left: (button?.offsetLeft ?? 0) + PILL_INSET_X_PX');
         expect(SLIDING_TABS).toContain('width: Math.max((button?.offsetWidth ?? 0) - PILL_INSET_X_PX * 2, 0)');
         expect(SLIDING_TABS).toContain('inset-y-[2px]');
@@ -87,13 +87,23 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).not.toContain("padding: '1px'");
     });
 
-    it('真折射渐进增强：检测通过才挂 url() 滤镜，CSS 玻璃兜底常在', () => {
+    it('滑动水滴全透明：底色 alpha 近 0、无 backdrop blur/雾面，只留发丝边与色散高光', () => {
+        expect(SLIDING_TABS).toContain("backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.01)'");
+        expect(SLIDING_TABS).not.toContain('blur(6px)');
+        expect(SLIDING_TABS).not.toContain('saturate(1.6)');
+        expect(SLIDING_TABS).not.toContain('WebkitBackdropFilter');
+        // 发丝描边与细色散环保留，镜面高光压低不蒙雾。
+        expect(SLIDING_TABS).toContain('inset 0 0 0 0.5px');
+        expect(SLIDING_TABS).toContain("padding: '0.5px'");
+        expect(SLIDING_TABS).not.toContain('rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 62%');
+    });
+
+    it('真折射渐进增强：检测通过才挂 url() 置换，无高斯模糊分量不糊字', () => {
         expect(SLIDING_TABS).toContain('supportsSvgBackdropFilter(navigator.userAgent, cssSupportsUrl)');
         expect(SLIDING_TABS).toContain('<feDisplacementMap');
-        expect(SLIDING_TABS).toContain('<feGaussianBlur');
-        expect(SLIDING_TABS).toContain('saturate(1.5)`');
-        expect(SLIDING_TABS).toContain(": 'blur(6px) saturate(1.6)'");
-        expect(SLIDING_TABS).toContain("WebkitBackdropFilter: refraction ? undefined : 'blur(6px) saturate(1.6)'");
+        expect(SLIDING_TABS).toContain('in="SourceGraphic"');
+        expect(SLIDING_TABS).not.toContain('<feGaussianBlur');
+        expect(SLIDING_TABS).toContain('backdropFilter: refraction ? `url(#${filterId})` : undefined');
         // 标签胶囊仍禁用真折射引擎，不重新挂 DockGlassLayer。
         expect(SLIDING_TABS).not.toContain('<DockGlassLayer');
     });

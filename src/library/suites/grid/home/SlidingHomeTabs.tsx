@@ -19,6 +19,7 @@ import {
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
     slidingTabLabelColor,
+    slidingTabLabelScale,
     smoothScaleX,
     snapTabIndexAt,
     supportsSvgBackdropFilter,
@@ -37,22 +38,22 @@ import {
 // 抓胶囊边缘拖、或吸附动画中途抓住，越过阈值接管时中心落到手指处，不回跳；
 // 按下瞬间不动，轻点行为不变。
 //
-// 玻璃取舍：胶囊静止/拖动/吸附全程用同一套 CSS 透明玻璃（低 alpha 底色 +
-// backdrop-filter blur/saturate + 发丝高光描边/内阴影，含 -webkit- 前缀给
-// iPhone Safari），透出底下页签条与背景，动静一致、不白闪。原先静止时
+// 玻璃取舍：胶囊静止/拖动/吸附全程全透明（底色 alpha 近 0、不挂
+// backdrop blur/雾面，只留 0.5px 发丝描边、细色散环与镜面高光），
+// 底下页签条与背景原样透出，泡内大字不被雾面糊住。原先静止时
 // 叠 DockGlassLayer 真折射，但真机实测停稳就渲染成白（拖动中 CSS 半透明
 // 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
 //
 // 水滴透镜：按下/拖动时胶囊在落点页签处纵向膨胀、上下溢出底槽边框成
 // 悬浮水滴（disabled 落点不膨胀、不建 session；当前页签不在滑动组时
 // 水滴只出现在按下的页签上，不在假位置冒头），松手低阻尼弹簧吸附回弹
-// 收缩贴合。光学分两层——底层玻璃在文字之下（tint + backdrop），上层
+// 收缩贴合。光学分两层——底层全透明玻璃在文字之下（发丝描边），上层
 // 只有细色散环与镜面高光压在文字边缘上（无 backdrop、不挡点按），描边
 // 一律发丝线（色散环 0.5px、膨胀后纵向约 0.9px，不做粗框）。真折射（SVG
-// feGaussianBlur + feDisplacementMap + 径向置换贴图）只在检测到桌面
-// Chromium 支持 backdrop-filter: url() 时才挂到底层（见模型
-// supportsSvgBackdropFilter）；iPhone Safari 等不支持的走 CSS 透明玻璃
-// + 色散描边兜底，url() 滤镜根本不挂，不白闪、不黑底、文字不消失。
+// feDisplacementMap + 径向置换贴图，无高斯模糊分量，只弯折边缘不糊字）
+// 只在检测到桌面 Chromium 支持 backdrop-filter: url() 时才挂到底层（见
+// 模型 supportsSvgBackdropFilter）；iPhone Safari 等不支持的就全透明 +
+// 色散描边兜底，url() 滤镜根本不挂，不白闪、不黑底、文字不消失。
 // 选中文字：透明胶囊下深色用纯白、日光用纯黑（见模型 slidingTabLabelColor），
 // 再加一层淡淡文字阴影，背景再花也读得清。
 //
@@ -79,11 +80,15 @@ const DRAG_THRESHOLD_PX = 6;
 const PRESS_SCALE_X = 1.1;
 /** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
 const SCALE_DECAY_DELAY_MS = 80;
-/** 玻璃泡比按钮热区左右各内缩这么多，边框贴紧文字（按钮 px-3 的 12px
- *  内边距减去它，泡边离字约 8px，泡内文字放大 1.18 也不溢出）。几何在
- *  measure 处统一内缩：泡位置/宽度插值、吸附中心（内缩后中心不变）、
- *  覆盖比例都按内缩后的几何走，按钮热区本身不缩。 */
-const PILL_INSET_X_PX = 4;
+/** 玻璃泡比按钮热区左右各内缩这么多（按钮 px-3 的 12px 内边距减去
+ *  它，泡边离未放大文字约 11px）：泡内文字放大 1.35 倍后，四字标签
+ *  单侧多出移动端约 8.4px（12px 字 ×4 ×0.35/2）、桌面约 9.8px
+ *  （14px 字），仍留在泡内、离泡边约 1–3px，贴字感靠大字本身补回；
+ *  纵向字高放大后移动端约 16px/桌面约 19px，泡高 20/24 也装得下。
+ *  transform 放大不改布局、不挤邻字（放大后的字仍在自己按钮内）。
+ *  几何在 measure 处统一内缩：泡位置/宽度插值、吸附中心（内缩后
+ *  中心不变）、覆盖比例都按内缩后的几何走，按钮热区本身不缩。 */
+const PILL_INSET_X_PX = 1;
 /** 径向置换贴图烘成 data URL（全应用只烘一次）：128×64 够胶囊尺寸用，
  *  逐像素走模型 lensDisplacementChannels，B 通道不用、A 不透明。 */
 let lensMapUrlCache: string | null = null;
@@ -187,9 +192,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const pillInflate = useMotionValue(0);
     const rimOpacity = useTransform(pillInflate, [0, 1], [0.4, 1]);
     const filterId = `folia-lens-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-    /** 真折射只在检测通过后挂（见文件头）；首帧与不支持时都是 CSS 兜底，
-     *  检测在 effect 里做，挂上时只是底层 backdrop 换成 url() 滤镜，
-     *  tint/描边/文字都不动，不闪。 */
+    /** 真折射只在检测通过后挂（见文件头）；首帧与不支持时都是全透明
+     *  兜底，检测在 effect 里做，挂上时只是底层 backdrop 换成 url()
+     *  置换滤镜，描边/文字都不动，不闪。 */
     const [refraction, setRefraction] = useState(false);
     useEffect(() => {
         const cssSupportsUrl = typeof CSS !== 'undefined'
@@ -257,7 +262,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             label.style.color = slidingTabLabelColor(isDaylight, weight);
             // 泡内放大感：被胶囊覆盖越多的标签文字放得越大（参考液态玻璃泡
             // 内图标文字放大、泡外正常），拖动中随覆盖比例连续变化。
-            label.style.transform = `scale(${1 + 0.18 * weight})`;
+            label.style.transform = `scale(${slidingTabLabelScale(weight)})`;
         });
     }, [isDaylight]);
 
@@ -474,7 +479,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (!label) return;
             if (index === activeIndex) {
                 label.style.color = slidingTabLabelColor(isDaylight, 1);
-                label.style.transform = 'scale(1.18)';
+                label.style.transform = `scale(${slidingTabLabelScale(1)})`;
             } else {
                 label.style.color = '';
                 label.style.transform = '';
@@ -842,15 +847,17 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 <svg aria-hidden="true" className="absolute h-0 w-0" focusable="false">
                     <defs>
                         <filter id={filterId} x="-0.3" y="-1" width="1.6" height="3" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
-                            <feGaussianBlur in="SourceGraphic" stdDeviation="0.008 0.02" result="lens-blur" />
+                            {/* 无 feGaussianBlur：置换直接吃 SourceGraphic，
+                                只弯折边缘，不给泡内背景加模糊分量。 */}
                             <feImage href={lensMapUrl()} x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="lens-map" />
-                            <feDisplacementMap ref={displacementRef} in="lens-blur" in2="lens-map" scale="0.12" xChannelSelector="R" yChannelSelector="G" />
+                            <feDisplacementMap ref={displacementRef} in="SourceGraphic" in2="lens-map" scale="0.12" xChannelSelector="R" yChannelSelector="G" />
                         </filter>
                     </defs>
                 </svg>
             )}
-            {/* 滑动水滴底层：在文字之下，tint + backdrop（折射或 CSS 模糊
-                兜底）+ 0.5px 发丝内描边与上下镜面细高光，不用粗边框。 */}
+            {/* 滑动水滴底层：在文字之下，全透明（底色 alpha 近 0、无
+                backdrop blur，桌面 Chromium 才挂无模糊的折射置换）+
+                0.5px 发丝内描边与上下镜面细高光，不用粗边框。 */}
             <motion.span
                 aria-hidden="true"
                 className="absolute inset-y-[2px] left-0 rounded-full pointer-events-none"
@@ -860,12 +867,13 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                     scaleX: pillScaleX,
                     scaleY: pillScaleY,
                     opacity: pillVisible ? 1 : 0,
-                    backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.08)',
+                    backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.02)' : 'rgba(255, 255, 255, 0.01)',
+                    // 只留发丝内描边与上下 1px 镜面细高光：不加外投影
+                    // 光晕、不挂 backdrop blur，泡内保持全透明不糊字。
                     boxShadow: isDaylight
-                        ? 'inset 0 0 0 0.5px rgba(0, 0, 0, 0.12), inset 0 1px 1px rgba(255, 255, 255, 0.9), inset 0 -1px 1px rgba(0, 0, 0, 0.06), 0 3px 10px rgba(0, 0, 0, 0.12)'
-                        : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.65), inset 0 -1px 1px rgba(0, 0, 0, 0.22), 0 3px 12px rgba(0, 0, 0, 0.3)',
-                    backdropFilter: refraction ? `url(#${filterId}) saturate(1.5)` : 'blur(6px) saturate(1.6)',
-                    WebkitBackdropFilter: refraction ? undefined : 'blur(6px) saturate(1.6)',
+                        ? 'inset 0 0 0 0.5px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(0, 0, 0, 0.05)'
+                        : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(0, 0, 0, 0.18)',
+                    backdropFilter: refraction ? `url(#${filterId})` : undefined,
                 }}
             />
             {/* 水滴上层：只有 0.5px 细色散环与镜面高光压在文字边缘上（无
@@ -900,9 +908,11 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 <span
                     className="absolute inset-0 rounded-full"
                     style={{
+                        // 镜面高光压低 alpha：只在泡顶留一层薄亮，不在
+                        // 文字上蒙雾面。
                         background: isDaylight
-                            ? 'radial-gradient(ellipse 72% 58% at 30% 0%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 62%)'
-                            : 'radial-gradient(ellipse 72% 58% at 30% 0%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 62%), radial-gradient(ellipse 60% 40% at 72% 108%, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 65%)',
+                            ? 'radial-gradient(ellipse 72% 58% at 30% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 62%)'
+                            : 'radial-gradient(ellipse 72% 58% at 30% 0%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 62%), radial-gradient(ellipse 60% 40% at 72% 108%, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 65%)',
                     }}
                 />
             </motion.span>

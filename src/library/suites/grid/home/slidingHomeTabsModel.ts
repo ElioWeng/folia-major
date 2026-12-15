@@ -210,6 +210,19 @@ export const slidingTabLabelColor = (isDaylight: boolean, weight: number): strin
     return `rgba(${channel}, ${channel}, ${channel}, ${alpha.toFixed(3)})`;
 };
 
+/** 泡内选中文字的放大倍率（静止与拖动覆盖满格时）：明显大一圈。 */
+export const SELECTED_LABEL_SCALE = 1.35;
+
+/**
+ * 标签文字放大随胶囊覆盖比例（weight 0–1，disabled 已在调用处封顶）
+ * 连续变化：未覆盖 1 倍、覆盖满 SELECTED_LABEL_SCALE 倍。只走
+ * transform，不改布局、不挤邻字；几何上靠胶囊内缩量让出放大后的
+ * 字宽（见组件 PILL_INSET_X_PX），放大后的字仍留在水滴内。
+ */
+export const slidingTabLabelScale = (weight: number): number => (
+    1 + (SELECTED_LABEL_SCALE - 1) * clamp(weight, 0, 1)
+);
+
 /**
  * 按下落点在哪个页签上：layoutX 落进页签按钮热区（胶囊几何左右各加回
  * 内缩量）才算按下那个页签，落在页签条外/缝隙返回 -1。组件优先用事件

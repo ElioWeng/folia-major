@@ -15,7 +15,9 @@ import {
     pressScaleYFor,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
+    SELECTED_LABEL_SCALE,
     slidingTabLabelColor,
+    slidingTabLabelScale,
     smoothScaleX,
     snapTabIndexAt,
     supportsSvgBackdropFilter,
@@ -310,6 +312,32 @@ describe('pressedTabIndexAt / pressDisposition', () => {
         expect(pressDisposition(99, tabs)).toBe('ignore');
         expect(pressDisposition(0, tabs)).toBe('inflate');
         expect(pressDisposition(4, tabs)).toBe('inflate');
+    });
+});
+
+describe('slidingTabLabelScale', () => {
+    it('selected label is 1.35x, scaling continuously with pill coverage', () => {
+        expect(SELECTED_LABEL_SCALE).toBe(1.35);
+        expect(slidingTabLabelScale(0)).toBe(1);
+        expect(slidingTabLabelScale(0.5)).toBeCloseTo(1.175);
+        expect(slidingTabLabelScale(1)).toBeCloseTo(1.35);
+        // 覆盖比例越界钳制，不放大过头。
+        expect(slidingTabLabelScale(2)).toBeCloseTo(1.35);
+        expect(slidingTabLabelScale(-1)).toBe(1);
+    });
+
+    it('four-char label at 1.35x stays inside the pill and its own button', () => {
+        // 按钮 px-3：泡边离未放大文字 12-1=11px（PILL_INSET_X_PX=1）。
+        // 四字标签单侧多出：移动端 12px 字 48*0.35/2=8.4、桌面 14px
+        // 字 56*0.35/2=9.8，都小于 11，不溢出水滴；放大后字宽一半
+        // 32.4/37.8 小于按钮半宽 36/40，不挤进邻字。纵向字高放大后
+        // 约 16.2/18.9，小于泡高 20/24。
+        for (const [fontPx, pillHeight] of [[12, 20], [14, 24]] as const) {
+            const textWidth = fontPx * 4;
+            expect(textWidth * (SELECTED_LABEL_SCALE - 1) / 2).toBeLessThan(11);
+            expect(textWidth * SELECTED_LABEL_SCALE / 2).toBeLessThan(textWidth / 2 + 12);
+            expect(fontPx * SELECTED_LABEL_SCALE).toBeLessThan(pillHeight);
+        }
     });
 });
 
