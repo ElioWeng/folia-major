@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { animate, motion, useMotionValue, type AnimationPlaybackControls } from 'framer-motion';
-import { DockGlassLayer } from '../../../../components/floating-player/DockGlassLayer';
 import { useReducedMotionFor } from '../../../../hooks/useReducedMotionFor';
 import type { LibraryHomeTabKey, LibraryHomeTabView } from '../../../core/home/homeModel.contract';
 import {
@@ -32,16 +31,11 @@ import {
 // 抓胶囊边缘拖、或吸附动画中途抓住，越过阈值接管时中心落到手指处，不回跳；
 // 按下瞬间不动，轻点行为不变。
 //
-// 玻璃取舍：胶囊静止时由 DockGlassLayer 做真折射，tint 只给 0.08（引擎默认
-// 0.6 的白雾盖就是之前不透明白的来源），透出底下页签条与背景、边缘带高光
-// 描边；宿主 CSS 兜底同样是半透明玻璃（低 alpha 底色 + backdrop-filter
-// blur/saturate + 高光描边/内阴影，含 -webkit- 前缀给 iPhone Safari），
-// WebGL 不可用或拖动中都不再是不透明白。拖动与吸附动画期间仍关掉玻璃层：
-// 引擎不监听宿主位移，宽度插值会逐帧触发它的 ResizeObserver，胶囊一走出
-// slack（32px）就要重拍背景快照（drawDom 整页区域），逐帧重拍在 iPhone
-// 上必卡；关掉后拖动中是 CSS 半透明玻璃 + 放大拉伸（标签文字在胶囊之上
-// 一层，照常清晰），停稳再启用真折射、只拍一次快照。代价是动/静之间折射
-// 质感切换一次，但透明度一致，换拖动跟手不掉帧。
+// 玻璃取舍：胶囊静止/拖动/吸附全程用同一套 CSS 透明玻璃（低 alpha 底色 +
+// backdrop-filter blur/saturate + 高光描边/内阴影，含 -webkit- 前缀给
+// iPhone Safari），透出底下页签条与背景，动静一致、不白闪。原先静止时
+// 叠 DockGlassLayer 真折射，但真机实测停稳就渲染成白（拖动中 CSS 半透明
+// 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
 // 选中文字：透明胶囊下深色用纯白、日光用纯黑（见模型 slidingTabLabelColor），
 // 再加一层淡淡文字阴影，背景再花也读得清。
 //
@@ -65,33 +59,6 @@ const DRAG_SCALE_Y = 1.1;
 const DRAG_SCALE_X = 1.06;
 /** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
 const SCALE_DECAY_DELAY_MS = 80;
-/**
- * 胶囊玻璃光学（日光/深色两套模块常量）：身份稳定，引擎不会因每渲染
- * 新对象 wake 重绘。tintColor 两套都钉纯白：不钉时引擎从近透明底槽
- * 推导 tint，日光下会推成黑色 8%，与宿主 CSS 兜底的白 32% 方向相反，
- * 动/静亮度跳变还压黑字对比度；钉白后与兜底同向，深色本就一致。
- */
-const DAYLIGHT_PILL_OPTICS = {
-    tintColor: '#ffffff',
-    borderColor: '#ffffff',
-    borderAlpha: 0.35,
-    borderWidth: 1,
-    outlineColor: '#000000',
-    outlineAlpha: 0.08,
-    outlineWidth: 1,
-    refraction: 1.15,
-};
-const DARK_PILL_OPTICS = {
-    tintColor: '#ffffff',
-    borderColor: '#ffffff',
-    borderAlpha: 0.5,
-    borderWidth: 1,
-    outlineColor: '#ffffff',
-    outlineAlpha: 0.18,
-    outlineWidth: 1,
-    refraction: 1.15,
-};
-
 type SlidingHomeTabsProps = {
     tabs: readonly LibraryHomeTabView[];
     activeKey: LibraryHomeTabKey;
@@ -139,8 +106,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const tabsRef = useRef(tabs);
     const activeKeyRef = useRef(activeKey);
     const [ready, setReady] = useState(false);
-    /** 玻璃层开关：拖动或胶囊动画期间关（见文件头取舍），停稳开。 */
-    const [glassOff, setGlassOff] = useState(false);
+    /** 胶囊是否在拖动/吸附动画中：当前页签不在滑动组时也先显示给手指反馈。 */
+    const [pillMoving, setPillMoving] = useState(false);
 
     const pillLeft = useMotionValue(0);
     const pillWidth = useMotionValue(0);
@@ -183,7 +150,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
 
     const clearLabelHighlight = useCallback(() => {
         labelRefs.current.forEach(label => {
-            if (label) label.style.color = '';
+            if (label) { label.style.color = ''; label.style.transform = ''; }
         });
     }, []);
 
@@ -194,10 +161,13 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             // disabled 页签不吸、也不该看起来被选中，高亮封顶。
             const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
             label.style.color = slidingTabLabelColor(isDaylight, weight);
+            // 泡内放大感：被胶囊覆盖越多的标签文字放得越大（参考液态玻璃泡
+            // 内图标文字放大、泡外正常），拖动中随覆盖比例连续变化。
+            label.style.transform = `scale(${1 + 0.18 * weight})`;
         });
     }, [isDaylight]);
 
-    /** 胶囊滑到某个页签几何；calm 时直接落位。停稳后重测对齐并恢复玻璃层。 */
+    /** 胶囊滑到某个页签几何；calm 时直接落位。停稳后重测对齐。 */
     const settlePill = useCallback((geometry: SlidingTabGeometry, targetKey: LibraryHomeTabKey | null) => {
         stopAnimations();
         if (calm) {
@@ -207,7 +177,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             pillScaleX.set(1);
             pillScaleY.set(1);
             pendingRemeasureRef.current = false;
-            setGlassOff(false);
+            setPillMoving(false);
             return;
         }
         // 同步先按胶囊当前位置刷一遍标签色：新当前页签的选中字 class 已生效、
@@ -215,7 +185,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() });
         const token = animationTokenRef.current;
         animatingToRef.current = targetKey;
-        setGlassOff(true);
+        setPillMoving(true);
         const controls = [
             animate(pillLeft, geometry.left, { ...SPRING, onUpdate: () => paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() }) }),
             animate(pillWidth, geometry.width, SPRING),
@@ -239,7 +209,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 pillWidth.set(aligned.width);
             }
             clearLabelHighlight();
-            setGlassOff(false);
+            setPillMoving(false);
         });
     }, [calm, clearLabelHighlight, measure, paintLabelHighlight, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations]);
 
@@ -270,7 +240,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (animatingToRef.current !== null) {
                 stopAnimations();
                 clearLabelHighlight();
-                setGlassOff(false);
+                setPillMoving(false);
             }
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
@@ -307,6 +277,29 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         observer.observe(container);
         return () => observer.disconnect();
     }, [activeIndex, firstEnabledIndex, measure, pillLeft, pillWidth]);
+
+    // 停稳时泡内选中文字保持放大：transform 全程只走直写（不挂 React
+    // style/transition，免得拖动直写被重渲染抹掉或被过渡追赶滞后），
+    // 静止态在这里按当前页签几何刷一遍覆盖高亮+放大。
+    useLayoutEffect(() => {
+        if (!ready || pillMoving) return;
+        if (activeIndex < 0) {
+            clearLabelHighlight();
+            return;
+        }
+        // 只给当前页签写全亮+放大，其余清 inline，免得常驻 inline 色
+        // 盖掉未选中标签的 hover、或当前页签离开滑动组后残留选中样。
+        labelRefs.current.forEach((label, index) => {
+            if (!label) return;
+            if (index === activeIndex) {
+                label.style.color = slidingTabLabelColor(isDaylight, 1);
+                label.style.transform = 'scale(1.18)';
+            } else {
+                label.style.color = '';
+                label.style.transform = '';
+            }
+        });
+    }, [activeIndex, activeKey, clearLabelHighlight, isDaylight, pillMoving, ready, tabs]);
 
     useEffect(() => () => {
         animationTokenRef.current += 1;
@@ -368,7 +361,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             pillScaleX.set(1);
             pillScaleY.set(1);
             clearLabelHighlight();
-            setGlassOff(false);
+            setPillMoving(false);
             return;
         }
         const geometry = geometries.at(targetIndex) ?? geometries.at(firstEnabledIndex) ?? geometries.at(0);
@@ -377,7 +370,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             pillScaleX.set(1);
             pillScaleY.set(1);
             clearLabelHighlight();
-            setGlassOff(false);
+            setPillMoving(false);
             return;
         }
         const targetKey = tabs.at(targetIndex)?.key ?? null;
@@ -394,7 +387,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         if (!session || session.pointerId !== event.pointerId) return;
         // 鼠标/笔在窗外松手时 pointerup 不送达：回窗悬停 move 的主键位
         // 为 0，据此判定 session 失效并按取消收尾（不吸附切换、胶囊回
-        // 当前页签、玻璃恢复），不让悬停误入或续上拖动。触摸 move 本身
+        // 当前页签、胶囊恢复），不让悬停误入或续上拖动。触摸 move 本身
         // 即接触中，不套此判定（判定见模型）。
         if (isPointerReleased(event.pointerType, event.buttons)) {
             finishDrag(event.pointerId, true, event.clientX, event.clientY, { suppressClick: false });
@@ -432,7 +425,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
             session.dragging = true;
             stopAnimations();
-            setGlassOff(true);
+            setPillMoving(true);
             // 鼠标/笔捕获到容器，后续 move/up 都回到容器；轻点不捕获，按钮
             // click 照常触发。触摸不转移捕获：按下即隐式捕获到落点按钮，
             // move 照常冒泡，转移反而触发落点的 lostpointercapture 冒泡
@@ -478,7 +471,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     }, [calm, detachWindowListeners, finishDrag, measure, paintLabelHighlight, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations, stopScaleDecay]);
 
     // window 兜底监听在 session 期间常驻：捕获前指针移出容器松手、捕获失败、
-    // 窗口失焦，都能把 session 清掉、玻璃恢复，不泄漏到下一次按下。
+    // 窗口失焦，都能把 session 清掉、胶囊恢复，不泄漏到下一次按下。
     const moveHandlerRef = useRef(handlePointerMove);
     const finishHandlerRef = useRef(finishDrag);
     useLayoutEffect(() => {
@@ -512,7 +505,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         // 已有 session（无论是否已进入拖动）时第二根手指不接管也不替换；
         // 同 pointerId 再次按下说明上次接触早已结束、松手事件丢了，旧
         // session 已失效：按取消收尾后换掉（拖动中被换时胶囊回当前页签、
-        // 玻璃恢复），不让失效 session 堵住这次按下（判定见模型）。
+        // 胶囊恢复），不让失效 session 堵住这次按下（判定见模型）。
         const disposition = pointerDownDisposition(dragRef.current?.pointerId ?? null, event.pointerId);
         if (disposition === 'ignore') return;
         if (disposition === 'replace' && dragRef.current) {
@@ -545,7 +538,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         // 正常松手后也会触发：那时 session 已清、这里直接返回。后代（按钮）
         // 丢捕获是捕获转移、冒泡到这里的，不是丢失，忽略（判定见模型）；
         // 只有容器自己丢掉持有的捕获、且 up/cancel 没来时，才按取消收尾，
-        // 玻璃与 session 必清。
+        // 胶囊与 session 必清。
         const container = containerRef.current;
         const disposition = lostPointerCaptureDisposition(
             event.target === container,
@@ -580,9 +573,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
 
     const inactiveText = isDaylight ? 'text-black/60 hover:text-black' : 'text-white/60 hover:text-white';
     const activeText = isDaylight ? 'text-black font-bold' : 'text-white font-semibold';
-    // 当前页签不在滑动组时隐藏胶囊，不假装选中；拖动/吸附中（glassOff）
+    // 当前页签不在滑动组时隐藏胶囊，不假装选中；拖动/吸附中（pillMoving）
     // 照常显示，给手指反馈，停稳后若仍无当前页签再隐藏。
-    const pillVisible = ready && (activeIndex >= 0 || glassOff);
+    const pillVisible = ready && (activeIndex >= 0 || pillMoving);
 
     return (
         <div
@@ -597,12 +590,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             onLostPointerCapture={handleLostPointerCapture}
             onKeyDown={handleKeyDown}
         >
-            {/* 滑动胶囊：宿主 CSS 半透明玻璃兜底（拖动中/WebGL 不可用时就是它），
-                静止时玻璃层做低 tint 真折射（见文件头）。引擎接管后会把宿主的
-                底色/描边/阴影/backdrop-filter 全部放下，只剩折射画面。 */}
+            {/* 滑动胶囊：全程同一套 CSS 透明玻璃（见文件头取舍）。 */}
             <motion.span
                 aria-hidden="true"
-                data-glass-host=""
                 className="absolute inset-y-0 left-0 rounded-full pointer-events-none"
                 style={{
                     x: pillLeft,
@@ -610,7 +600,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                     scaleX: pillScaleX,
                     scaleY: pillScaleY,
                     opacity: pillVisible ? 1 : 0,
-                    backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.32)' : 'rgba(255, 255, 255, 0.14)',
+                    backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.08)',
                     border: isDaylight ? '1px solid rgba(0, 0, 0, 0.10)' : '1px solid rgba(255, 255, 255, 0.45)',
                     boxShadow: isDaylight
                         ? 'inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(0, 0, 0, 0.05), 0 2px 8px rgba(0, 0, 0, 0.10)'
@@ -618,14 +608,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                     backdropFilter: 'blur(6px) saturate(1.6)',
                     WebkitBackdropFilter: 'blur(6px) saturate(1.6)',
                 }}
-            >
-                <DockGlassLayer
-                    disabled={glassOff}
-                    tint={0.08}
-                    blur={2}
-                    optics={isDaylight ? DAYLIGHT_PILL_OPTICS : DARK_PILL_OPTICS}
-                />
-            </motion.span>
+            />
             {tabs.map((tab, index) => {
                 const isActive = tab.key === activeKey;
                 return (

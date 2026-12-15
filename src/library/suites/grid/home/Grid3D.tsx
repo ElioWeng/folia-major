@@ -264,9 +264,9 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
     // Background style mappings
     const mainBg = isDaylight ? 'bg-white/40' : 'bg-black/20';
     const inputBg = isDaylight ? 'bg-black/5 focus:bg-black/10' : 'bg-white/5 focus:bg-white/10';
-    // 页签条底槽保持很透（配合透明玻璃滑动胶囊），只靠 backdrop-blur 与
-    // 一圈淡描边定形；未选中文字白/黑 60% 在这层透明度下仍读得清。
-    const navPillBg = isDaylight ? 'bg-black/[0.04] border border-black/[0.06]' : 'bg-white/[0.06] border border-white/10';
+    // 页签条底槽半透明（深色下深槽，参考液态玻璃标签栏），透明玻璃泡在上面滑；
+    // backdrop-blur 与一圈淡描边定形，未选中文字仍读得清。
+    const navPillBg = isDaylight ? 'bg-black/[0.08] border border-black/[0.06]' : 'bg-black/40 border border-white/10';
     const navPillInactiveText = isDaylight ? 'text-black/60 hover:text-black' : 'text-white/60 hover:text-white';
 
     const bottomPadding = currentTrack ? 'pb-28 md:pb-32' : '';
