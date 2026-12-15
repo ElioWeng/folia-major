@@ -89,7 +89,7 @@ const PlayerControlSlotPicker: React.FC<PlayerControlSlotPickerProps> = ({
             role="dialog"
             aria-label={t(side === 'primary' ? 'options.playerControlSlotPrimary' : 'options.playerControlSlotSecondary')}
             data-testid="player-control-slot-picker"
-            className={`fixed z-[140] rounded-3xl p-2 ${capsuleGlassClass(isDaylight)}`}
+            className={`fixed z-[140] rounded-3xl p-2 ${capsuleGlassClass()}`}
             // 和进度条胶囊同一层玻璃，边沿是播放页面板那条 1px 线。
             style={{ left, bottom, width, ...capsuleGlassStyle(isDaylight) }}
             initial={{ opacity: 0, y: 8, scale: 0.97 }}

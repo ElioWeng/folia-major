@@ -82,7 +82,7 @@ const PlayerControlSlotSuggestion: React.FC<PlayerControlSlotSuggestionProps> = 
             data-testid="player-control-slot-suggestion"
             role="status"
             // 窄屏上一行放不下问句和三个按钮：问句独占第一行、可换行，按钮挪到第二行；sm 起才并成一条胶囊。
-            className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1.5 rounded-3xl px-3 py-2 ${capsuleGlassClass(isDaylight)} sm:flex-nowrap sm:rounded-full sm:py-1.5 sm:pl-3 sm:pr-1.5`}
+            className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1.5 rounded-3xl px-3 py-2 ${capsuleGlassClass()} sm:flex-nowrap sm:rounded-full sm:py-1.5 sm:pl-3 sm:pr-1.5`}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}

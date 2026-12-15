@@ -71,7 +71,7 @@ export const SongNoteMarks: React.FC<SongNoteMarksProps> = memo(({ duration, onS
             {/* 进度条失效（定位模式等）时点收不到 pointerleave：不再画小签，免得留在屏幕上。换了歌 tipMark 就找不到了，也不画。 */}
             {tip && tipMark && !disabled && createPortal(
                 <span
-                    className={`song-note-mark-tip ${capsuleGlassClass(isDaylight)}`}
+                    className={`song-note-mark-tip ${capsuleGlassClass()}`}
                     aria-hidden="true"
                     style={{
                         ...capsuleGlassStyle(isDaylight),
@@ -143,7 +143,7 @@ export const SongNotePinHost: React.FC = () => {
     const label = t('songNotes.pinNow');
     return createPortal(
         <div
-            className={`song-note-pin-popover ${capsuleGlassClass(isDaylight)}`}
+            className={`song-note-pin-popover ${capsuleGlassClass()}`}
             role="dialog"
             aria-label={label}
             style={{

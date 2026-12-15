@@ -65,13 +65,15 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
     // Docked on the compact capsule the surface always clears the capsule, handle or not.
     const underPx = hasHandle || isDocked ? HANDLE_ROOM_PX : BARE_GAP_PX;
     // Never taller than the window allows, wherever the bottom bar's baseline has been lifted to.
+    // The surface layer also rises by the bottom safe area (.dock-safe-bottom, with the capsule),
+    // so that inset comes off the height budget too and the top margin stays what it was.
     const maxHeight = useTransform(
         bottomBarBottomPx,
-        bottom => `calc(100dvh - var(--pn-under) - ${bottom + TOP_MARGIN_PX}px)`,
+        bottom => `calc(100dvh - var(--pn-under) - ${bottom + TOP_MARGIN_PX}px - env(safe-area-inset-bottom, 0px))`,
     );
     const headerRoom = useTransform(
         bottomBarBottomPx,
-        bottom => `calc(100dvh - var(--pn-under) - ${bottom + TOP_MARGIN_PX + 2 * PADDING_PX + DOCK_GAP_PX + DOCK_HEIGHT_PX}px)`,
+        bottom => `calc(100dvh - var(--pn-under) - ${bottom + TOP_MARGIN_PX + 2 * PADDING_PX + DOCK_GAP_PX + DOCK_HEIGHT_PX}px - env(safe-area-inset-bottom, 0px))`,
     );
     const scrollRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
@@ -172,9 +174,11 @@ const PanelShell: React.FC<PanelShellProps> = ({ isOpen, handle, ...surface }) =
             className="absolute right-0 z-[60] flex flex-col items-end pointer-events-none"
             onClick={(e) => e.stopPropagation()}
         >
-            {/* 平移只加在面板这一层：按钮（handle）是 fixed 的兄弟，外层一带 translate 就成了它的定位参照，会被一起带偏。 */}
+            {/* 平移只加在面板这一层：按钮（handle）是 fixed 的兄弟，外层一带 translate 就成了它的定位参照，会被一起带偏。
+                安全区也抬在这一层（dock-safe-bottom，与胶囊、按钮同抬）：不抬的话面板面与胶囊顶的
+                10px 间距（宽屏与按钮的 12px）会被安全区吃掉，缩放原点对按钮中心的 38px 也对不上。 */}
             <div
-                className={`dock-companion dock-companion--panel-surface ${isDocked ? 'is-docked' : ''} pr-4 md:pr-8`}
+                className={`dock-companion dock-companion--panel-surface dock-safe-bottom ${isDocked ? 'is-docked' : ''} pr-4 md:pr-8`}
                 // 挂上、取下的平移走完再请 player.layout 量一次面板（CSS 平移不触发它自己的测量）。
                 onTransitionEnd={invalidateLayout}
             >

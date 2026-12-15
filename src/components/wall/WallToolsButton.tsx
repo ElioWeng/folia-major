@@ -109,7 +109,9 @@ export function WallToolsSurface({ idPrefix, label, isDaylight, destination, ent
         return () => useBottomDockStore.getState().setCompanionOpen('wall-tools', false);
     }, [isOpen]);
     // stack 的 max-height 要减掉按钮此刻的底距（随底栏抬升量变），经 CSS 变量交给样式。
-    const bottomVar = useTransform(bottomPx, value => `${value}px`);
+    // 根节点 .dock-safe-bottom 还同抬了安全区（与胶囊对齐），底距里一并算上，
+    // 不然刘海屏上 stack 的高度预算多算一个安全区、面板顶会越过预留带。
+    const bottomVar = useTransform(bottomPx, value => `calc(${value}px + env(safe-area-inset-bottom, 0px))`);
     const host = useWallToolsHost();
 
     const close = () => {
@@ -175,7 +177,7 @@ export function WallToolsSurface({ idPrefix, label, isDaylight, destination, ent
         <motion.div
             ref={rootRef}
             style={{ bottom: bottomPx, '--wall-tools-bottom': bottomVar } as unknown as MotionStyle}
-            className={`lattice-tools group dock-companion dock-companion--wall-tools ${isDocked ? 'is-docked' : ''} ${above && !isDocked ? 'has-above' : ''} ${isDaylight ? 'is-daylight' : ''}`}
+            className={`lattice-tools group dock-companion dock-companion--wall-tools dock-safe-bottom ${isDocked ? 'is-docked' : ''} ${above && !isDocked ? 'has-above' : ''} ${isDaylight ? 'is-daylight' : ''}`}
             // 挂在胶囊上时鼠标停在这里胶囊也算悬停；只认鼠标和笔，手指点完补发的 mouseenter 不算。
             onPointerEnter={(event) => { if (isDocked && event.pointerType !== 'touch') holdCompanionHover(); }}
             onPointerLeave={(event) => { if (event.pointerType !== 'touch') releaseCompanionHover(); }}

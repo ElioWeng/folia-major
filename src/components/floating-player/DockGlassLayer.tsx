@@ -10,9 +10,9 @@ import type { GlassOptics } from '../liquid-glass/glass-layer';
 // 宿主保留原来的 CSS 玻璃（material-thick 等）：WebGL2 不可用时引擎不接管，
 // 宿主外观不变；第一帧玻璃画好后引擎才让宿主放下自己的底色/边框/投影。
 // reduced-motion 只冻结引擎的弹簧（swell/pull 本就关着），玻璃照常渲染。
-// swell/pull 都关：胶囊和 dock 按钮的拖动、展开、悬停逻辑照旧，玻璃不跟指针拉扯。
-// live 关：不逐帧重绘背景，歌词在玻璃后面动时折射画面靠滚动/尺寸变化刷新，
-// 先保 iPhone 流畅，Ma 实测后再决定要不要开。
+// swell/pull 都关：宿主的拖动、展开、悬停逻辑照旧，玻璃不跟指针拉扯。
+// live 关：不逐帧重绘背景，宿主后面的内容动时折射画面靠滚动/尺寸变化刷新，
+// 先保 iPhone 流畅，真机实测后再决定要不要开。
 // slack 给快照四周留 32px 余量：宿主入场/悬停的 transform 位移在余量内
 // 读的是同一张快照的正确偏移，不会折射错位画面，停稳后引擎自己重拍。
 // 引擎懒加载：不进首屏 bootstrap 包，加载到之前宿主就是原来的 CSS 玻璃；
@@ -28,7 +28,7 @@ type DockGlassLayerProps = {
     disabled?: boolean;
     /**
      * tint 覆盖比例（0 = 全透明、1 = 实色，引擎默认 0.6）。宿主想要
-     * iOS 式透明折射（如首页页签滑动胶囊）时传小值；不传保持试点原样。
+     * iOS 式透明折射时传小值；不传保持试点原样。当前没有调用方传它。
      */
     tint?: number;
     /** 霜化模糊 px（默认 3）。 */
@@ -37,11 +37,11 @@ type DockGlassLayerProps = {
     optics?: GlassOptics;
 };
 
-/** 试点玻璃层：放宿主的第一个子节点，宿主加 data-glass-host。 */
+/** 玻璃层（当前无调用方，见文件头）：重新挂时放宿主的第一个子节点，宿主加 data-glass-host。 */
 export const DockGlassLayer = ({ disabled = false, tint, blur = 3, optics }: DockGlassLayerProps) => {
     // optics 身份必须稳定：引擎 useEffect 依赖它变化就 wake 重绘，
-    // 每渲染新建合并对象会让所有调用方（播放胶囊/快捷行/面板按钮）
-    // 跟着逐帧重绘。没传 optics 直接用模块常量，传了才合并并记住。
+    // 每渲染新建合并对象会让调用方跟着逐帧重绘（原先播放胶囊/快捷行/面板按钮
+    // 都挂过，现在已改 CSS 玻璃）。没传 optics 直接用模块常量，传了才合并并记住。
     const mergedOptics = useMemo(
         () => (optics ? { ...DOCK_GLASS_OPTICS, ...optics } : DOCK_GLASS_OPTICS),
         [optics],
