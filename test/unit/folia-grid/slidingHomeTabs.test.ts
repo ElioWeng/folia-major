@@ -22,6 +22,8 @@ import {
     smoothScaleX,
     snapTabIndexAt,
     supportsSvgBackdropFilter,
+    TAP_SLIDE_SPRING,
+    tapPressDisposition,
     waitForSettlePosition,
     type SlidingTabGeometry,
 } from '@/library/suites/grid/home/slidingHomeTabsModel';
@@ -29,7 +31,8 @@ import {
 // test/unit/folia-grid/slidingHomeTabs.test.ts
 // 首页顶部页签滑动选择的吸附/插值规则：最近可用、disabled 跳过、边界钳制；
 // 以及手指绝对位置换算、拖后 click 抑制、方向键落点、速度拉伸平滑、
-// 指针 session 失效与多指处置判定、触摸隐式捕获的转移处置。
+// 指针 session 失效与多指处置判定、触摸隐式捕获的转移处置、轻点
+// 未选中页签的滑动处置与慢弹簧轨迹。
 
 // 五个页签，宽度不一；下标 2（探索位）不可用。
 const tabs: SlidingTabGeometry[] = [
@@ -317,24 +320,26 @@ describe('pressedTabIndexAt / pressDisposition', () => {
 });
 
 describe('slidingTabLabelScale', () => {
-    it('selected label is 1.35x, scaling continuously with pill coverage', () => {
-        expect(SELECTED_LABEL_SCALE).toBe(1.35);
+    it('selected label is 1.5x, scaling continuously with pill coverage', () => {
+        expect(SELECTED_LABEL_SCALE).toBe(1.5);
         expect(slidingTabLabelScale(0)).toBe(1);
-        expect(slidingTabLabelScale(0.5)).toBeCloseTo(1.175);
-        expect(slidingTabLabelScale(1)).toBeCloseTo(1.35);
+        expect(slidingTabLabelScale(0.5)).toBeCloseTo(1.25);
+        expect(slidingTabLabelScale(1)).toBeCloseTo(1.5);
         // 覆盖比例越界钳制，不放大过头。
-        expect(slidingTabLabelScale(2)).toBeCloseTo(1.35);
+        expect(slidingTabLabelScale(2)).toBeCloseTo(1.5);
         expect(slidingTabLabelScale(-1)).toBe(1);
     });
 
     it('caps long labels by measured width so the scaled text never crosses the pill edge', () => {
-        // 泡边离未放大文字 11px：上限 = min(1.35, 1 + 22/字宽)。
-        // 中文二字（移动端 24 / 桌面 28）与四字（48/56）上限都高于
-        // 1.35，保持满格不变。
-        for (const width of [24, 28, 48, 56]) {
+        // 泡边离未放大文字 11px：上限 = min(1.5, 1 + 22/字宽)。
+        // 中文二字（移动端 24 / 桌面 28）上限高于 1.5，保持满格；
+        // 四字（48/56）上限约 1.458/1.393，略降但不越泡边。
+        for (const width of [24, 28]) {
             expect(maxSlidingTabLabelScale(width, 11)).toBe(SELECTED_LABEL_SCALE);
-            expect(slidingTabLabelScale(1, width, 11)).toBeCloseTo(1.35);
+            expect(slidingTabLabelScale(1, width, 11)).toBeCloseTo(1.5);
         }
+        expect(maxSlidingTabLabelScale(48, 11)).toBeCloseTo(1 + 22 / 48);
+        expect(maxSlidingTabLabelScale(56, 11)).toBeCloseTo(1 + 22 / 56);
         // 长标签（en Playlists、vi Danh sách phát、Navidrome 量级）
         // 自动略降：64→1.34375、80→1.275、110→1.2。
         expect(maxSlidingTabLabelScale(64, 11)).toBeCloseTo(1.34375);
@@ -345,7 +350,7 @@ describe('slidingTabLabelScale', () => {
         for (const width of [20, 40, 63, 64, 80, 100, 140, 200]) {
             const excess = width * (maxSlidingTabLabelScale(width, 11) - 1) / 2;
             expect(excess).toBeLessThanOrEqual(11 + 1e-9);
-            if (width > 22 / 0.35) expect(excess).toBeCloseTo(11);
+            if (width > 22 / 0.5) expect(excess).toBeCloseTo(11);
         }
     });
 
@@ -363,22 +368,28 @@ describe('slidingTabLabelScale', () => {
     it('falls back to full scale when the label width is unmeasured', () => {
         expect(maxSlidingTabLabelScale(0, 11)).toBe(SELECTED_LABEL_SCALE);
         expect(maxSlidingTabLabelScale(Number.NaN, 11)).toBe(SELECTED_LABEL_SCALE);
-        expect(slidingTabLabelScale(1)).toBeCloseTo(1.35);
+        expect(slidingTabLabelScale(1)).toBeCloseTo(1.5);
         // 泡边距离为 0 时不放大，字边不越泡边。
         expect(maxSlidingTabLabelScale(80, 0)).toBe(1);
     });
 
-    it('four-char label at 1.35x stays inside the pill and its own button', () => {
+    it('two-char label at 1.5x and capped four-char label stay inside the pill', () => {
         // 按钮 px-3：泡边离未放大文字 12-1=11px（PILL_INSET_X_PX=1）。
-        // 四字标签单侧多出：移动端 12px 字 48*0.35/2=8.4、桌面 14px
-        // 字 56*0.35/2=9.8，都小于 11，不溢出水滴；放大后字宽一半
-        // 32.4/37.8 小于按钮半宽 36/40，不挤进邻字。纵向字高放大后
-        // 约 16.2/18.9，小于泡高 20/24。
+        // 二字满格 1.5 倍单侧多出：移动端 12px 字 24*0.5/2=6、桌面
+        // 14px 字 28*0.5/2=7，都小于 11；字高放大后 18/21 小于泡高
+        // 20/24。四字按封顶倍率（48→约1.458、56→约1.393）单侧多出
+        // 正好 11 贴泡边不越出，放大后字宽一半 35/39 小于按钮半宽
+        // 36/40 不挤邻字，字高约 17.5/19.5 小于泡高。
         for (const [fontPx, pillHeight] of [[12, 20], [14, 24]] as const) {
-            const textWidth = fontPx * 4;
-            expect(textWidth * (SELECTED_LABEL_SCALE - 1) / 2).toBeLessThan(11);
-            expect(textWidth * SELECTED_LABEL_SCALE / 2).toBeLessThan(textWidth / 2 + 12);
+            const twoCharWidth = fontPx * 2;
+            expect(twoCharWidth * (SELECTED_LABEL_SCALE - 1) / 2).toBeLessThan(11);
             expect(fontPx * SELECTED_LABEL_SCALE).toBeLessThan(pillHeight);
+            const fourCharWidth = fontPx * 4;
+            const capped = maxSlidingTabLabelScale(fourCharWidth, 11);
+            expect(capped).toBeLessThan(SELECTED_LABEL_SCALE);
+            expect(fourCharWidth * (capped - 1) / 2).toBeCloseTo(11);
+            expect(fourCharWidth * capped / 2).toBeLessThan(fourCharWidth / 2 + 12);
+            expect(fontPx * capped).toBeLessThan(pillHeight);
         }
     });
 });
@@ -415,6 +426,67 @@ describe('waitForSettlePosition', () => {
             positionControls: [Promise.resolve(), Promise.resolve()],
             scaleControls: [neverResolves, neverResolves, neverResolves],
         })).resolves.toBeUndefined();
+    });
+});
+
+describe('tapPressDisposition / TAP_SLIDE_SPRING', () => {
+    it('slides from the current tab when tapping an unselected tab', () => {
+        // 当前页签在组、水滴已落位、落点中心离水滴中心远：滑过去，
+        // 不在按下瞬间跳到落点。
+        expect(tapPressDisposition({ activeIndex: 0, placed: true, pillCenter: 30, pressedCenter: 90 })).toBe('slide');
+        expect(tapPressDisposition({ activeIndex: 4, placed: true, pillCenter: 310, pressedCenter: 30 })).toBe('slide');
+    });
+
+    it('inflates in place on the tab the pill already sits on', () => {
+        expect(tapPressDisposition({ activeIndex: 1, placed: true, pillCenter: 90, pressedCenter: 90 })).toBe('in-place');
+        expect(tapPressDisposition({ activeIndex: 1, placed: true, pillCenter: 90.5, pressedCenter: 90 })).toBe('in-place');
+    });
+
+    it('appears at the pressed tab without fake travel when no real start exists', () => {
+        // 当前页签不在滑动组或水滴未首帧落位：没有真实起点，原地出现。
+        expect(tapPressDisposition({ activeIndex: -1, placed: true, pillCenter: 30, pressedCenter: 230 })).toBe('in-place');
+        expect(tapPressDisposition({ activeIndex: 0, placed: false, pillCenter: 0, pressedCenter: 230 })).toBe('in-place');
+    });
+
+    it('rapid taps interrupt from wherever the pill currently is', () => {
+        // 滑向下标 3 的半路（中心约 130）又点下标 0 / 下标 4：处置仍是
+        // 滑动，组件从当前中心带速度接管，不回跳起点、不卡死。
+        expect(tapPressDisposition({ activeIndex: 3, placed: true, pillCenter: 130, pressedCenter: 30 })).toBe('slide');
+        expect(tapPressDisposition({ activeIndex: 3, placed: true, pillCenter: 130, pressedCenter: 310 })).toBe('slide');
+        // 按的正是当前页签但水滴还在半路：也滑过去，不瞬移。
+        expect(tapPressDisposition({ activeIndex: 0, placed: true, pillCenter: 130, pressedCenter: 30 })).toBe('slide');
+    });
+
+    it('spring travels slowly and visibly, then jelly-adsorbs within about 450-600ms', () => {
+        // 按欠阻尼弹簧解析解模拟相邻页签 60px 的滑动轨迹（与组件
+        // animate 同一组参数）：不是瞬间到位，也不是拖泥带水。
+        const { stiffness, damping, mass, restDelta } = TAP_SLIDE_SPRING;
+        const omega = Math.sqrt(stiffness / mass);
+        const zeta = damping / (2 * Math.sqrt(stiffness * mass));
+        const omegaD = omega * Math.sqrt(1 - zeta * zeta);
+        const progress = (t: number): number => 1
+            - Math.exp(-zeta * omega * t)
+            * (Math.cos(omegaD * t) + (zeta * omega / omegaD) * Math.sin(omegaD * t));
+        // 100ms 只走约四成（肉眼看得清在移动）、200ms 约八成、
+        // 300ms 基本到位；总时长（误差最后一次超过 restDelta）
+        // 落在约 450–600ms。
+        expect(progress(0.1)).toBeGreaterThan(0.3);
+        expect(progress(0.1)).toBeLessThan(0.55);
+        expect(progress(0.2)).toBeGreaterThan(0.75);
+        expect(progress(0.2)).toBeLessThan(0.9);
+        expect(progress(0.3)).toBeGreaterThan(0.97);
+        let lastOutsideMs = 0;
+        let peak = 0;
+        for (let ms = 0; ms <= 1500; ms += 1) {
+            const value = progress(ms / 1000);
+            peak = Math.max(peak, value);
+            if (Math.abs(1 - value) * 60 > restDelta) lastOutsideMs = ms;
+        }
+        expect(lastOutsideMs).toBeGreaterThanOrEqual(450);
+        expect(lastOutsideMs).toBeLessThanOrEqual(600);
+        // 到位带一点果冻过冲（约 2.8%），但不过头飞出页签。
+        expect(peak).toBeGreaterThan(1.01);
+        expect(peak).toBeLessThan(1.05);
     });
 });
 

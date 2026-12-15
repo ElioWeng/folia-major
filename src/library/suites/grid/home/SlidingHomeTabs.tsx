@@ -23,6 +23,9 @@ import {
     smoothScaleX,
     snapTabIndexAt,
     supportsSvgBackdropFilter,
+    tabCenter,
+    TAP_SLIDE_SPRING,
+    tapPressDisposition,
     waitForSettlePosition,
     type SlidingTabGeometry,
     type SuppressedClick,
@@ -31,12 +34,14 @@ import {
 // src/library/suites/grid/home/SlidingHomeTabs.tsx
 // 首页顶部一级页签（歌单/推荐/探索/专辑/本地…）的滑动选择：按住横向拖动时透明
 // 玻璃胶囊跟随手指连续移动（位置/宽度在相邻页签间插值、略放大拉伸），标签文字
-// 随胶囊覆盖比例渐变高亮，松手弹簧吸附到最近可用页签并切换；轻点与原来一样
-// 直接切换。extraTabs / Stage / Lattice / 最近播放不是页签，不进这个滑动组。
+// 随胶囊覆盖比例渐变高亮，松手弹簧吸附到最近可用页签并切换；轻点未选中
+// 页签时页面照常由 click 切换，水滴则从当前页签以慢弹簧滑到落点（膨胀-
+// 滑动-吸附果冻，约 450–600ms），不瞬间跳过去。extraTabs / Stage /
+// Lattice / 最近播放不是页签，不进这个滑动组。
 //
 // 胶囊中心跟手指的绝对位置走（滑到哪项哪项高亮），不按按下点的相对位移推：
 // 抓胶囊边缘拖、或吸附动画中途抓住，越过阈值接管时中心落到手指处，不回跳；
-// 按下瞬间不动，轻点行为不变。
+// 轻点按下先启动滑动，越过拖动阈值则停掉滑动、改跟手指，拖动行为不变。
 //
 // 玻璃取舍：胶囊静止/拖动/吸附全程全透明（底色 alpha 近 0、不挂
 // backdrop blur/雾面，只留 0.5px 发丝描边、细色散环与镜面高光），
@@ -44,10 +49,12 @@ import {
 // 叠 DockGlassLayer 真折射，但真机实测停稳就渲染成白（拖动中 CSS 半透明
 // 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
 //
-// 水滴透镜：按下/拖动时胶囊在落点页签处纵向膨胀、上下溢出底槽边框成
-// 悬浮水滴（disabled 落点不膨胀、不建 session；当前页签不在滑动组时
-// 水滴只出现在按下的页签上，不在假位置冒头），松手低阻尼弹簧吸附回弹
-// 收缩贴合。光学分两层——底层全透明玻璃在文字之下（发丝描边），上层
+// 水滴透镜：按下/拖动时胶囊纵向膨胀、上下溢出底槽边框成悬浮水滴
+// （disabled 落点不膨胀、不建 session；当前页签不在滑动组时水滴只出现
+// 在按下的页签上，不在假位置冒头），轻点未选中页签时膨胀着滑过去、
+// 到位果冻吸附，松手低阻尼弹簧回弹收缩贴合。连续快速点时新滑动从
+// 水滴当前位置带速度接管旧滑动，不卡死也不回跳起点。光学分两层——
+// 底层全透明玻璃在文字之下（发丝描边），上层
 // 只有细色散环与镜面高光压在文字边缘上（无 backdrop、不挡点按），描边
 // 一律发丝线（色散环 0.5px、膨胀后纵向约 0.9px，不做粗框）。真折射（SVG
 // feDisplacementMap + 径向置换贴图，无高斯模糊分量，只弯折边缘不糊字）
@@ -71,6 +78,19 @@ import {
 // 低阻尼：松手吸附带一点过冲、缩放带果冻回弹，但不过头到胶囊飞出页签条。
 const SPRING = { type: 'spring', stiffness: 460, damping: 29, mass: 0.9 } as const;
 const SCALE_SPRING = { type: 'spring', stiffness: 380, damping: 17, mass: 0.8 } as const;
+/** 轻点滑动途中的慢收缩：松手时水滴还在滑，膨胀别一下收完——慢弹簧
+ *  让它滑到落点附近才贴合、带一点下冲果冻（约 640ms 收完）。按住
+ *  到滑动已停稳才松手、或按当前页签时仍用 SCALE_SPRING 快回弹。 */
+const TAP_DEFLATE_SPRING = { type: 'spring', stiffness: 110, damping: 14, mass: 0.8, restDelta: 0.01, restSpeed: 0.05 } as const;
+/** 位置动画可用的弹簧形状（拖动吸附 SPRING / 轻点滑动 TAP_SLIDE_SPRING）。 */
+type PillSpring = {
+    type: 'spring';
+    stiffness: number;
+    damping: number;
+    mass: number;
+    restDelta?: number;
+    restSpeed?: number;
+};
 /** 位移小于它算轻点（原行为：按钮 click 直接切换），超过才进入拖动。 */
 const DRAG_THRESHOLD_PX = 6;
 /** 按住/拖动时水滴的横向膨胀：略胀，拖动中再按速度多拉伸一点，上限
@@ -81,21 +101,21 @@ const PRESS_SCALE_X = 1.1;
 /** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
 const SCALE_DECAY_DELAY_MS = 80;
 /** 玻璃泡比按钮热区左右各内缩这么多（按钮 px-3 的 12px 内边距减去
- *  它，泡边离未放大文字约 11px）：泡内文字放大 1.35 倍后，四字标签
- *  单侧多出移动端约 8.4px（12px 字 ×4 ×0.35/2）、桌面约 9.8px
- *  （14px 字），仍留在泡内、离泡边约 1–3px，贴字感靠大字本身补回；
- *  纵向字高放大后移动端约 16px/桌面约 19px，泡高 20/24 也装得下。
- *  更长的标签（英文/越南文/Navidrome）不靠内缩硬撑：选中倍率按
- *  实测字宽封顶（见 LABEL_PILL_EDGE_GAP_PX），不越泡边。
+ *  它，泡边离未放大文字约 11px）：泡内文字放大 1.5 倍后，二字标签
+ *  单侧多出移动端约 6px（12px 字 ×2 ×0.5/2）、桌面约 7px（14px
+ *  字），仍留在泡内、离泡边约 4–5px；纵向字高放大后移动端约
+ *  18px/桌面约 21px，泡高 20/24 也装得下。四字与更长的标签
+ *  （英文/越南文/Navidrome）不靠内缩硬撑：选中倍率按实测字宽
+ *  封顶（见 LABEL_PILL_EDGE_GAP_PX），字边贴泡边但不越出。
  *  transform 放大不改布局、不挤邻字（放大后的字仍在自己按钮内）。
  *  几何在 measure 处统一内缩：泡位置/宽度插值、吸附中心（内缩后
  *  中心不变）、覆盖比例都按内缩后的几何走，按钮热区本身不缩。 */
 const PILL_INSET_X_PX = 1;
 /** 泡边离未放大文字的横向距离：按钮 px-3 内边距 12px 减胶囊内缩
  *  1px = 11px。选中字放大封顶按它算（模型 maxSlidingTabLabelScale）：
- *  长标签（Playlists、Danh sách phát、Navidrome）1.35 倍单侧多出
- *  会越过泡边，按实测字宽把上限降到 1 + 2×11/字宽；中文二字与
- *  四字上限仍高于 1.35，保持满格。改 px-3 或内缩量时同步这里。 */
+ *  四字与长标签（Playlists、Danh sách phát、Navidrome）1.5 倍
+ *  单侧多出会越过泡边，按实测字宽把上限降到 1 + 2×11/字宽；
+ *  中文二字上限仍高于 1.5，保持满格。改 px-3 或内缩量时同步这里。 */
 const LABEL_PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;
 /** 径向置换贴图烘成 data URL（全应用只烘一次）：128×64 够胶囊尺寸用，
  *  逐像素走模型 lensDisplacementChannels，B 通道不用、A 不透明。 */
@@ -168,6 +188,11 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const animationTokenRef = useRef(0);
     /** 正在吸附/滑向的页签：activeKey 随之变化时 effect 不再重复驱动同一段动画。 */
     const animatingToRef = useRef<LibraryHomeTabKey | null>(null);
+    /** 正在跑的位置动画的目标几何与弹簧：click 切页后选中字加粗撑宽、
+     *  目标几何变了时，effect 据此判断要不要只重定向位置动画（见
+     *  retargetPositionAnimation），弹簧沿用原段（轻点慢滑/拖动吸附快滑）。 */
+    const positionTargetRef = useRef<SlidingTabGeometry | null>(null);
+    const positionSpringRef = useRef<PillSpring>(SPRING);
     const suppressClickRef = useRef<SuppressedClick | null>(null);
     const placedRef = useRef(false);
     /** 拖动/动画期间容器尺寸变了：记标记，move 时或停稳后重测，不中途抢几何。 */
@@ -252,6 +277,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         pressControlsRef.current.forEach(controls => controls.stop());
         pressControlsRef.current = [];
         animatingToRef.current = null;
+        positionTargetRef.current = null;
         stopScaleDecay();
     }, [stopScaleDecay]);
 
@@ -295,99 +321,44 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         });
     }, [isDaylight]);
 
-    /** 按下膨胀成水滴，落点就是按下的页签：先同步作废正在滑的吸附
-     *  （stopAnimations 递增 token 并清 animatingToRef，旧吸附的完成
-     *  回调作废、缩放被 stop 也不会让完成判定悬空卡住），胶囊直接落
-     *  到落点页签几何再胀缩放与光学强度。按未选中页签时水滴在落点
-     *  预览，当前页签不在滑动组时也只在落点显示、不冒假位置。 */
-    const inflatePill = useCallback((geometry: SlidingTabGeometry, pressScaleY: number) => {
-        stopAnimations();
-        pillLeft.set(geometry.left);
-        pillWidth.set(geometry.width);
-        paintLabelHighlight(geometry);
-        setPillMoving(true);
-        if (calm) {
-            pillScaleX.set(1);
-            pillScaleY.set(1);
-            pillInflate.set(0);
-            return;
-        }
-        pressControlsRef.current = [
-            animate(pillScaleY, pressScaleY, SCALE_SPRING),
-            animate(pillScaleX, PRESS_SCALE_X, SCALE_SPRING),
-            animate(pillInflate, 1, SCALE_SPRING),
-        ];
-    }, [calm, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations]);
-
-    /** 水滴果冻回弹收缩，收完再清 moving（当前页签不在滑动组时胶囊靠
-     *  moving 显示，提前清会瞬间消失）。keepMoving 给 calm 模式等 click
-     *  切页用：同步清 moving 会让胶囊在 click 到达前闪没一帧。 */
-    const deflatePill = useCallback((options?: { keepMoving?: boolean }) => {
-        if (calm) {
-            pillScaleX.set(1);
-            pillScaleY.set(1);
-            pillInflate.set(0);
-            if (!options?.keepMoving) setPillMoving(false);
-            return;
-        }
-        pressControlsRef.current.forEach(controls => controls.stop());
-        const controls = [
-            animate(pillScaleY, 1, SCALE_SPRING),
-            animate(pillScaleX, 1, SCALE_SPRING),
-            animate(pillInflate, 0, SCALE_SPRING),
-        ];
-        pressControlsRef.current = controls;
-        const token = animationTokenRef.current;
-        void Promise.all(controls.map(control => control.then(() => undefined))).then(() => {
-            if (animationTokenRef.current !== token) return;
-            if (dragRef.current || animatingToRef.current !== null || pressControlsRef.current !== controls) return;
-            setPillMoving(false);
-        });
-    }, [calm, pillInflate, pillScaleX, pillScaleY]);
-
-    /** 胶囊滑到某个页签几何；calm 时直接落位。停稳后重测对齐。 */
-    const settlePill = useCallback((geometry: SlidingTabGeometry, targetKey: LibraryHomeTabKey | null) => {
-        stopAnimations();
-        if (calm) {
-            clearLabelHighlight();
-            pillLeft.set(geometry.left);
-            pillWidth.set(geometry.width);
-            pillScaleX.set(1);
-            pillScaleY.set(1);
-            pillInflate.set(0);
-            pendingRemeasureRef.current = false;
-            setPillMoving(false);
-            return;
-        }
+    /** 胶囊位置/宽度弹簧滑到某个页签几何（拖动吸附、轻点滑动、键盘/
+     *  外部切换、取消收回共用）：从当前位置出发，velocity 是打断旧
+     *  动画时水滴的当前速度，连续快速点/快速方向键从半路带速度
+     *  继续，不回跳起点。调用前须已 stopAnimations 作废旧动画。
+     *  停稳后重测对齐真实几何。 */
+    const startPositionAnimation = useCallback((
+        geometry: SlidingTabGeometry,
+        targetKey: LibraryHomeTabKey | null,
+        spring: PillSpring,
+        velocity: { left: number; width: number },
+    ) => {
         // 同步先按胶囊当前位置刷一遍标签色：新当前页签的选中字 class 已生效、
         // 胶囊还没滑到时，不闪一帧未被覆盖却全亮的选中字。
         paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() });
         const token = animationTokenRef.current;
         animatingToRef.current = targetKey;
+        positionTargetRef.current = geometry;
+        positionSpringRef.current = spring;
         setPillMoving(true);
         const positionControls = [
-            animate(pillLeft, geometry.left, { ...SPRING, onUpdate: () => paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() }) }),
-            animate(pillWidth, geometry.width, SPRING),
-        ];
-        const scaleControls = [
-            animate(pillScaleX, 1, SCALE_SPRING),
-            animate(pillScaleY, 1, SCALE_SPRING),
-            animate(pillInflate, 0, SCALE_SPRING),
+            animate(pillLeft, geometry.left, { ...spring, velocity: velocity.left, onUpdate: () => paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() }) }),
+            animate(pillWidth, geometry.width, { ...spring, velocity: velocity.width }),
         ];
         settlePositionRef.current = positionControls;
-        settleScaleRef.current = scaleControls;
-        // 完成只等位置/宽度：吸附中按下会接管并 stop 掉缩放动画，被
-        // stop 的 Promise 永不 resolve，等它会让 animatingTo/moving
-        // 永远清不掉（见模型 waitForSettlePosition）。
+        // 完成只等位置/宽度：按下会接管并 stop 掉缩放动画，被 stop 的
+        // Promise 永不 resolve，等它会让 animatingTo/moving 永远清不掉
+        // （见模型 waitForSettlePosition）。
         void waitForSettlePosition({
             positionControls: positionControls.map(control => control.then(() => undefined)),
-            scaleControls: scaleControls.map(control => control.then(() => undefined)),
+            // 缩放动画故意不等（见上），传空表占位。
+            scaleControls: [],
         }).then(() => {
             if (animationTokenRef.current !== token) return;
             settlePositionRef.current = [];
             animatingToRef.current = null;
-            // 按下 session 还在（落点水滴由 session 管）时不抢位置/标签/
-            // moving，松手处置会收尾；这里只清吸附标记防卡住。
+            positionTargetRef.current = null;
+            // 按下 session 还在（水滴膨胀由 session 管）时不抢位置/标签/
+            // moving，松手处置会收尾；这里只清滑动标记防卡住。
             if (dragRef.current) return;
             // 停稳重测对齐：动画用的几何是快照，daylight 下新当前页签
             // font-bold 撑宽、或动画期间尺寸变化，都会让快照差几像素。
@@ -403,18 +374,138 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             clearLabelHighlight();
             setPillMoving(false);
         });
-    }, [calm, clearLabelHighlight, measure, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations]);
+    }, [clearLabelHighlight, measure, paintLabelHighlight, pillLeft, pillWidth]);
 
-    /** 按下预览没变成选择（取消/转竖滑/在落点外松手）时把胶囊收回：
-     *  当前页签在滑动组就弹簧滑回它，不在组就在落点收缩后隐藏，
-     *  不停在没选中的页签上假装选中。 */
+    /** 滑动途中目标几何变了（click 切页后选中字加粗撑宽，英文/越南文
+     *  长标签差 1–4px）时只把位置动画重定向到新几何：带当前速度、
+     *  沿用原段弹簧继续滑，停稳对齐不再瞬间跳。绝不走 stopAnimations
+     *  ——那会连带停掉松手后的慢收缩（pressControls/settleScale），
+     *  膨胀悬空不收。这里只停旧位置/宽度动画并递增 token 作废其
+     *  完成回调（旧段若已 resolve、回调排队中，也不会抢先对齐跳位）；
+     *  token 递增同样作废慢收缩的完成回调，但新位置动画停稳时会清
+     *  moving，不悬空。目标没变（差半像素内）就不重启，原段滑完。 */
+    const retargetPositionAnimation = useCallback((geometry: SlidingTabGeometry, targetKey: LibraryHomeTabKey) => {
+        const target = positionTargetRef.current;
+        if (target
+            && Math.abs(target.left - geometry.left) < 0.5
+            && Math.abs(target.width - geometry.width) < 0.5) return;
+        const velocity = { left: pillLeft.getVelocity(), width: pillWidth.getVelocity() };
+        animationTokenRef.current += 1;
+        settlePositionRef.current.forEach(controls => controls.stop());
+        settlePositionRef.current = [];
+        startPositionAnimation(geometry, targetKey, positionSpringRef.current, velocity);
+    }, [pillLeft, pillWidth, startPositionAnimation]);
+
+    /** 按下膨胀成水滴：先同步作废正在滑的动画（stopAnimations 递增
+     *  token 并清 animatingToRef，旧动画的完成回调作废、缩放被 stop
+     *  也不会让完成判定悬空卡住）。轻点未选中页签时水滴不跳到落点，
+     *  而是膨胀着从当前页签（或快速连点时的半路位置，带当前速度）
+     *  以 TAP_SLIDE_SPRING 缓慢滑过去，click 切页后 activeKey 变化
+     *  时 effect 见 animatingTo 已是目标、不重复驱动这段滑动。按的
+     *  就是水滴所在页签时原地膨胀；当前页签不在滑动组时只在落点
+     *  出现膨胀，不从假位置滑过来（判定见模型 tapPressDisposition）。
+     *  reduced-motion 直接落位、不膨胀。 */
+    const inflatePill = useCallback((geometry: SlidingTabGeometry, pressScaleY: number, pressedKey: LibraryHomeTabKey) => {
+        const velocity = { left: pillLeft.getVelocity(), width: pillWidth.getVelocity() };
+        const disposition = tapPressDisposition({
+            activeIndex: tabsRef.current.findIndex(tab => tab.key === activeKeyRef.current),
+            placed: placedRef.current,
+            pillCenter: pillLeft.get() + pillWidth.get() / 2,
+            pressedCenter: tabCenter(geometry),
+        });
+        stopAnimations();
+        setPillMoving(true);
+        if (calm) {
+            pillLeft.set(geometry.left);
+            pillWidth.set(geometry.width);
+            paintLabelHighlight(geometry);
+            pillScaleX.set(1);
+            pillScaleY.set(1);
+            pillInflate.set(0);
+            return;
+        }
+        if (disposition === 'slide') {
+            startPositionAnimation(geometry, pressedKey, TAP_SLIDE_SPRING, velocity);
+        } else {
+            pillLeft.set(geometry.left);
+            pillWidth.set(geometry.width);
+            paintLabelHighlight(geometry);
+        }
+        pressControlsRef.current = [
+            animate(pillScaleY, pressScaleY, SCALE_SPRING),
+            animate(pillScaleX, PRESS_SCALE_X, SCALE_SPRING),
+            animate(pillInflate, 1, SCALE_SPRING),
+        ];
+    }, [calm, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, startPositionAnimation, stopAnimations]);
+
+    /** 水滴果冻回弹收缩，收完再清 moving（当前页签不在滑动组时胶囊靠
+     *  moving 显示，提前清会瞬间消失）。keepMoving 给 calm 模式等 click
+     *  切页用：同步清 moving 会让胶囊在 click 到达前闪没一帧。slow 给
+     *  轻点滑动途中松手用：膨胀慢收、滑到落点附近才贴合，不一下收完。 */
+    const deflatePill = useCallback((options?: { keepMoving?: boolean; slow?: boolean }) => {
+        if (calm) {
+            pillScaleX.set(1);
+            pillScaleY.set(1);
+            pillInflate.set(0);
+            if (!options?.keepMoving) setPillMoving(false);
+            return;
+        }
+        pressControlsRef.current.forEach(controls => controls.stop());
+        const spring = options?.slow ? TAP_DEFLATE_SPRING : SCALE_SPRING;
+        const controls = [
+            animate(pillScaleY, 1, spring),
+            animate(pillScaleX, 1, spring),
+            animate(pillInflate, 0, spring),
+        ];
+        pressControlsRef.current = controls;
+        const token = animationTokenRef.current;
+        void Promise.all(controls.map(control => control.then(() => undefined))).then(() => {
+            if (animationTokenRef.current !== token) return;
+            if (dragRef.current || animatingToRef.current !== null || pressControlsRef.current !== controls) return;
+            setPillMoving(false);
+        });
+    }, [calm, pillInflate, pillScaleX, pillScaleY]);
+
+    /** 胶囊滑到某个页签几何并收缩贴合；calm 时直接落位。默认拖动
+     *  松手吸附的快弹簧，轻点收回/键盘/外部切换传 TAP_SLIDE_SPRING
+     *  缓慢滑，scaleSpring 随之慢收。打断旧动画时带当前速度继续。 */
+    const settlePill = useCallback((
+        geometry: SlidingTabGeometry,
+        targetKey: LibraryHomeTabKey | null,
+        options?: { spring?: PillSpring; scaleSpring?: typeof SCALE_SPRING | typeof TAP_DEFLATE_SPRING },
+    ) => {
+        const velocity = { left: pillLeft.getVelocity(), width: pillWidth.getVelocity() };
+        stopAnimations();
+        if (calm) {
+            clearLabelHighlight();
+            pillLeft.set(geometry.left);
+            pillWidth.set(geometry.width);
+            pillScaleX.set(1);
+            pillScaleY.set(1);
+            pillInflate.set(0);
+            pendingRemeasureRef.current = false;
+            setPillMoving(false);
+            return;
+        }
+        const scaleSpring = options?.scaleSpring ?? SCALE_SPRING;
+        settleScaleRef.current = [
+            animate(pillScaleX, 1, scaleSpring),
+            animate(pillScaleY, 1, scaleSpring),
+            animate(pillInflate, 0, scaleSpring),
+        ];
+        startPositionAnimation(geometry, targetKey, options?.spring ?? SPRING, velocity);
+    }, [calm, clearLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, startPositionAnimation, stopAnimations]);
+
+    /** 按下预览没变成选择（取消/转竖滑/在落点外松手/click 没来）时把
+     *  胶囊收回：当前页签在滑动组就以轻点慢弹簧滑回它、膨胀慢收，
+     *  不在组就在落点收缩后隐藏，不停在没选中的页签上假装选中。 */
     const restorePillAfterPress = useCallback(() => {
         // 按最新 activeKey 查几何（安全网定时器触发时页签顺序可能已变）。
         const geometries = measure();
         const currentIndex = tabsRef.current.findIndex(tab => tab.key === activeKeyRef.current);
         const geometry = currentIndex >= 0 ? geometries.at(currentIndex) : undefined;
         if (geometry) {
-            settlePill(geometry, activeKeyRef.current);
+            settlePill(geometry, activeKeyRef.current, { spring: TAP_SLIDE_SPRING, scaleSpring: TAP_DEFLATE_SPRING });
             return;
         }
         deflatePill();
@@ -463,15 +554,25 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         }
         if (activeKey !== lastActiveKeyRef.current) {
             lastActiveKeyRef.current = activeKey;
-            if (animatingToRef.current === activeKey) return;
-            settlePill(geometry, activeKey);
+            if (animatingToRef.current === activeKey) {
+                // 轻点按下（或拖动松手）已启动滑向这个页签，不重复驱动；
+                // 但那段滑动的目标是 click 前的几何快照，切页后选中字
+                // 加粗撑宽、这里实测的 geometry 才是新目标，只重定向
+                // 位置动画过去（不停慢收缩），停稳不再跳 1–4px。
+                retargetPositionAnimation(geometry, activeKey);
+                return;
+            }
+            // 键盘/外部切换与轻点同款慢滑动、膨胀同款慢收：打断轻点
+            // 慢收缩时不让膨胀一下塌完；未膨胀时缩放本就在 1，慢收
+            // 无可见变化。
+            settlePill(geometry, activeKey, { spring: TAP_SLIDE_SPRING, scaleSpring: TAP_DEFLATE_SPRING });
             return;
         }
         if (animatingToRef.current === null) {
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
         }
-    }, [activeIndex, activeKey, clearLabelHighlight, firstEnabledIndex, measure, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, settlePill, stopAnimations, tabs]);
+    }, [activeIndex, activeKey, clearLabelHighlight, firstEnabledIndex, measure, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, retargetPositionAnimation, settlePill, stopAnimations, tabs]);
 
     // 容器尺寸变化（窗口、字体加载、语言切换撑宽）后重新对齐；
     // 拖动/动画中只记标记，move 时或停稳后重测，不中途抢几何。
@@ -547,25 +648,42 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         if (!session.dragging) {
             // 没进拖动就松手，按落点与松手位置处置：
             // - 按的是当前页签：原地回弹收缩。
-            // - 按未选中页签且在它上面松手：click 随后到达切页，先回弹
-            //   收缩、settlePill 接管；再挂安全网，click 若被抑制/没来，
-            //   400ms 后把胶囊收回当前页签，不假装选中。
+            // - 按未选中页签且在它上面松手：click 随后到达切页，水滴
+            //   按下时已启动的慢滑动继续滑向落点、膨胀慢收贴合；再挂
+            //   安全网，click 若被抑制/没来，等滑动停稳后把胶囊收回
+            //   当前页签，不假装选中。
             // - 取消、或在落点外松手（没有 click）：滑回当前页签，
             //   当前页签不在组则在落点收缩隐藏。
             const expectClick = !cancelled && options?.releaseIndex === session.pressedIndex;
             if (session.pressedIndex === activeIndex || expectClick) {
-                deflatePill({ keepMoving: expectClick && session.pressedIndex !== activeIndex });
+                // 滑动还在途中就松手：膨胀慢收，滑到落点附近才贴合；
+                // 已停稳（按住到滑完）则快回弹。位置滑动本身不打断。
+                deflatePill({
+                    keepMoving: expectClick && session.pressedIndex !== activeIndex,
+                    slow: animatingToRef.current !== null,
+                });
                 if (expectClick && session.pressedIndex !== activeIndex) {
                     const pressedKey = tabs.at(session.pressedIndex)?.key;
                     const activeKeyAtRelease = activeKey;
                     if (pressRestoreTimerRef.current !== null) clearTimeout(pressRestoreTimerRef.current);
-                    pressRestoreTimerRef.current = setTimeout(() => {
+                    // 安全网：400ms 后 click 还没切页就收回；但慢滑动
+                    // 本身约 450–600ms，滑动未停稳时先等它滑完再判定
+                    // （每 200ms 复查，最多等约 3 秒），不能因为动画
+                    // 还在跑就放弃收回、让水滴停在未选中页签上。
+                    let checksLeft = 15;
+                    const checkPressRestore = () => {
                         pressRestoreTimerRef.current = null;
-                        if (dragRef.current || animatingToRef.current !== null) return;
+                        if (dragRef.current) return;
                         if (activeKeyRef.current !== activeKeyAtRelease) return;
                         if (pressedKey !== undefined && activeKeyRef.current === pressedKey) return;
+                        if (animatingToRef.current !== null && checksLeft > 0) {
+                            checksLeft -= 1;
+                            pressRestoreTimerRef.current = setTimeout(checkPressRestore, 200);
+                            return;
+                        }
                         restorePillAfterPress();
-                    }, 400);
+                    };
+                    pressRestoreTimerRef.current = setTimeout(checkPressRestore, 400);
                 }
             } else {
                 restorePillAfterPress();
@@ -777,7 +895,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             );
         if (pressDisposition(pressedIndex, geometries) === 'ignore') return;
         const pressedGeometry = geometries.at(pressedIndex);
-        if (!pressedGeometry) return;
+        const pressedKey = tabs.at(pressedIndex)?.key;
+        if (!pressedGeometry || !pressedKey) return;
         if (pressRestoreTimerRef.current !== null) clearTimeout(pressRestoreTimerRef.current);
         pressRestoreTimerRef.current = null;
         const pressScaleY = pressScaleYFor(container.offsetHeight);
@@ -795,7 +914,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             lastTime: event.timeStamp,
         };
         attachWindowListeners();
-        inflatePill(pressedGeometry, pressScaleY);
+        inflatePill(pressedGeometry, pressScaleY, pressedKey);
     };
 
     const handleLostPointerCapture = (event: React.PointerEvent<HTMLDivElement>) => {

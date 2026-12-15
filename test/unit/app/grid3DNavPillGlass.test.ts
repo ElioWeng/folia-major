@@ -70,10 +70,55 @@ describe('顶部标签栏透明玻璃', () => {
 
     it('吸附中按下不卡住：按下同步作废吸附，完成只等位置/宽度', () => {
         expect(SLIDING_TABS).toContain('waitForSettlePosition(');
-        expect(SLIDING_TABS).toContain('inflatePill(pressedGeometry, pressScaleY)');
+        expect(SLIDING_TABS).toContain('inflatePill(pressedGeometry, pressScaleY, pressedKey)');
         // inflate 先 stopAnimations（清 animatingToRef、作废旧吸附回调）。
         const inflateBody = SLIDING_TABS.slice(SLIDING_TABS.indexOf('const inflatePill'));
         expect(inflateBody.indexOf('stopAnimations();')).toBeLessThan(inflateBody.indexOf('animate(pillScaleY'));
+    });
+
+    it('轻点未选中页签水滴缓慢滑过去：按下不瞬移落点，打断带速度继续', () => {
+        // 滑动分支走位置动画（慢弹簧），只有原地膨胀分支直写落点几何；
+        // 打断旧滑动前先捕获当前速度，连续快速点从半路继续。
+        const inflateBody = SLIDING_TABS.slice(
+            SLIDING_TABS.indexOf('const inflatePill'),
+            SLIDING_TABS.indexOf('const deflatePill'),
+        );
+        expect(inflateBody).toContain("disposition === 'slide'");
+        expect(inflateBody).toContain('startPositionAnimation(geometry, pressedKey, TAP_SLIDE_SPRING, velocity)');
+        expect(inflateBody.indexOf('pillLeft.getVelocity()'))
+            .toBeLessThan(inflateBody.indexOf('stopAnimations();'));
+        // click 切页后 effect 见 animatingTo 已是目标，不重复驱动滑动，
+        // 只把位置动画重定向到加粗后的新几何（见下一条）；
+        // 键盘/外部切换走同一慢弹簧、膨胀同款慢收（打断轻点慢收缩
+        // 时不一下塌完），拖动吸附仍是默认快弹簧。
+        expect(SLIDING_TABS).toContain('retargetPositionAnimation(geometry, activeKey);');
+        expect(SLIDING_TABS).toContain('settlePill(geometry, activeKey, { spring: TAP_SLIDE_SPRING, scaleSpring: TAP_DEFLATE_SPRING })');
+        expect(SLIDING_TABS).toContain('settlePill(geometry, targetKey);');
+    });
+
+    it('轻点滑动目标是 click 前快照：切页加粗撑宽后只重定向位置，不停慢收缩', () => {
+        // 按下启动的滑动瞄的是未加粗几何；click 切页后选中字加粗撑宽
+        // （英文/越南文差 1–4px），不重定向的话停稳重测对齐瞬间跳。
+        // 重定向只停旧位置/宽度动画、递增 token 作废其完成回调，带
+        // 当前速度沿用原段弹簧继续滑；绝不走 stopAnimations，那会
+        // 连带停掉松手后的慢收缩、膨胀悬空。
+        const retargetBody = SLIDING_TABS.slice(
+            SLIDING_TABS.indexOf('const retargetPositionAnimation'),
+            SLIDING_TABS.indexOf('const inflatePill'),
+        );
+        expect(retargetBody).toContain('settlePositionRef.current.forEach(controls => controls.stop());');
+        expect(retargetBody).toContain('animationTokenRef.current += 1;');
+        expect(retargetBody).toContain('startPositionAnimation(geometry, targetKey, positionSpringRef.current, velocity)');
+        expect(retargetBody).not.toContain('stopAnimations();');
+        expect(retargetBody).not.toContain('pressControlsRef');
+        expect(retargetBody).not.toContain('settleScaleRef');
+        // 打断前先捕获当前速度、目标没变就不重启原段。
+        expect(retargetBody.indexOf('pillLeft.getVelocity()'))
+            .toBeLessThan(retargetBody.indexOf('animationTokenRef.current += 1;'));
+        expect(retargetBody).toContain('Math.abs(target.left - geometry.left) < 0.5');
+        // 位置动画启动时记下目标几何与弹簧，重定向与停稳都据此判断。
+        expect(SLIDING_TABS).toContain('positionTargetRef.current = geometry;');
+        expect(SLIDING_TABS).toContain('positionSpringRef.current = spring;');
     });
 
     it('按下看落点：disabled 不膨胀不建 session，水滴落在按下的页签', () => {

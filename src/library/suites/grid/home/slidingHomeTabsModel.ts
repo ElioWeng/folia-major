@@ -1,6 +1,7 @@
 // src/library/suites/grid/home/slidingHomeTabsModel.ts
 // 首页顶部页签滑动选择的纯规则：胶囊中心钳制、相邻页签间的位置/宽度插值、
-// 松手吸附到最近可用页签、标签被胶囊覆盖的比例，以及指针坐标换算、拖后
+// 松手吸附到最近可用页签、轻点未选中页签的滑动弹簧与按下处置、
+// 标签被胶囊覆盖的比例，以及指针坐标换算、拖后
 // click 抑制、方向键落点、速度拉伸平滑、指针 session 失效与多指处置判定、
 // 触摸隐式捕获的转移处置。组件只负责测量与事件接线。
 
@@ -211,7 +212,7 @@ export const slidingTabLabelColor = (isDaylight: boolean, weight: number): strin
 };
 
 /** 泡内选中文字的放大倍率（静止与拖动覆盖满格时）：明显大一圈。 */
-export const SELECTED_LABEL_SCALE = 1.35;
+export const SELECTED_LABEL_SCALE = 1.5;
 
 /**
  * 某个标签选中放大的倍率上限，按实测字宽封顶：放大后单侧多出的
@@ -219,9 +220,9 @@ export const SELECTED_LABEL_SCALE = 1.35;
  * edgeGapPx（组件里按钮 px-3 的 12px 内边距减胶囊内缩 1px =
  * 11px），即倍率 ≤ 1 + 2 × edgeGapPx / 字宽，再与
  * SELECTED_LABEL_SCALE 取小。中文二字（移动端约 24px、桌面约
- * 28px）与四字（约 48/56px）算出的上限都高于 1.35，保持满格
- * 不变；Playlists、Danh sách phát、Navidrome 这类长标签字宽大、
- * 单侧多出会越过泡边约 3–5px，上限自动略降、放大后的字边正好
+ * 28px）算出的上限高于 1.5，保持满格；四字（约 48/56px）上限
+ * 约 1.46/1.39、略低于满格，Playlists、Danh sách phát、
+ * Navidrome 这类长标签上限更低——都自动降到放大后的字边正好
  * 贴到泡边不越出（字宽是 advance 宽，字形墨迹还窄一线）。
  * 字宽测不到（0/非有限）时回落满格倍率，不把字缩没。
  */
@@ -269,6 +270,44 @@ export const pressDisposition = (
     pressedIndex >= 0 && geometries[pressedIndex] && !geometries[pressedIndex].disabled
         ? 'inflate'
         : 'ignore'
+);
+
+/**
+ * 轻点未选中页签时水滴滑过去的弹簧：比拖动松手吸附（组件 SPRING）
+ * 明显慢，肉眼看得清它从当前页签移动到落点，而不是按下瞬间跳到
+ * 落点。相邻页签（中心距约 48–60px）总时长约 490–550ms：100ms
+ * 走约四成、200ms 约八成、300ms 到位带约 2.8% 过冲果冻吸附，
+ * restDelta/restSpeed 让尾巴在半像素内收掉、不拖长。连续快速点
+ * 时新动画从水滴当前位置（带当前速度）接管，参数不随距离变，
+ * 跨多个页签也只是略久一点，不卡死。
+ */
+export const TAP_SLIDE_SPRING = {
+    type: 'spring',
+    stiffness: 155,
+    damping: 18.7,
+    mass: 1,
+    restDelta: 0.75,
+    restSpeed: 12,
+} as const;
+
+/**
+ * 按下时水滴是滑向落点还是原地膨胀：
+ * - 当前页签在滑动组、水滴已落位、且水滴中心离落点中心超过
+ *   1px（轻点未选中页签，或吸附中途按下别处）：从当前位置弹簧
+ *   滑过去（'slide'），连续快速点也走这条、从半路继续。
+ * - 按的就是水滴所在页签（中心基本重合）：原地膨胀（'in-place'）。
+ * - 当前页签不在滑动组或水滴还没首帧落位：水滴没有真实起点，
+ *   直接在落点出现膨胀，不从假位置滑过来冒头。
+ */
+export const tapPressDisposition = ({ activeIndex, placed, pillCenter, pressedCenter }: {
+    activeIndex: number;
+    placed: boolean;
+    pillCenter: number;
+    pressedCenter: number;
+}): 'slide' | 'in-place' => (
+    placed && activeIndex >= 0 && Math.abs(pressedCenter - pillCenter) > 1
+        ? 'slide'
+        : 'in-place'
 );
 
 /**
