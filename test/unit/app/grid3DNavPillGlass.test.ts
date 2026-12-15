@@ -60,9 +60,31 @@ describe('顶部标签栏透明玻璃', () => {
     });
 
     it('水滴按下膨胀溢出底槽，容器与底槽都不裁剪', () => {
-        expect(SLIDING_TABS).toContain('const PRESS_SCALE_Y = 1.42;');
+        // 纵向倍率按页签条真实高度算（移动端 1.75、桌面 1.625，上下
+        // 各溢出底槽约 3px，几何断言在 slidingHomeTabs 模型测试里）。
+        expect(SLIDING_TABS).toContain('pressScaleYFor(container.offsetHeight)');
+        expect(SLIDING_TABS).not.toContain('PRESS_SCALE_Y = 1.42');
         expect(SLIDING_TABS).toContain('overflow-visible');
         expect(GRID3D).toContain('relative z-20 overflow-visible');
+    });
+
+    it('吸附中按下不卡住：按下同步作废吸附，完成只等位置/宽度', () => {
+        expect(SLIDING_TABS).toContain('waitForSettlePosition(');
+        expect(SLIDING_TABS).toContain('inflatePill(pressedGeometry, pressScaleY)');
+        // inflate 先 stopAnimations（清 animatingToRef、作废旧吸附回调）。
+        const inflateBody = SLIDING_TABS.slice(SLIDING_TABS.indexOf('const inflatePill'));
+        expect(inflateBody.indexOf('stopAnimations();')).toBeLessThan(inflateBody.indexOf('animate(pillScaleY'));
+    });
+
+    it('按下看落点：disabled 不膨胀不建 session，水滴落在按下的页签', () => {
+        expect(SLIDING_TABS).toContain("pressDisposition(pressedIndex, geometries) === 'ignore'");
+        expect(SLIDING_TABS).toContain('data-sliding-tab-index={index}');
+        expect(SLIDING_TABS).toContain('restorePillAfterPress');
+    });
+
+    it('色散环按下厚度不超过约 1px', () => {
+        expect(SLIDING_TABS).toContain("padding: '0.5px'");
+        expect(SLIDING_TABS).not.toContain("padding: '1px'");
     });
 
     it('真折射渐进增强：检测通过才挂 url() 滤镜，CSS 玻璃兜底常在', () => {

@@ -211,15 +211,77 @@ export const slidingTabLabelColor = (isDaylight: boolean, weight: number): strin
 };
 
 /**
+ * 按下落点在哪个页签上：layoutX 落进页签按钮热区（胶囊几何左右各加回
+ * 内缩量）才算按下那个页签，落在页签条外/缝隙返回 -1。组件优先用事件
+ * 落点的 data 标记定页签（disabled 按钮 pointer-events-none、落点是它
+ * 的外层），这个几何判定只作落点不在任何页签元素上时的兜底。
+ */
+export const pressedTabIndexAt = (
+    layoutX: number,
+    geometries: readonly SlidingTabGeometry[],
+    pillInsetXPx: number,
+): number => geometries.findIndex(geometry => (
+    layoutX >= geometry.left - pillInsetXPx
+    && layoutX < geometry.left + geometry.width + pillInsetXPx
+));
+
+/**
+ * 按下要不要膨胀水滴：只有落点是可用页签才膨胀并建拖动 session。
+ * disabled 页签、页签条外一律忽略——不膨胀、不建 session，免得在
+ * 点不动的页签上冒出水滴、或当前页签不在滑动组时在假位置显示水滴。
+ */
+export const pressDisposition = (
+    pressedIndex: number,
+    geometries: readonly SlidingTabGeometry[],
+): 'inflate' | 'ignore' => (
+    pressedIndex >= 0 && geometries[pressedIndex] && !geometries[pressedIndex].disabled
+        ? 'inflate'
+        : 'ignore'
+);
+
+/**
+ * 按下膨胀的纵向倍率，按真实几何算到上下各溢出底槽约 3px：
+ * 胶囊高 = 页签条高 - 4（上下各内缩 2px），底槽高 = 页签条高 + 5
+ * （底槽 p-0.5 上下共 4px + 0.5px 边框上下共 1px），目标胶囊高 =
+ * 底槽高 + 6。移动端页签条高 24：胶囊 20、底槽 29，倍率 35/20 =
+ * 1.75，上下各溢出 (35-29)/2 = 3px（祖先 scale-90 时屏幕上约
+ * 2.7px）；桌面页签条高 28：胶囊 24、底槽 33，倍率 39/24 =
+ * 1.625，同样各溢出约 3px，不会因为桌面胶囊更高就胀过头。
+ * 测不到高度时按移动端 1.75；极端高度钳制在 1.42–1.8。
+ */
+export const pressScaleYFor = (containerHeight: number): number => {
+    if (!Number.isFinite(containerHeight) || containerHeight <= 4) return 1.75;
+    return clamp((containerHeight + 11) / (containerHeight - 4), 1.42, 1.8);
+};
+
+/**
+ * 吸附动画的完成只等位置/宽度，不等缩放：按下膨胀会 stop 掉吸附的
+ * 缩放动画（同一批 MotionValue 被新动画接管），被 stop 的动画
+ * Promise 永不 resolve，若完成判定等它，animatingTo/moving 就永远
+ * 清不掉、胶囊卡住。缩放只是果冻回弹，位置停稳即算吸附完成。
+ */
+export const waitForSettlePosition = ({ positionControls }: {
+    positionControls: readonly PromiseLike<unknown>[];
+    // 缩放动画故意不等：被按下接管 stop 后它的 Promise 永不 resolve。
+    scaleControls: readonly PromiseLike<unknown>[];
+}): Promise<void> => Promise.all(positionControls).then(() => undefined);
+
+/**
  * 水滴透镜的 SVG backdrop 折射能不能启用：backdrop-filter: url() 在
- * 移动端 WebKit 上支持差（可能整块不渲染或渲染成不透明），且
- * CSS.supports 对它会报假阳性，所以双条件——CSS.supports 说支持，
- * 且 UA 是桌面 Chromium 系（Chrome/Chromium/Edge 的 token；移动端
- * 的 CriOS/EdgiOS 是 WebKit 内核，不算）。不满足就走 CSS 透明玻璃
- * + 色散细描边兜底，绝不把 url() 滤镜挂上去赌渲染。
+ * 移动端支持差（可能整块不渲染或渲染成不透明），且 CSS.supports
+ * 对它会报假阳性，所以只认桌面 Chromium——CSS.supports 说支持，
+ * UA 有 Chrome/Chromium/Edge token 且是桌面系统（Windows/Mac/
+ * Linux 桌面/CrOS），并显式排除 Android、Mobile、SamsungBrowser、
+ * OPR/Opera、WebView（; wv)）与 iOS 浏览器（CriOS/EdgiOS/FxiOS/
+ * iPhone/iPad/iPod，WebKit 内核）。Android/Samsung 的 UA 里也有
+ * Chrome token，只看 token 会误挂。不满足就走 CSS 透明玻璃 +
+ * 色散细描边兜底（iPhone 走这条），绝不把 url() 滤镜挂上去赌渲染。
  */
 export const supportsSvgBackdropFilter = (userAgent: string, cssSupportsUrl: boolean): boolean => (
-    cssSupportsUrl && /(?:Chrome|Chromium|Edg)\/\d/.test(userAgent)
+    cssSupportsUrl
+    && /(?:Chrome|Chromium|Edg)\/\d/.test(userAgent)
+    && /(?:Windows NT|Macintosh|X11|CrOS)/.test(userAgent)
+    && !/(?:Android|Mobile|SamsungBrowser|OPR\/|Opera|; wv\)|WebView|CriOS|EdgiOS|FxiOS|iPhone|iPad|iPod)/i.test(userAgent)
 );
 
 /**

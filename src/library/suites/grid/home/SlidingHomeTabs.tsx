@@ -13,12 +13,16 @@ import {
     pillGeometryAt,
     pointerDownDisposition,
     pointerLayoutX,
+    pressDisposition,
+    pressedTabIndexAt,
+    pressScaleYFor,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
     slidingTabLabelColor,
     smoothScaleX,
     snapTabIndexAt,
     supportsSvgBackdropFilter,
+    waitForSettlePosition,
     type SlidingTabGeometry,
     type SuppressedClick,
 } from './slidingHomeTabsModel';
@@ -39,10 +43,12 @@ import {
 // 叠 DockGlassLayer 真折射，但真机实测停稳就渲染成白（拖动中 CSS 半透明
 // 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
 //
-// 水滴透镜：按下/拖动时胶囊纵向膨胀、上下溢出底槽边框成悬浮水滴，松手
-// 低阻尼弹簧吸附回弹收缩贴合。光学分两层——底层玻璃在文字之下（tint +
-// backdrop），上层只有细色散环与镜面高光压在文字边缘上（无 backdrop、
-// 不挡点按），描边一律 0.5–1px 发丝线、不做粗框。真折射（SVG
+// 水滴透镜：按下/拖动时胶囊在落点页签处纵向膨胀、上下溢出底槽边框成
+// 悬浮水滴（disabled 落点不膨胀、不建 session；当前页签不在滑动组时
+// 水滴只出现在按下的页签上，不在假位置冒头），松手低阻尼弹簧吸附回弹
+// 收缩贴合。光学分两层——底层玻璃在文字之下（tint + backdrop），上层
+// 只有细色散环与镜面高光压在文字边缘上（无 backdrop、不挡点按），描边
+// 一律发丝线（色散环 0.5px、膨胀后纵向约 0.9px，不做粗框）。真折射（SVG
 // feGaussianBlur + feDisplacementMap + 径向置换贴图）只在检测到桌面
 // Chromium 支持 backdrop-filter: url() 时才挂到底层（见模型
 // supportsSvgBackdropFilter）；iPhone Safari 等不支持的走 CSS 透明玻璃
@@ -66,10 +72,10 @@ const SPRING = { type: 'spring', stiffness: 460, damping: 29, mass: 0.9 } as con
 const SCALE_SPRING = { type: 'spring', stiffness: 380, damping: 17, mass: 0.8 } as const;
 /** 位移小于它算轻点（原行为：按钮 click 直接切换），超过才进入拖动。 */
 const DRAG_THRESHOLD_PX = 6;
-/** 按住/拖动时水滴的膨胀：纵向放大到上下溢出底槽边框（胶囊高约 24px、
- *  底槽高约 28px，1.42 倍时上下各溢出底槽约 3px），饱满悬浮；横向略
- *  胀，拖动中再按速度多拉伸一点，上限见 move 处理。静止回 1 贴合。 */
-const PRESS_SCALE_Y = 1.42;
+/** 按住/拖动时水滴的横向膨胀：略胀，拖动中再按速度多拉伸一点，上限
+ *  见 move 处理。纵向倍率按页签条真实高度算（模型 pressScaleYFor：
+ *  移动端胶囊高 20、底槽高 29，1.75 倍上下各溢出底槽约 3px；桌面
+ *  1.625 倍同样约 3px），静止回 1 贴合。 */
 const PRESS_SCALE_X = 1.1;
 /** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
 const SCALE_DECAY_DELAY_MS = 80;
@@ -124,6 +130,10 @@ type DragSession = {
     /** 祖先缩放比（横屏 scale-90 时约 0.9），屏幕坐标除以它换布局坐标；每次 move 刷新。 */
     scaleRatio: number;
     dragging: boolean;
+    /** 按下的页签下标（可用页签才建 session）：水滴落点与松手处置都看它。 */
+    pressedIndex: number;
+    /** 按下时按页签条高度算好的纵向膨胀倍率，拖动中续用同一值。 */
+    pressScaleY: number;
     lastClientX: number;
     lastClientY: number;
     lastTime: number;
@@ -136,7 +146,12 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
     const geometriesRef = useRef<SlidingTabGeometry[]>([]);
     const dragRef = useRef<DragSession | null>(null);
-    const animationsRef = useRef<AnimationPlaybackControls[]>([]);
+    /** 吸附的位置/宽度动画与缩放动画分开记：完成判定只等位置（见模型
+     *  waitForSettlePosition），按下接管 stop 掉缩放也不会卡住收尾。 */
+    const settlePositionRef = useRef<AnimationPlaybackControls[]>([]);
+    const settleScaleRef = useRef<AnimationPlaybackControls[]>([]);
+    /** 拖动中的纵向膨胀/光学强度动画（横向拉伸直写，见 move 处理）。 */
+    const dragScaleRef = useRef<AnimationPlaybackControls[]>([]);
     const animationTokenRef = useRef(0);
     /** 正在吸附/滑向的页签：activeKey 随之变化时 effect 不再重复驱动同一段动画。 */
     const animatingToRef = useRef<LibraryHomeTabKey | null>(null);
@@ -154,6 +169,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     /** SVG 折射的 feDisplacementMap 节点：膨胀程度直写它的 scale。 */
     const displacementRef = useRef<SVGFEDisplacementMapElement | null>(null);
     const scaleDecayControlsRef = useRef<AnimationPlaybackControls | null>(null);
+    /** 按未选中页签松手、等 click 切页的安全网定时器：click 没来就把
+     *  胶囊收回当前页签，不让它停在没选中的页签上假装选中。 */
+    const pressRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const tabsRef = useRef(tabs);
     const activeKeyRef = useRef(activeKey);
     const [ready, setReady] = useState(false);
@@ -212,8 +230,12 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
 
     const stopAnimations = useCallback(() => {
         animationTokenRef.current += 1;
-        animationsRef.current.forEach(controls => controls.stop());
-        animationsRef.current = [];
+        settlePositionRef.current.forEach(controls => controls.stop());
+        settlePositionRef.current = [];
+        settleScaleRef.current.forEach(controls => controls.stop());
+        settleScaleRef.current = [];
+        dragScaleRef.current.forEach(controls => controls.stop());
+        dragScaleRef.current = [];
         pressControlsRef.current.forEach(controls => controls.stop());
         pressControlsRef.current = [];
         animatingToRef.current = null;
@@ -226,26 +248,52 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         });
     }, []);
 
-    /** 按下膨胀成水滴：不打断正在滑的吸附位置，只胀缩放与光学强度。 */
-    const inflatePill = useCallback(() => {
-        if (calm) return;
-        pressControlsRef.current.forEach(controls => controls.stop());
-        pressControlsRef.current = [
-            animate(pillScaleY, PRESS_SCALE_Y, SCALE_SPRING),
-            animate(pillScaleX, PRESS_SCALE_X, SCALE_SPRING),
-            animate(pillInflate, 1, SCALE_SPRING),
-        ];
-        setPillMoving(true);
-    }, [calm, pillInflate, pillScaleX, pillScaleY]);
+    const paintLabelHighlight = useCallback((pill: { left: number; width: number }) => {
+        geometriesRef.current.forEach((geometry, index) => {
+            const label = labelRefs.current[index];
+            if (!label) return;
+            // disabled 页签不吸、也不该看起来被选中，高亮封顶。
+            const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
+            label.style.color = slidingTabLabelColor(isDaylight, weight);
+            // 泡内放大感：被胶囊覆盖越多的标签文字放得越大（参考液态玻璃泡
+            // 内图标文字放大、泡外正常），拖动中随覆盖比例连续变化。
+            label.style.transform = `scale(${1 + 0.18 * weight})`;
+        });
+    }, [isDaylight]);
 
-    /** 没进拖动就松手/取消/转竖滑：水滴果冻回弹收缩，收完再清 moving
-     *  （当前页签不在滑动组时胶囊靠 moving 显示，提前清会瞬间消失）。 */
-    const deflatePill = useCallback(() => {
+    /** 按下膨胀成水滴，落点就是按下的页签：先同步作废正在滑的吸附
+     *  （stopAnimations 递增 token 并清 animatingToRef，旧吸附的完成
+     *  回调作废、缩放被 stop 也不会让完成判定悬空卡住），胶囊直接落
+     *  到落点页签几何再胀缩放与光学强度。按未选中页签时水滴在落点
+     *  预览，当前页签不在滑动组时也只在落点显示、不冒假位置。 */
+    const inflatePill = useCallback((geometry: SlidingTabGeometry, pressScaleY: number) => {
+        stopAnimations();
+        pillLeft.set(geometry.left);
+        pillWidth.set(geometry.width);
+        paintLabelHighlight(geometry);
+        setPillMoving(true);
         if (calm) {
             pillScaleX.set(1);
             pillScaleY.set(1);
             pillInflate.set(0);
-            setPillMoving(false);
+            return;
+        }
+        pressControlsRef.current = [
+            animate(pillScaleY, pressScaleY, SCALE_SPRING),
+            animate(pillScaleX, PRESS_SCALE_X, SCALE_SPRING),
+            animate(pillInflate, 1, SCALE_SPRING),
+        ];
+    }, [calm, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations]);
+
+    /** 水滴果冻回弹收缩，收完再清 moving（当前页签不在滑动组时胶囊靠
+     *  moving 显示，提前清会瞬间消失）。keepMoving 给 calm 模式等 click
+     *  切页用：同步清 moving 会让胶囊在 click 到达前闪没一帧。 */
+    const deflatePill = useCallback((options?: { keepMoving?: boolean }) => {
+        if (calm) {
+            pillScaleX.set(1);
+            pillScaleY.set(1);
+            pillInflate.set(0);
+            if (!options?.keepMoving) setPillMoving(false);
             return;
         }
         pressControlsRef.current.forEach(controls => controls.stop());
@@ -262,19 +310,6 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             setPillMoving(false);
         });
     }, [calm, pillInflate, pillScaleX, pillScaleY]);
-
-    const paintLabelHighlight = useCallback((pill: { left: number; width: number }) => {
-        geometriesRef.current.forEach((geometry, index) => {
-            const label = labelRefs.current[index];
-            if (!label) return;
-            // disabled 页签不吸、也不该看起来被选中，高亮封顶。
-            const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
-            label.style.color = slidingTabLabelColor(isDaylight, weight);
-            // 泡内放大感：被胶囊覆盖越多的标签文字放得越大（参考液态玻璃泡
-            // 内图标文字放大、泡外正常），拖动中随覆盖比例连续变化。
-            label.style.transform = `scale(${1 + 0.18 * weight})`;
-        });
-    }, [isDaylight]);
 
     /** 胶囊滑到某个页签几何；calm 时直接落位。停稳后重测对齐。 */
     const settlePill = useCallback((geometry: SlidingTabGeometry, targetKey: LibraryHomeTabKey | null) => {
@@ -296,18 +331,30 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         const token = animationTokenRef.current;
         animatingToRef.current = targetKey;
         setPillMoving(true);
-        const controls = [
+        const positionControls = [
             animate(pillLeft, geometry.left, { ...SPRING, onUpdate: () => paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() }) }),
             animate(pillWidth, geometry.width, SPRING),
+        ];
+        const scaleControls = [
             animate(pillScaleX, 1, SCALE_SPRING),
             animate(pillScaleY, 1, SCALE_SPRING),
             animate(pillInflate, 0, SCALE_SPRING),
         ];
-        animationsRef.current = controls;
-        void Promise.all(controls.map(control => control.then(() => undefined))).then(() => {
+        settlePositionRef.current = positionControls;
+        settleScaleRef.current = scaleControls;
+        // 完成只等位置/宽度：吸附中按下会接管并 stop 掉缩放动画，被
+        // stop 的 Promise 永不 resolve，等它会让 animatingTo/moving
+        // 永远清不掉（见模型 waitForSettlePosition）。
+        void waitForSettlePosition({
+            positionControls: positionControls.map(control => control.then(() => undefined)),
+            scaleControls: scaleControls.map(control => control.then(() => undefined)),
+        }).then(() => {
             if (animationTokenRef.current !== token) return;
-            animationsRef.current = [];
+            settlePositionRef.current = [];
             animatingToRef.current = null;
+            // 按下 session 还在（落点水滴由 session 管）时不抢位置/标签/
+            // moving，松手处置会收尾；这里只清吸附标记防卡住。
+            if (dragRef.current) return;
             // 停稳重测对齐：动画用的几何是快照，daylight 下新当前页签
             // font-bold 撑宽、或动画期间尺寸变化，都会让快照差几像素。
             pendingRemeasureRef.current = false;
@@ -323,6 +370,21 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             setPillMoving(false);
         });
     }, [calm, clearLabelHighlight, measure, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations]);
+
+    /** 按下预览没变成选择（取消/转竖滑/在落点外松手）时把胶囊收回：
+     *  当前页签在滑动组就弹簧滑回它，不在组就在落点收缩后隐藏，
+     *  不停在没选中的页签上假装选中。 */
+    const restorePillAfterPress = useCallback(() => {
+        // 按最新 activeKey 查几何（安全网定时器触发时页签顺序可能已变）。
+        const geometries = measure();
+        const currentIndex = tabsRef.current.findIndex(tab => tab.key === activeKeyRef.current);
+        const geometry = currentIndex >= 0 ? geometries.at(currentIndex) : undefined;
+        if (geometry) {
+            settlePill(geometry, activeKeyRef.current);
+            return;
+        }
+        deflatePill();
+    }, [deflatePill, measure, settlePill]);
 
     // 首帧落位与 activeKey 外部变化（轻点、Tab 循环、方向键）时滑过去；
     // 拖动吸附自己驱动的那段动画不重复驱动。页签集合/文案变化只重新测量：
@@ -345,7 +407,12 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             lastActiveKeyRef.current = activeKey;
             return;
         }
-        if (dragRef.current?.dragging) return;
+        // 按下/拖动 session 期间胶囊位置归手指与落点管，外部变化不抢；
+        // 只记下最新 activeKey，松手处置按它收回或等 click 切页。
+        if (dragRef.current) {
+            lastActiveKeyRef.current = activeKey;
+            return;
+        }
         if (activeIndex < 0) {
             lastActiveKeyRef.current = activeKey;
             if (animatingToRef.current !== null) {
@@ -378,7 +445,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         const container = containerRef.current;
         if (!container || typeof ResizeObserver === 'undefined') return;
         const observer = new ResizeObserver(() => {
-            if (dragRef.current?.dragging || animatingToRef.current !== null) {
+            if (dragRef.current || animatingToRef.current !== null) {
                 pendingRemeasureRef.current = true;
                 return;
             }
@@ -417,8 +484,12 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
 
     useEffect(() => () => {
         animationTokenRef.current += 1;
-        animationsRef.current.forEach(controls => controls.stop());
+        settlePositionRef.current.forEach(controls => controls.stop());
+        settleScaleRef.current.forEach(controls => controls.stop());
+        dragScaleRef.current.forEach(controls => controls.stop());
         pressControlsRef.current.forEach(controls => controls.stop());
+        if (pressRestoreTimerRef.current !== null) clearTimeout(pressRestoreTimerRef.current);
+        pressRestoreTimerRef.current = null;
         stopScaleDecay();
         detachWindowRef.current?.();
         detachWindowRef.current = null;
@@ -430,21 +501,52 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         detachWindowRef.current = null;
     }, []);
 
+    /** 事件落点是哪个页签：读外层标记（disabled 按钮 pointer-events-none，
+     *  落点是它的外层 span，标记在外层上）；不在任何页签上返回 -1。 */
+    const tabIndexFromTarget = useCallback((target: EventTarget | null): number => {
+        const element = target instanceof Element ? target.closest('[data-sliding-tab-index]') : null;
+        const raw = element?.getAttribute('data-sliding-tab-index');
+        const index = raw === null || raw === undefined ? -1 : Number(raw);
+        return Number.isInteger(index) ? index : -1;
+    }, []);
+
     const finishDrag = useCallback((
         pointerId: number,
         cancelled: boolean,
         clientX: number,
         clientY: number,
-        options?: { suppressClick?: boolean },
+        options?: { suppressClick?: boolean; releaseIndex?: number },
     ) => {
         const session = dragRef.current;
         if (!session || session.pointerId !== pointerId) return;
         dragRef.current = null;
         detachWindowListeners();
         if (!session.dragging) {
-            // 轻点/按住松手：水滴回弹收缩；轻点的 click 随后到达切页，
-            // settlePill 会接管缩放动画，这里先收不冲突。
-            deflatePill();
+            // 没进拖动就松手，按落点与松手位置处置：
+            // - 按的是当前页签：原地回弹收缩。
+            // - 按未选中页签且在它上面松手：click 随后到达切页，先回弹
+            //   收缩、settlePill 接管；再挂安全网，click 若被抑制/没来，
+            //   400ms 后把胶囊收回当前页签，不假装选中。
+            // - 取消、或在落点外松手（没有 click）：滑回当前页签，
+            //   当前页签不在组则在落点收缩隐藏。
+            const expectClick = !cancelled && options?.releaseIndex === session.pressedIndex;
+            if (session.pressedIndex === activeIndex || expectClick) {
+                deflatePill({ keepMoving: expectClick && session.pressedIndex !== activeIndex });
+                if (expectClick && session.pressedIndex !== activeIndex) {
+                    const pressedKey = tabs.at(session.pressedIndex)?.key;
+                    const activeKeyAtRelease = activeKey;
+                    if (pressRestoreTimerRef.current !== null) clearTimeout(pressRestoreTimerRef.current);
+                    pressRestoreTimerRef.current = setTimeout(() => {
+                        pressRestoreTimerRef.current = null;
+                        if (dragRef.current || animatingToRef.current !== null) return;
+                        if (activeKeyRef.current !== activeKeyAtRelease) return;
+                        if (pressedKey !== undefined && activeKeyRef.current === pressedKey) return;
+                        restorePillAfterPress();
+                    }, 400);
+                }
+            } else {
+                restorePillAfterPress();
+            }
             return;
         }
         // 拖动松手后浏览器补发的那下 click 只挡结束位置附近、350ms 内的；
@@ -476,23 +578,16 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         }
         const targetIndex = snapIndex >= 0 ? snapIndex : activeIndex;
         if (targetIndex < 0) {
-            // 当前页签不在滑动组、又没吸到任何页签：胶囊原地收起，不滑向假目标。
+            // 当前页签不在滑动组、又没吸到任何页签：胶囊在手指处收缩
+            // 后隐藏，不滑向假目标、也不瞬间消失。
             stopAnimations();
-            pillScaleX.set(1);
-            pillScaleY.set(1);
-            pillInflate.set(0);
-            clearLabelHighlight();
-            setPillMoving(false);
+            deflatePill();
             return;
         }
         const geometry = geometries.at(targetIndex) ?? geometries.at(firstEnabledIndex) ?? geometries.at(0);
         if (!geometry) {
             stopAnimations();
-            pillScaleX.set(1);
-            pillScaleY.set(1);
-            pillInflate.set(0);
-            clearLabelHighlight();
-            setPillMoving(false);
+            deflatePill();
             return;
         }
         const targetKey = tabs.at(targetIndex)?.key ?? null;
@@ -500,7 +595,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         if (!cancelled && targetKey && targetKey !== activeKey && !tabs.at(targetIndex)?.disabledReason) {
             onSelect(targetKey, 'pointer');
         }
-    }, [activeIndex, activeKey, clearLabelHighlight, deflatePill, detachWindowListeners, firstEnabledIndex, measure, onSelect, pillInflate, pillScaleX, pillScaleY, settlePill, stopAnimations, tabs]);
+    }, [activeIndex, activeKey, deflatePill, detachWindowListeners, firstEnabledIndex, measure, onSelect, restorePillAfterPress, settlePill, stopAnimations, tabs]);
 
     const handlePointerMove = useCallback((event: PointerEvent) => {
         if (handledMoveRef.current === event) return;
@@ -542,7 +637,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (Math.abs(deltaY) > Math.abs(deltaX) && Math.abs(deltaY) > DRAG_THRESHOLD_PX) {
                 dragRef.current = null;
                 detachWindowListeners();
-                deflatePill();
+                // 转竖滑放弃：落点预览收回当前页签（不在组则收缩隐藏）。
+                restorePillAfterPress();
                 return;
             }
             if (Math.abs(deltaX) < DRAG_THRESHOLD_PX) return;
@@ -564,8 +660,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (!calm) {
                 // 按下已膨胀；stopAnimations 刚停了按下动画，这里续上纵向
                 // 膨胀与光学强度。横向拉伸在 move 里按速度直写（带平滑）。
-                animationsRef.current = [
-                    animate(pillScaleY, PRESS_SCALE_Y, SCALE_SPRING),
+                dragScaleRef.current = [
+                    animate(pillScaleY, session.pressScaleY, SCALE_SPRING),
                     animate(pillInflate, 1, SCALE_SPRING),
                 ];
             }
@@ -595,7 +691,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 scaleDecayControlsRef.current = animate(pillScaleX, PRESS_SCALE_X, SCALE_SPRING);
             }, SCALE_DECAY_DELAY_MS);
         }
-    }, [calm, deflatePill, detachWindowListeners, finishDrag, measure, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, stopAnimations, stopScaleDecay]);
+    }, [calm, detachWindowListeners, finishDrag, measure, paintLabelHighlight, pillInflate, pillLeft, pillScaleX, pillScaleY, pillWidth, restorePillAfterPress, stopAnimations, stopScaleDecay]);
 
     // window 兜底监听在 session 期间常驻：捕获前指针移出容器松手、捕获失败、
     // 窗口失焦，都能把 session 清掉、胶囊恢复，不泄漏到下一次按下。
@@ -609,7 +705,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const attachWindowListeners = useCallback(() => {
         detachWindowListeners();
         const onMove = (event: PointerEvent) => moveHandlerRef.current(event);
-        const onUp = (event: PointerEvent) => finishHandlerRef.current(event.pointerId, false, event.clientX, event.clientY);
+        const onUp = (event: PointerEvent) => finishHandlerRef.current(event.pointerId, false, event.clientX, event.clientY, { releaseIndex: tabIndexFromTarget(event.target) });
         const onCancel = (event: PointerEvent) => finishHandlerRef.current(event.pointerId, true, event.clientX, event.clientY);
         const onBlur = () => {
             const session = dragRef.current;
@@ -625,7 +721,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             window.removeEventListener('pointercancel', onCancel);
             window.removeEventListener('blur', onBlur);
         };
-    }, [detachWindowListeners]);
+    }, [detachWindowListeners, tabIndexFromTarget]);
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
         if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -641,10 +737,27 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         }
         const container = containerRef.current;
         if (!container) return;
-        measure();
+        const geometries = measure();
         pendingRemeasureRef.current = false;
         const rect = container.getBoundingClientRect();
         const scaleRatio = container.offsetWidth > 0 ? rect.width / container.offsetWidth : 1;
+        // 落点先看事件目标的页签标记，落在页签元素外（缝隙/胶囊上）时
+        // 按手指布局 x 兜底判定。disabled 或页签外：不膨胀、不建
+        // session，直接忽略这次按下（判定见模型 pressDisposition）。
+        const targetIndex = tabIndexFromTarget(event.target);
+        const pressedIndex = targetIndex >= 0
+            ? targetIndex
+            : pressedTabIndexAt(
+                pointerLayoutX(event.clientX, rect.left, scaleRatio > 0 ? scaleRatio : 1),
+                geometries,
+                PILL_INSET_X_PX,
+            );
+        if (pressDisposition(pressedIndex, geometries) === 'ignore') return;
+        const pressedGeometry = geometries.at(pressedIndex);
+        if (!pressedGeometry) return;
+        if (pressRestoreTimerRef.current !== null) clearTimeout(pressRestoreTimerRef.current);
+        pressRestoreTimerRef.current = null;
+        const pressScaleY = pressScaleYFor(container.offsetHeight);
         dragRef.current = {
             pointerId: event.pointerId,
             startClientX: event.clientX,
@@ -652,12 +765,14 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             containerLeft: rect.left,
             scaleRatio: scaleRatio > 0 ? scaleRatio : 1,
             dragging: false,
+            pressedIndex,
+            pressScaleY,
             lastClientX: event.clientX,
             lastClientY: event.clientY,
             lastTime: event.timeStamp,
         };
         attachWindowListeners();
-        inflatePill();
+        inflatePill(pressedGeometry, pressScaleY);
     };
 
     const handleLostPointerCapture = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -714,7 +829,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             style={{ touchAction: 'pan-y' }}
             onPointerDown={handlePointerDown}
             onPointerMove={event => handlePointerMove(event.nativeEvent)}
-            onPointerUp={event => finishDrag(event.pointerId, false, event.clientX, event.clientY)}
+            onPointerUp={event => finishDrag(event.pointerId, false, event.clientX, event.clientY, { releaseIndex: tabIndexFromTarget(event.target) })}
             onPointerCancel={event => finishDrag(event.pointerId, true, event.clientX, event.clientY)}
             onLostPointerCapture={handleLostPointerCapture}
             onKeyDown={handleKeyDown}
@@ -753,7 +868,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                     WebkitBackdropFilter: refraction ? undefined : 'blur(6px) saturate(1.6)',
                 }}
             />
-            {/* 水滴上层：只有 1px 细色散环与镜面高光压在文字边缘上（无
+            {/* 水滴上层：只有 0.5px 细色散环与镜面高光压在文字边缘上（无
                 backdrop、不挡点按），与底层共用同一组 transform，膨胀时
                 一起溢出底槽；静止时环淡到若有若无。 */}
             <motion.span
@@ -770,7 +885,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 <span
                     className="absolute inset-0 rounded-full"
                     style={{
-                        padding: '1px',
+                        // 0.5px 环随胶囊缩放：膨胀后纵向 0.5×1.75≈0.88px、
+                        // 横向 0.5×1.1=0.55px，按下厚度仍 ≤ 约 1px。
+                        padding: '0.5px',
                         background: isDaylight
                             ? 'linear-gradient(120deg, rgba(255, 64, 96, 0.4), rgba(255, 180, 64, 0.14) 28%, rgba(255, 255, 255, 0) 48%, rgba(64, 200, 255, 0.16) 72%, rgba(120, 90, 255, 0.4))'
                             : 'linear-gradient(120deg, rgba(255, 64, 96, 0.55), rgba(255, 180, 64, 0.2) 28%, rgba(255, 255, 255, 0) 48%, rgba(64, 200, 255, 0.22) 72%, rgba(120, 90, 255, 0.55))',
@@ -792,7 +909,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             {tabs.map((tab, index) => {
                 const isActive = tab.key === activeKey;
                 return (
-                    <span key={tab.key} title={tab.disabledReason || tab.label} className="inline-flex">
+                    <span key={tab.key} title={tab.disabledReason || tab.label} className="inline-flex" data-sliding-tab-index={index}>
                         <button
                             ref={element => {
                                 buttonRefs.current[index] = element;

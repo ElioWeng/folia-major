@@ -10,12 +10,16 @@ import {
     pillGeometryAt,
     pointerDownDisposition,
     pointerLayoutX,
+    pressDisposition,
+    pressedTabIndexAt,
+    pressScaleYFor,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
     slidingTabLabelColor,
     smoothScaleX,
     snapTabIndexAt,
     supportsSvgBackdropFilter,
+    waitForSettlePosition,
     type SlidingTabGeometry,
 } from '@/library/suites/grid/home/slidingHomeTabsModel';
 
@@ -287,6 +291,63 @@ describe('slidingTabLabelColor', () => {
     });
 });
 
+describe('pressedTabIndexAt / pressDisposition', () => {
+    // 胶囊几何内缩 4px：按钮热区 = 几何左右各加回 4。
+    it('finds the pressed tab by button hot zone, -1 outside the strip', () => {
+        expect(pressedTabIndexAt(30, tabs, 4)).toBe(0);
+        expect(pressedTabIndexAt(-3, tabs, 4)).toBe(0);
+        expect(pressedTabIndexAt(90, tabs, 4)).toBe(1);
+        expect(pressedTabIndexAt(359, tabs, 4)).toBe(4);
+        expect(pressedTabIndexAt(-10, tabs, 4)).toBe(-1);
+        expect(pressedTabIndexAt(400, tabs, 4)).toBe(-1);
+        expect(pressedTabIndexAt(30, [], 4)).toBe(-1);
+    });
+
+    it('inflates only on an enabled tab: disabled and outside presses are ignored', () => {
+        // 下标 2 是 disabled：按下不膨胀、不建 session。
+        expect(pressDisposition(2, tabs)).toBe('ignore');
+        expect(pressDisposition(-1, tabs)).toBe('ignore');
+        expect(pressDisposition(99, tabs)).toBe('ignore');
+        expect(pressDisposition(0, tabs)).toBe('inflate');
+        expect(pressDisposition(4, tabs)).toBe('inflate');
+    });
+});
+
+describe('pressScaleYFor', () => {
+    it('mobile: pill 20 / trough 29 at 1.75 overflows about 3px per side', () => {
+        // 页签条高 24：胶囊高 24-4=20，底槽高 24+5=29。
+        const scale = pressScaleYFor(24);
+        expect(scale).toBeCloseTo(1.75);
+        expect((20 * scale - 29) / 2).toBeCloseTo(3);
+    });
+
+    it('desktop: pill 24 / trough 33 at 1.625 overflows the same 3px, not more', () => {
+        const scale = pressScaleYFor(28);
+        expect(scale).toBeCloseTo(1.625);
+        expect((24 * scale - 33) / 2).toBeCloseTo(3);
+        expect(scale).toBeLessThan(pressScaleYFor(24));
+    });
+
+    it('falls back to the mobile scale without a usable height and clamps extremes', () => {
+        expect(pressScaleYFor(0)).toBe(1.75);
+        expect(pressScaleYFor(Number.NaN)).toBe(1.75);
+        expect(pressScaleYFor(8)).toBeLessThanOrEqual(1.8);
+        expect(pressScaleYFor(200)).toBeGreaterThanOrEqual(1.42);
+    });
+});
+
+describe('waitForSettlePosition', () => {
+    it('resolves on position/width alone even if stopped scale animations never resolve', async () => {
+        // 回归：吸附中按下膨胀 stop 掉吸附缩放，被 stop 的动画 Promise
+        // 永不 resolve；完成判定若等它，animatingTo/moving 永远清不掉。
+        const neverResolves = new Promise<never>(() => undefined);
+        await expect(waitForSettlePosition({
+            positionControls: [Promise.resolve(), Promise.resolve()],
+            scaleControls: [neverResolves, neverResolves, neverResolves],
+        })).resolves.toBeUndefined();
+    });
+});
+
 describe('supportsSvgBackdropFilter', () => {
     const desktopChrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
     const iphoneSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
@@ -300,6 +361,25 @@ describe('supportsSvgBackdropFilter', () => {
     it('never enables it on mobile WebKit, even if CSS.supports claims yes', () => {
         expect(supportsSvgBackdropFilter(iphoneSafari, true)).toBe(false);
         expect(supportsSvgBackdropFilter(iphoneChrome, true)).toBe(false);
+    });
+
+    it('enables it on desktop Edge and Linux Chromium', () => {
+        const windowsEdge = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0';
+        const linuxChromium = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chromium/140.0.0.0 Safari/537.36';
+        expect(supportsSvgBackdropFilter(windowsEdge, true)).toBe(true);
+        expect(supportsSvgBackdropFilter(linuxChromium, true)).toBe(true);
+    });
+
+    it('never enables it on Android / Samsung / Opera / WebView despite the Chrome token', () => {
+        const androidChrome = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+        const androidTabletChrome = 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+        const samsung = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/140.0.0.0 Mobile Safari/537.36';
+        const operaDesktop = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 OPR/114.0.0.0';
+        const operaMobile = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36 OPR/84.0.0.0';
+        const androidWebView = 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36';
+        for (const ua of [androidChrome, androidTabletChrome, samsung, operaDesktop, operaMobile, androidWebView]) {
+            expect(supportsSvgBackdropFilter(ua, true)).toBe(false);
+        }
     });
 });
 
