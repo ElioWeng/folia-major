@@ -65,6 +65,32 @@ const DRAG_SCALE_Y = 1.1;
 const DRAG_SCALE_X = 1.06;
 /** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
 const SCALE_DECAY_DELAY_MS = 80;
+/**
+ * 胶囊玻璃光学（日光/深色两套模块常量）：身份稳定，引擎不会因每渲染
+ * 新对象 wake 重绘。tintColor 两套都钉纯白：不钉时引擎从近透明底槽
+ * 推导 tint，日光下会推成黑色 8%，与宿主 CSS 兜底的白 32% 方向相反，
+ * 动/静亮度跳变还压黑字对比度；钉白后与兜底同向，深色本就一致。
+ */
+const DAYLIGHT_PILL_OPTICS = {
+    tintColor: '#ffffff',
+    borderColor: '#ffffff',
+    borderAlpha: 0.35,
+    borderWidth: 1,
+    outlineColor: '#000000',
+    outlineAlpha: 0.08,
+    outlineWidth: 1,
+    refraction: 1.15,
+};
+const DARK_PILL_OPTICS = {
+    tintColor: '#ffffff',
+    borderColor: '#ffffff',
+    borderAlpha: 0.5,
+    borderWidth: 1,
+    outlineColor: '#ffffff',
+    outlineAlpha: 0.18,
+    outlineWidth: 1,
+    refraction: 1.15,
+};
 
 type SlidingHomeTabsProps = {
     tabs: readonly LibraryHomeTabView[];
@@ -597,15 +623,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                     disabled={glassOff}
                     tint={0.08}
                     blur={2}
-                    optics={{
-                        borderColor: '#ffffff',
-                        borderAlpha: isDaylight ? 0.35 : 0.5,
-                        borderWidth: 1,
-                        outlineColor: isDaylight ? '#000000' : '#ffffff',
-                        outlineAlpha: isDaylight ? 0.08 : 0.18,
-                        outlineWidth: 1,
-                        refraction: 1.15,
-                    }}
+                    optics={isDaylight ? DAYLIGHT_PILL_OPTICS : DARK_PILL_OPTICS}
                 />
             </motion.span>
             {tabs.map((tab, index) => {

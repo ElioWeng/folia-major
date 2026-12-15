@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import type { GlassOptics } from '../liquid-glass/glass-layer';
 
 // src/components/floating-player/DockGlassLayer.tsx
@@ -36,18 +36,27 @@ type DockGlassLayerProps = {
 };
 
 /** 试点玻璃层：放宿主的第一个子节点，宿主加 data-glass-host。 */
-export const DockGlassLayer = ({ disabled = false, tint, blur = 3, optics }: DockGlassLayerProps) => (
-    <Suspense fallback={null}>
-        <GlassLayer
-            material="clear"
-            tint={tint}
-            blur={blur}
-            swell={false}
-            pull={false}
-            live={false}
-            disabled={disabled}
-            slack={{ x: 32, y: 32 }}
-            optics={{ ...DOCK_GLASS_OPTICS, ...optics }}
-        />
-    </Suspense>
-);
+export const DockGlassLayer = ({ disabled = false, tint, blur = 3, optics }: DockGlassLayerProps) => {
+    // optics 身份必须稳定：引擎 useEffect 依赖它变化就 wake 重绘，
+    // 每渲染新建合并对象会让所有调用方（播放胶囊/快捷行/面板按钮）
+    // 跟着逐帧重绘。没传 optics 直接用模块常量，传了才合并并记住。
+    const mergedOptics = useMemo(
+        () => (optics ? { ...DOCK_GLASS_OPTICS, ...optics } : DOCK_GLASS_OPTICS),
+        [optics],
+    );
+    return (
+        <Suspense fallback={null}>
+            <GlassLayer
+                material="clear"
+                tint={tint}
+                blur={blur}
+                swell={false}
+                pull={false}
+                live={false}
+                disabled={disabled}
+                slack={{ x: 32, y: 32 }}
+                optics={mergedOptics}
+            />
+        </Suspense>
+    );
+};

@@ -264,7 +264,6 @@ describe('lostPointerCaptureDisposition', () => {
     });
 });
 
-
 describe('slidingTabLabelColor', () => {
     it('dark: fades white 60% to pure white as the clear pill covers the label', () => {
         expect(slidingTabLabelColor(false, 0)).toBe('rgba(255, 255, 255, 0.600)');
