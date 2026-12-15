@@ -15,16 +15,16 @@ const SLIDING_TABS = readSource('../../../src/library/suites/grid/home/SlidingHo
 
 describe('顶部标签栏透明玻璃', () => {
     it('底槽是极低 alpha 白玻璃，没有黑底', () => {
-        expect(GRID3D).toContain('bg-white/[0.07] border border-white/[0.18]');
-        expect(GRID3D).toContain('bg-white/[0.20] border border-black/[0.08]');
+        expect(GRID3D).toContain('bg-white/[0.07] border-[0.5px] border-white/[0.18]');
+        expect(GRID3D).toContain('bg-white/[0.20] border-[0.5px] border-black/[0.08]');
         expect(GRID3D).not.toContain('bg-black/40');
         expect(GRID3D).not.toContain('bg-black/[0.08]');
         expect(GRID3D).toContain('backdrop-blur-xl backdrop-saturate-150');
     });
 
     it('最近播放同套透明玻璃，不用 lg-chip 的主题底色混色', () => {
-        expect(GRID3D).toContain('bg-white/[0.09] border border-white/[0.24] hover:bg-white/[0.16]');
-        expect(GRID3D).toContain('bg-white/[0.30] border border-black/[0.10] hover:bg-white/[0.45]');
+        expect(GRID3D).toContain('bg-white/[0.09] border-[0.5px] border-white/[0.24] hover:bg-white/[0.16]');
+        expect(GRID3D).toContain('bg-white/[0.30] border-[0.5px] border-black/[0.10] hover:bg-white/[0.45]');
         expect(GRID3D).not.toContain("liquidGlassClass('chip')");
     });
 
@@ -48,5 +48,31 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).toContain('left: (button?.offsetLeft ?? 0) + PILL_INSET_X_PX');
         expect(SLIDING_TABS).toContain('width: Math.max((button?.offsetWidth ?? 0) - PILL_INSET_X_PX * 2, 0)');
         expect(SLIDING_TABS).toContain('inset-y-[2px]');
+    });
+
+    it('描边全是发丝线：底槽/最近播放 0.5px，水滴不用粗边框', () => {
+        expect(GRID3D).not.toContain('bg-white/[0.07] border border');
+        expect(GRID3D).not.toContain('bg-white/[0.09] border border');
+        expect(GRID3D).not.toContain('bg-white/[0.20] border border');
+        expect(GRID3D).not.toContain('bg-white/[0.30] border border');
+        expect(SLIDING_TABS).toContain('inset 0 0 0 0.5px');
+        expect(SLIDING_TABS).not.toContain('border: isDaylight');
+    });
+
+    it('水滴按下膨胀溢出底槽，容器与底槽都不裁剪', () => {
+        expect(SLIDING_TABS).toContain('const PRESS_SCALE_Y = 1.42;');
+        expect(SLIDING_TABS).toContain('overflow-visible');
+        expect(GRID3D).toContain('relative z-20 overflow-visible');
+    });
+
+    it('真折射渐进增强：检测通过才挂 url() 滤镜，CSS 玻璃兜底常在', () => {
+        expect(SLIDING_TABS).toContain('supportsSvgBackdropFilter(navigator.userAgent, cssSupportsUrl)');
+        expect(SLIDING_TABS).toContain('<feDisplacementMap');
+        expect(SLIDING_TABS).toContain('<feGaussianBlur');
+        expect(SLIDING_TABS).toContain('saturate(1.5)`');
+        expect(SLIDING_TABS).toContain(": 'blur(6px) saturate(1.6)'");
+        expect(SLIDING_TABS).toContain("WebkitBackdropFilter: refraction ? undefined : 'blur(6px) saturate(1.6)'");
+        // 标签胶囊仍禁用真折射引擎，不重新挂 DockGlassLayer。
+        expect(SLIDING_TABS).not.toContain('<DockGlassLayer');
     });
 });

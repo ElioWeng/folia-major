@@ -198,12 +198,41 @@ export const lostPointerCaptureDisposition = (
 /**
  * 标签文字色随胶囊覆盖比例（weight 0–1，disabled 已在调用处封顶）渐变：
  * 胶囊是透明玻璃、底下透出页签条与页面背景，选中字不能再用不透明白胶囊
- * 时的黑字——深色下从白 60% 渐到纯白，日光下从黑 60% 渐到纯黑，alpha
- * 同步从 0.6 提到 1，覆盖越满越清晰。
+ * 时的黑字。未覆盖的基线必须与静止态未选中文字的 alpha 一致（深色白
+ * 75%、日光黑 70%，见组件 inactiveText），否则一进拖动、直写色接管的
+ * 那一帧，未选中文字会整体变暗跳一档；覆盖越满 alpha 越接近 1。
  */
 export const slidingTabLabelColor = (isDaylight: boolean, weight: number): string => {
     const clamped = clamp(weight, 0, 1);
     const channel = isDaylight ? 0 : 255;
-    const alpha = 0.6 + 0.4 * clamped;
+    const base = isDaylight ? 0.7 : 0.75;
+    const alpha = base + (1 - base) * clamped;
     return `rgba(${channel}, ${channel}, ${channel}, ${alpha.toFixed(3)})`;
+};
+
+/**
+ * 水滴透镜的 SVG backdrop 折射能不能启用：backdrop-filter: url() 在
+ * 移动端 WebKit 上支持差（可能整块不渲染或渲染成不透明），且
+ * CSS.supports 对它会报假阳性，所以双条件——CSS.supports 说支持，
+ * 且 UA 是桌面 Chromium 系（Chrome/Chromium/Edge 的 token；移动端
+ * 的 CriOS/EdgiOS 是 WebKit 内核，不算）。不满足就走 CSS 透明玻璃
+ * + 色散细描边兜底，绝不把 url() 滤镜挂上去赌渲染。
+ */
+export const supportsSvgBackdropFilter = (userAgent: string, cssSupportsUrl: boolean): boolean => (
+    cssSupportsUrl && /(?:Chrome|Chromium|Edg)\/\d/.test(userAgent)
+);
+
+/**
+ * 径向凹凸置换贴图在归一化坐标 (nx, ny ∈ [-1, 1]) 处的 R/G 通道值
+ * （0–255，128 为零位移）。凸透镜取样向中心收：位移方向指向中心、
+ * 幅度随离心距平滑增大，中心不动、边缘弯折最强，透过水滴看到的
+ * 底层边缘因此被放大弯曲。横向按胶囊长宽比压缩离心距，让弯折
+ * 跟着胶囊的圆角端走而不是正圆。组件把这张图烘成 data URL 喂给
+ * feDisplacementMap（x 通道读 R、y 通道读 G）。
+ */
+export const lensDisplacementChannels = (nx: number, ny: number): [number, number] => {
+    const radius = Math.min(Math.hypot(nx * 0.55, ny), 1);
+    const bend = 0.45 * radius * radius * (3 - 2 * radius);
+    const channel = (offset: number): number => Math.round(clamp(0.5 + offset, 0, 1) * 255);
+    return [channel(-nx * bend), channel(-ny * bend)];
 };

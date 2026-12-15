@@ -4,6 +4,7 @@ import {
     isClickBlockedByDrag,
     isPointerReleased,
     keyboardTargetIndex,
+    lensDisplacementChannels,
     lostPointerCaptureDisposition,
     pillCoverageOf,
     pillGeometryAt,
@@ -14,6 +15,7 @@ import {
     slidingTabLabelColor,
     smoothScaleX,
     snapTabIndexAt,
+    supportsSvgBackdropFilter,
     type SlidingTabGeometry,
 } from '@/library/suites/grid/home/slidingHomeTabsModel';
 
@@ -265,19 +267,67 @@ describe('lostPointerCaptureDisposition', () => {
 });
 
 describe('slidingTabLabelColor', () => {
-    it('dark: fades white 60% to pure white as the clear pill covers the label', () => {
-        expect(slidingTabLabelColor(false, 0)).toBe('rgba(255, 255, 255, 0.600)');
+    // 基线与静止态未选中文字 alpha 一致（深色 75% / 日光 70%），进拖动
+    // 直写色接管时未选中文字不变暗跳变。
+    it('dark: fades white 75% to pure white as the clear pill covers the label', () => {
+        expect(slidingTabLabelColor(false, 0)).toBe('rgba(255, 255, 255, 0.750)');
         expect(slidingTabLabelColor(false, 1)).toBe('rgba(255, 255, 255, 1.000)');
-        expect(slidingTabLabelColor(false, 0.5)).toBe('rgba(255, 255, 255, 0.800)');
+        expect(slidingTabLabelColor(false, 0.5)).toBe('rgba(255, 255, 255, 0.875)');
     });
 
-    it('daylight: fades black 60% to pure black', () => {
-        expect(slidingTabLabelColor(true, 0)).toBe('rgba(0, 0, 0, 0.600)');
+    it('daylight: fades black 70% to pure black', () => {
+        expect(slidingTabLabelColor(true, 0)).toBe('rgba(0, 0, 0, 0.700)');
         expect(slidingTabLabelColor(true, 1)).toBe('rgba(0, 0, 0, 1.000)');
+        expect(slidingTabLabelColor(true, 0.5)).toBe('rgba(0, 0, 0, 0.850)');
     });
 
     it('clamps out-of-range coverage instead of overshooting alpha', () => {
         expect(slidingTabLabelColor(false, 2)).toBe('rgba(255, 255, 255, 1.000)');
-        expect(slidingTabLabelColor(true, -1)).toBe('rgba(0, 0, 0, 0.600)');
+        expect(slidingTabLabelColor(true, -1)).toBe('rgba(0, 0, 0, 0.700)');
+    });
+});
+
+describe('supportsSvgBackdropFilter', () => {
+    const desktopChrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+    const iphoneSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    const iphoneChrome = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.0.0 Mobile/15E148 Safari/604.1';
+
+    it('enables refraction only on desktop Chromium with CSS support', () => {
+        expect(supportsSvgBackdropFilter(desktopChrome, true)).toBe(true);
+        expect(supportsSvgBackdropFilter(desktopChrome, false)).toBe(false);
+    });
+
+    it('never enables it on mobile WebKit, even if CSS.supports claims yes', () => {
+        expect(supportsSvgBackdropFilter(iphoneSafari, true)).toBe(false);
+        expect(supportsSvgBackdropFilter(iphoneChrome, true)).toBe(false);
+    });
+});
+
+describe('lensDisplacementChannels', () => {
+    it('is zero displacement (128) at the centre', () => {
+        expect(lensDisplacementChannels(0, 0)).toEqual([128, 128]);
+    });
+
+    it('bends sampling toward the centre, strongest at the rim', () => {
+        const [rightR] = lensDisplacementChannels(1, 0);
+        const [leftR] = lensDisplacementChannels(-1, 0);
+        const [, bottomG] = lensDisplacementChannels(0, 1);
+        const [, topG] = lensDisplacementChannels(0, -1);
+        expect(rightR).toBeLessThan(128);
+        expect(leftR).toBeGreaterThan(128);
+        expect(bottomG).toBeLessThan(128);
+        expect(topG).toBeGreaterThan(128);
+        // 纵向边缘弯折强于横向端部（横向按胶囊长宽比压缩离心距）。
+        expect(128 - bottomG).toBeGreaterThan(128 - rightR);
+    });
+
+    it('stays in byte range at the corners', () => {
+        for (const [nx, ny] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+            const [red, green] = lensDisplacementChannels(nx, ny);
+            expect(red).toBeGreaterThanOrEqual(0);
+            expect(red).toBeLessThanOrEqual(255);
+            expect(green).toBeGreaterThanOrEqual(0);
+            expect(green).toBeLessThanOrEqual(255);
+        }
     });
 });
