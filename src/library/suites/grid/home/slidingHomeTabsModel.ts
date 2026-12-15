@@ -194,3 +194,16 @@ export const lostPointerCaptureDisposition = (
     lostFromContainer: boolean,
     containerHasCapture: boolean,
 ): 'cancel' | 'ignore' => (lostFromContainer && !containerHasCapture ? 'cancel' : 'ignore');
+
+/**
+ * 标签文字色随胶囊覆盖比例（weight 0–1，disabled 已在调用处封顶）渐变：
+ * 胶囊是透明玻璃、底下透出页签条与页面背景，选中字不能再用不透明白胶囊
+ * 时的黑字——深色下从白 60% 渐到纯白，日光下从黑 60% 渐到纯黑，alpha
+ * 同步从 0.6 提到 1，覆盖越满越清晰。
+ */
+export const slidingTabLabelColor = (isDaylight: boolean, weight: number): string => {
+    const clamped = clamp(weight, 0, 1);
+    const channel = isDaylight ? 0 : 255;
+    const alpha = 0.6 + 0.4 * clamped;
+    return `rgba(${channel}, ${channel}, ${channel}, ${alpha.toFixed(3)})`;
+};

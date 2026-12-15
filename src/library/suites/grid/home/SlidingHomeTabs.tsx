@@ -15,6 +15,7 @@ import {
     pointerLayoutX,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
+    slidingTabLabelColor,
     smoothScaleX,
     snapTabIndexAt,
     type SlidingTabGeometry,
@@ -22,7 +23,7 @@ import {
 } from './slidingHomeTabsModel';
 
 // src/library/suites/grid/home/SlidingHomeTabs.tsx
-// 首页顶部一级页签（歌单/推荐/探索/专辑/本地…）的滑动选择：按住横向拖动时白色
+// 首页顶部一级页签（歌单/推荐/探索/专辑/本地…）的滑动选择：按住横向拖动时透明
 // 玻璃胶囊跟随手指连续移动（位置/宽度在相邻页签间插值、略放大拉伸），标签文字
 // 随胶囊覆盖比例渐变高亮，松手弹簧吸附到最近可用页签并切换；轻点与原来一样
 // 直接切换。extraTabs / Stage / Lattice / 最近播放不是页签，不进这个滑动组。
@@ -31,12 +32,18 @@ import {
 // 抓胶囊边缘拖、或吸附动画中途抓住，越过阈值接管时中心落到手指处，不回跳；
 // 按下瞬间不动，轻点行为不变。
 //
-// 玻璃取舍：胶囊静止时由 DockGlassLayer 做折射（宿主保留 CSS 白胶囊兜底，
-// WebGL 不可用外观不变）；拖动与吸附动画期间关掉玻璃层。引擎不监听宿主位移，
-// 宽度插值会逐帧触发它的 ResizeObserver，胶囊一走出 slack（32px）就要重拍
-// 背景快照（drawDom 整页区域），逐帧重拍在 iPhone 上必卡；关掉后拖动中是
-// CSS 白胶囊 + 放大拉伸，停稳再启用、只拍一次快照。代价是动/静之间玻璃
-// 质感切换一次，换拖动跟手不掉帧。
+// 玻璃取舍：胶囊静止时由 DockGlassLayer 做真折射，tint 只给 0.08（引擎默认
+// 0.6 的白雾盖就是之前不透明白的来源），透出底下页签条与背景、边缘带高光
+// 描边；宿主 CSS 兜底同样是半透明玻璃（低 alpha 底色 + backdrop-filter
+// blur/saturate + 高光描边/内阴影，含 -webkit- 前缀给 iPhone Safari），
+// WebGL 不可用或拖动中都不再是不透明白。拖动与吸附动画期间仍关掉玻璃层：
+// 引擎不监听宿主位移，宽度插值会逐帧触发它的 ResizeObserver，胶囊一走出
+// slack（32px）就要重拍背景快照（drawDom 整页区域），逐帧重拍在 iPhone
+// 上必卡；关掉后拖动中是 CSS 半透明玻璃 + 放大拉伸（标签文字在胶囊之上
+// 一层，照常清晰），停稳再启用真折射、只拍一次快照。代价是动/静之间折射
+// 质感切换一次，但透明度一致，换拖动跟手不掉帧。
+// 选中文字：透明胶囊下深色用纯白、日光用纯黑（见模型 slidingTabLabelColor），
+// 再加一层淡淡文字阴影，背景再花也读得清。
 //
 // 坐标一律用布局坐标（offsetLeft/offsetWidth，不含祖先 scale-90 的缩放），
 // 手指屏幕坐标按容器 rect 与实测缩放比（rect 宽 / offsetWidth）换算回来。
@@ -81,8 +88,6 @@ type DragSession = {
     lastClientY: number;
     lastTime: number;
 };
-
-const lerpChannel = (from: number, to: number, ratio: number): number => Math.round(from + (to - from) * ratio);
 
 export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKey, isDaylight, onSelect }) => {
     const calm = useReducedMotionFor('uiMicroMotion');
@@ -157,15 +162,12 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     }, []);
 
     const paintLabelHighlight = useCallback((pill: { left: number; width: number }) => {
-        // 未覆盖：与 navPillInactiveText 同色；全覆盖：白胶囊上的黑字。
-        const inactive = isDaylight ? [0, 0, 0, 0.6] : [255, 255, 255, 0.6];
         geometriesRef.current.forEach((geometry, index) => {
             const label = labelRefs.current[index];
             if (!label) return;
             // disabled 页签不吸、也不该看起来被选中，高亮封顶。
             const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
-            const alpha = inactive[3] + (1 - inactive[3]) * weight;
-            label.style.color = `rgba(${lerpChannel(inactive[0], 0, weight)}, ${lerpChannel(inactive[1], 0, weight)}, ${lerpChannel(inactive[2], 0, weight)}, ${alpha.toFixed(3)})`;
+            label.style.color = slidingTabLabelColor(isDaylight, weight);
         });
     }, [isDaylight]);
 
@@ -182,8 +184,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             setGlassOff(false);
             return;
         }
-        // 同步先按胶囊当前位置刷一遍标签色：新当前页签的黑字 class 已生效、
-        // 胶囊还没滑到时，不闪一帧白底外的黑字（或白胶囊上的白字）。
+        // 同步先按胶囊当前位置刷一遍标签色：新当前页签的选中字 class 已生效、
+        // 胶囊还没滑到时，不闪一帧未被覆盖却全亮的选中字。
         paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() });
         const token = animationTokenRef.current;
         animatingToRef.current = targetKey;
@@ -551,7 +553,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     };
 
     const inactiveText = isDaylight ? 'text-black/60 hover:text-black' : 'text-white/60 hover:text-white';
-    const activeText = isDaylight ? 'text-black font-bold' : 'text-black';
+    const activeText = isDaylight ? 'text-black font-bold' : 'text-white font-semibold';
     // 当前页签不在滑动组时隐藏胶囊，不假装选中；拖动/吸附中（glassOff）
     // 照常显示，给手指反馈，停稳后若仍无当前页签再隐藏。
     const pillVisible = ready && (activeIndex >= 0 || glassOff);
@@ -569,20 +571,42 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             onLostPointerCapture={handleLostPointerCapture}
             onKeyDown={handleKeyDown}
         >
-            {/* 滑动胶囊：宿主保留 CSS 白胶囊兜底，静止时玻璃层做折射（见文件头）。 */}
+            {/* 滑动胶囊：宿主 CSS 半透明玻璃兜底（拖动中/WebGL 不可用时就是它），
+                静止时玻璃层做低 tint 真折射（见文件头）。引擎接管后会把宿主的
+                底色/描边/阴影/backdrop-filter 全部放下，只剩折射画面。 */}
             <motion.span
                 aria-hidden="true"
                 data-glass-host=""
-                className="absolute inset-y-0 left-0 rounded-full bg-white shadow-sm pointer-events-none"
+                className="absolute inset-y-0 left-0 rounded-full pointer-events-none"
                 style={{
                     x: pillLeft,
                     width: pillWidth,
                     scaleX: pillScaleX,
                     scaleY: pillScaleY,
                     opacity: pillVisible ? 1 : 0,
+                    backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.32)' : 'rgba(255, 255, 255, 0.14)',
+                    border: isDaylight ? '1px solid rgba(0, 0, 0, 0.10)' : '1px solid rgba(255, 255, 255, 0.45)',
+                    boxShadow: isDaylight
+                        ? 'inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(0, 0, 0, 0.05), 0 2px 8px rgba(0, 0, 0, 0.10)'
+                        : 'inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.14), 0 2px 10px rgba(0, 0, 0, 0.28)',
+                    backdropFilter: 'blur(6px) saturate(1.6)',
+                    WebkitBackdropFilter: 'blur(6px) saturate(1.6)',
                 }}
             >
-                <DockGlassLayer disabled={glassOff} />
+                <DockGlassLayer
+                    disabled={glassOff}
+                    tint={0.08}
+                    blur={2}
+                    optics={{
+                        borderColor: '#ffffff',
+                        borderAlpha: isDaylight ? 0.35 : 0.5,
+                        borderWidth: 1,
+                        outlineColor: isDaylight ? '#000000' : '#ffffff',
+                        outlineAlpha: isDaylight ? 0.08 : 0.18,
+                        outlineWidth: 1,
+                        refraction: 1.15,
+                    }}
+                />
             </motion.span>
             {tabs.map((tab, index) => {
                 const isActive = tab.key === activeKey;
@@ -621,6 +645,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                                 // touch-action 都落在按钮上（inline 元素不吃
                                 // touch-action）。
                                 className="relative pointer-events-none"
+                                // 透明胶囊下给文字一层淡淡阴影兜底对比度，
+                                // 背景透过来再花也读得清（选中/未选中都适用）。
+                                style={{ textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.45)' : '0 1px 3px rgba(0, 0, 0, 0.5)' }}
                             >
                                 {tab.label}
                             </span>

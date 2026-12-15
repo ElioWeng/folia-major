@@ -11,6 +11,7 @@ import {
     pointerLayoutX,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
+    slidingTabLabelColor,
     smoothScaleX,
     snapTabIndexAt,
     type SlidingTabGeometry,
@@ -260,5 +261,24 @@ describe('lostPointerCaptureDisposition', () => {
         expect(lostPointerCaptureDisposition(true, false)).toBe('cancel');
         // 容器仍持有捕获时报的 lost 不是真丢失，不取消。
         expect(lostPointerCaptureDisposition(true, true)).toBe('ignore');
+    });
+});
+
+
+describe('slidingTabLabelColor', () => {
+    it('dark: fades white 60% to pure white as the clear pill covers the label', () => {
+        expect(slidingTabLabelColor(false, 0)).toBe('rgba(255, 255, 255, 0.600)');
+        expect(slidingTabLabelColor(false, 1)).toBe('rgba(255, 255, 255, 1.000)');
+        expect(slidingTabLabelColor(false, 0.5)).toBe('rgba(255, 255, 255, 0.800)');
+    });
+
+    it('daylight: fades black 60% to pure black', () => {
+        expect(slidingTabLabelColor(true, 0)).toBe('rgba(0, 0, 0, 0.600)');
+        expect(slidingTabLabelColor(true, 1)).toBe('rgba(0, 0, 0, 1.000)');
+    });
+
+    it('clamps out-of-range coverage instead of overshooting alpha', () => {
+        expect(slidingTabLabelColor(false, 2)).toBe('rgba(255, 255, 255, 1.000)');
+        expect(slidingTabLabelColor(true, -1)).toBe('rgba(0, 0, 0, 0.600)');
     });
 });

@@ -1,4 +1,5 @@
 import { Suspense, lazy } from 'react';
+import type { GlassOptics } from '../liquid-glass/glass-layer';
 
 // src/components/floating-player/DockGlassLayer.tsx
 // Liquid Glass 试点（2026-12-12，Ma 确认复制）：播放胶囊、胶囊快捷行、面板 dock 按钮
@@ -21,18 +22,32 @@ const GlassLayer = lazy(() => import('../liquid-glass/glass-layer')
 
 const DOCK_GLASS_OPTICS = { saturation: 1.5 };
 
+type DockGlassLayerProps = {
+    disabled?: boolean;
+    /**
+     * tint 覆盖比例（0 = 全透明、1 = 实色，引擎默认 0.6）。宿主想要
+     * iOS 式透明折射（如首页页签滑动胶囊）时传小值；不传保持试点原样。
+     */
+    tint?: number;
+    /** 霜化模糊 px（默认 3）。 */
+    blur?: number;
+    /** 额外光学微调（高光描边、折射强度等），与试点默认饱和度合并。 */
+    optics?: GlassOptics;
+};
+
 /** 试点玻璃层：放宿主的第一个子节点，宿主加 data-glass-host。 */
-export const DockGlassLayer = ({ disabled = false }: { disabled?: boolean }) => (
+export const DockGlassLayer = ({ disabled = false, tint, blur = 3, optics }: DockGlassLayerProps) => (
     <Suspense fallback={null}>
         <GlassLayer
             material="clear"
-            blur={3}
+            tint={tint}
+            blur={blur}
             swell={false}
             pull={false}
             live={false}
             disabled={disabled}
             slack={{ x: 32, y: 32 }}
-            optics={DOCK_GLASS_OPTICS}
+            optics={{ ...DOCK_GLASS_OPTICS, ...optics }}
         />
     </Suspense>
 );
