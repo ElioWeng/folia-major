@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+// test/unit/app/grid3DNavPillGlass.test.ts
+// 首页顶部标签栏的透明玻璃：底槽与「最近播放」不要黑底（真机反馈底槽
+// 太黑、最近播放比底槽更黑），走极低 alpha 白 + 高光描边透出背景；
+// 胶囊边框贴紧文字（内边距收紧、玻璃泡几何内缩），热区靠伪元素保留。
+
+const readSource = (relative: string): string =>
+    readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
+
+const GRID3D = readSource('../../../src/library/suites/grid/home/Grid3D.tsx');
+const SLIDING_TABS = readSource('../../../src/library/suites/grid/home/SlidingHomeTabs.tsx');
+
+describe('顶部标签栏透明玻璃', () => {
+    it('底槽是极低 alpha 白玻璃，没有黑底', () => {
+        expect(GRID3D).toContain('bg-white/[0.07] border border-white/[0.18]');
+        expect(GRID3D).toContain('bg-white/[0.20] border border-black/[0.08]');
+        expect(GRID3D).not.toContain('bg-black/40');
+        expect(GRID3D).not.toContain('bg-black/[0.08]');
+        expect(GRID3D).toContain('backdrop-blur-xl backdrop-saturate-150');
+    });
+
+    it('最近播放同套透明玻璃，不用 lg-chip 的主题底色混色', () => {
+        expect(GRID3D).toContain('bg-white/[0.09] border border-white/[0.24] hover:bg-white/[0.16]');
+        expect(GRID3D).toContain('bg-white/[0.30] border border-black/[0.10] hover:bg-white/[0.45]');
+        expect(GRID3D).not.toContain("liquidGlassClass('chip')");
+    });
+
+    it('未选中文字提 alpha 保对比，底槽带继承的文字阴影', () => {
+        expect(GRID3D).toContain('text-white/75 hover:text-white');
+        expect(SLIDING_TABS).toContain('text-white/75 hover:text-white');
+        expect(GRID3D).toContain("textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.45)' : '0 1px 3px rgba(0, 0, 0, 0.45)'");
+    });
+
+    it('胶囊贴紧文字：内边距与底槽收紧，热区靠伪元素纵向扩', () => {
+        expect(SLIDING_TABS).toContain('px-3 py-1 rounded-full');
+        expect(GRID3D).toContain('p-0.5 rounded-full');
+        expect(GRID3D).not.toContain('px-4 py-1.5');
+        expect(SLIDING_TABS).not.toContain('px-4 py-1.5');
+        expect(GRID3D).toContain("before:-inset-y-2 before:inset-x-0 before:content-['']");
+        expect(SLIDING_TABS).toContain("before:-inset-y-2 before:inset-x-0 before:content-['']");
+    });
+
+    it('玻璃泡几何在 measure 处内缩，吸附与覆盖按内缩几何走', () => {
+        expect(SLIDING_TABS).toContain('const PILL_INSET_X_PX = 4;');
+        expect(SLIDING_TABS).toContain('left: (button?.offsetLeft ?? 0) + PILL_INSET_X_PX');
+        expect(SLIDING_TABS).toContain('width: Math.max((button?.offsetWidth ?? 0) - PILL_INSET_X_PX * 2, 0)');
+        expect(SLIDING_TABS).toContain('inset-y-[2px]');
+    });
+});

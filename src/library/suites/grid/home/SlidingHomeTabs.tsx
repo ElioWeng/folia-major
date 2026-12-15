@@ -59,6 +59,11 @@ const DRAG_SCALE_Y = 1.1;
 const DRAG_SCALE_X = 1.06;
 /** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
 const SCALE_DECAY_DELAY_MS = 80;
+/** 玻璃泡比按钮热区左右各内缩这么多，边框贴紧文字（按钮 px-3 的 12px
+ *  内边距减去它，泡边离字约 8px，泡内文字放大 1.18 也不溢出）。几何在
+ *  measure 处统一内缩：泡位置/宽度插值、吸附中心（内缩后中心不变）、
+ *  覆盖比例都按内缩后的几何走，按钮热区本身不缩。 */
+const PILL_INSET_X_PX = 4;
 type SlidingHomeTabsProps = {
     tabs: readonly LibraryHomeTabView[];
     activeKey: LibraryHomeTabKey;
@@ -122,8 +127,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         const geometries = tabsRef.current.map((tab, index) => {
             const button = buttonRefs.current[index];
             return {
-                left: button?.offsetLeft ?? 0,
-                width: button?.offsetWidth ?? 0,
+                left: (button?.offsetLeft ?? 0) + PILL_INSET_X_PX,
+                width: Math.max((button?.offsetWidth ?? 0) - PILL_INSET_X_PX * 2, 0),
                 disabled: Boolean(tab.disabledReason),
             };
         });
@@ -571,7 +576,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         selectByKeyboard(next);
     };
 
-    const inactiveText = isDaylight ? 'text-black/60 hover:text-black' : 'text-white/60 hover:text-white';
+    // 底槽已改透明玻璃，未选中文字提一档 alpha 保对比（不靠加黑底槽）。
+    const inactiveText = isDaylight ? 'text-black/70 hover:text-black' : 'text-white/75 hover:text-white';
     const activeText = isDaylight ? 'text-black font-bold' : 'text-white font-semibold';
     // 当前页签不在滑动组时隐藏胶囊，不假装选中；拖动/吸附中（pillMoving）
     // 照常显示，给手指反馈，停稳后若仍无当前页签再隐藏。
@@ -593,7 +599,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             {/* 滑动胶囊：全程同一套 CSS 透明玻璃（见文件头取舍）。 */}
             <motion.span
                 aria-hidden="true"
-                className="absolute inset-y-0 left-0 rounded-full pointer-events-none"
+                className="absolute inset-y-[2px] left-0 rounded-full pointer-events-none"
                 style={{
                     x: pillLeft,
                     width: pillWidth,
@@ -636,7 +642,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                                 if (shouldSuppressClick(suppressClickRef.current, performance.now(), event.clientX, event.clientY, event.detail)) return;
                                 onSelect(tab.key, 'pointer');
                             }}
-                            className={`relative z-10 inline-flex items-center justify-center px-4 py-1.5 rounded-full text-xs md:text-sm font-medium whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-35 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${isActive ? activeText : inactiveText}`}
+                            className={`relative z-10 inline-flex items-center justify-center px-3 py-1 rounded-full text-xs md:text-sm font-medium whitespace-nowrap before:absolute before:-inset-y-2 before:inset-x-0 before:content-[''] disabled:cursor-not-allowed disabled:opacity-35 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${isActive ? activeText : inactiveText}`}
                         >
                             <span
                                 ref={element => {
