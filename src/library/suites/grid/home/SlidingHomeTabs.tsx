@@ -9,6 +9,7 @@ import {
     DEFLATE_SPRING,
     DRAG_THRESHOLD_PX,
     dropletVisible,
+    fadedLabelWeight,
     isClickBlockedBySession,
     isPointerReleased,
     keyboardTargetIndex,
@@ -19,6 +20,7 @@ import {
     PILL_EDGE_GAP_PX,
     PILL_INSET_X_PX,
     PILL_SNAP_SPRING,
+    restingHoldIndex,
     pointerLayoutX,
     PRESS_SCALE_X,
     pressDisposition,
@@ -28,7 +30,6 @@ import {
     SCALE_SPRING,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
-    slidingTabLabelBoldOpacity,
     slidingTabLabelColor,
     slidingTabLabelScale,
     smoothScaleX,
@@ -83,18 +84,19 @@ import {
 // 模型 supportsSvgBackdropFilter）；iPhone Safari 等不支持的就全透明 +
 // 色散描边兜底，url() 滤镜根本不挂，不白闪、不黑底、文字不消失。
 // 选中文字：透明胶囊下深色用纯白、日光用纯黑（见模型 slidingTabLabelColor），
-// 再加一层淡淡文字阴影，背景再花也读得清。字色、放大、字重三样都随
-// 胶囊覆盖比例连续变：字重不切选中 class（font-bold 一帧跳变、水滴
-// 滑到哪个字哪个字闪一下，还撑宽布局），而是常规/加粗两层叠放按
-// 覆盖交叉淡化（见模型 slidingTabLabelBoldOpacity），布局宽恒为
-// 常规层宽，选中切换不再改任何页签几何。
+// 再加一层淡淡文字阴影，背景再花也读得清。字重恒定单层（按钮
+// font-medium 全程不变）：切 font-bold 一帧跳变还撑宽布局，常规/加粗
+// 双层交叉淡化中段又重影发软，静态中文字体动画字重数值也只会离散
+// 取档跳变——都不用。选中强调只靠字色与放大随胶囊覆盖比例连续变
+// （放大满格 1.55 倍 + 全亮色已足够区分），布局宽恒定，选中切换
+// 不再改任何页签几何。
 //
 // 坐标一律用布局坐标（offsetLeft/offsetWidth，不含祖先 scale-90 的缩放），
 // 手指屏幕坐标按容器 rect 与实测缩放比（rect 宽 / offsetWidth）换算回来。
 // 胶囊位置/宽度/缩放走 MotionValue、标签颜色直写 DOM，拖动逐帧不进 React state。
 //
-// 几何快照会过期：字体加载/窗口变化/语言切换会改宽度（选中字重走
-// 双层淡化、不撑宽）。吸附动画停稳后重测并对齐目标页签的真实几何；动画/拖动期间
+// 几何快照会过期：字体加载/窗口变化/语言切换会改宽度（字重恒定
+// 单层、不撑宽）。吸附动画停稳后重测并对齐目标页签的真实几何；动画/拖动期间
 // ResizeObserver 的变化只记标记，拖动中下一次 move 重测、停稳时重测对齐。
 // 容器位置平移（滚动、布局推移）不触发 ResizeObserver，所以拖动中每次
 // move 都先重读容器 rect 刷新原点与缩放比再定位（先读后写，不强制重排），
@@ -138,10 +140,6 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const containerRef = useRef<HTMLDivElement>(null);
     const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
     const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
-    /** 标签常规层/加粗层：字重靠两层不透明度交叉淡化随覆盖连续变，
-     *  不切 font-weight class（离散跳变闪字，见模型注释）。 */
-    const baseLabelRefs = useRef<(HTMLSpanElement | null)[]>([]);
-    const boldLabelRefs = useRef<(HTMLSpanElement | null)[]>([]);
     const geometriesRef = useRef<SlidingTabGeometry[]>([]);
     const dragRef = useRef<DragSession | null>(null);
     /** 吸附的位置/宽度动画与缩放动画分开记：完成判定只等位置（见模型
@@ -173,6 +171,17 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     /** 按未选中页签松手、等 click 切页的安全网定时器：click 没来就把
      *  胶囊收回当前页签，不让它停在没选中的页签上假装选中。 */
     const pressRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /** 安全网期间等 click 的落点页签：胶囊已停在落点、落点字满格，
+     *  但 activeKey 还没切过来时，静止重刷按它保持满格（见模型
+     *  restingHoldIndex），不按旧 activeIndex 一帧回落。click 到达、
+     *  安全网滑回/淡出、新按下、新位置动画或 calm 直接落位接管时清掉。 */
+    const awaitingClickKeyRef = useRef<LibraryHomeTabKey | null>(null);
+    /** 无吸附收缩的标签淡出因子当前值（1 未淡、0 已落基线）：收缩
+     *  中途被打断再淡出时从当前值接着淡，不跳回满格；正常覆盖/
+     *  静止满格绘制把它复位到 1，静止全清复位到 0。 */
+    const labelFadeRef = useRef(1);
+    /** 标签淡出动画在跑：静止重刷/尺寸重对齐不中途清字抢绘制。 */
+    const labelFadingRef = useRef(false);
     const tabsRef = useRef(tabs);
     const activeKeyRef = useRef(activeKey);
     const [ready, setReady] = useState(false);
@@ -269,77 +278,60 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         dragScaleRef.current = [];
         pressControlsRef.current.forEach(controls => controls.stop());
         pressControlsRef.current = [];
+        labelFadingRef.current = false;
         animatingToRef.current = null;
         positionTargetRef.current = null;
         setShrinking(false);
         stopScaleDecay();
     }, [setShrinking, stopScaleDecay]);
 
-    /** 某个标签按覆盖比例刷字重淡化：常规层与加粗层不透明度互补，
-     *  总墨量大致恒定、感知字重随覆盖连续变，不切 font-weight。 */
-    const paintLabelWeight = useCallback((index: number, weight: number) => {
-        const boldOpacity = slidingTabLabelBoldOpacity(weight);
-        const base = baseLabelRefs.current[index];
-        const bold = boldLabelRefs.current[index];
-        if (base) base.style.opacity = String(1 - boldOpacity);
-        if (bold) bold.style.opacity = String(boldOpacity);
-    }, []);
-
-    /** 放大封顶用的实测字宽：常规层与加粗层取宽者——拉丁标签加粗层
-     *  更宽且居中溢出，只按常规层封顶会让加粗字边越过泡边。 */
-    const labelWidthAt = useCallback((index: number, label: HTMLSpanElement): number => (
-        Math.max(label.offsetWidth, boldLabelRefs.current[index]?.offsetWidth ?? 0)
-    ), []);
-
-    const clearLabelHighlight = useCallback(() => {
-        labelRefs.current.forEach((label, index) => {
-            if (label) { label.style.color = ''; label.style.transform = ''; }
-            const base = baseLabelRefs.current[index];
-            const bold = boldLabelRefs.current[index];
-            if (base) base.style.opacity = '';
-            if (bold) bold.style.opacity = '';
-        });
-    }, []);
-
-    const paintLabelHighlight = useCallback((pill: { left: number; width: number }) => {
+    /** 按胶囊覆盖比例刷每个标签的字色与放大（字重恒定单层，不刷）：
+     *  覆盖微小变化时两样都只微小变化，无台阶。 */
+    const paintLabelHighlight = useCallback((pill: { left: number; width: number }, fade = 1) => {
+        labelFadeRef.current = Math.min(1, Math.max(0, fade));
         geometriesRef.current.forEach((geometry, index) => {
             const label = labelRefs.current[index];
             if (!label) return;
-            // disabled 页签不吸、也不该看起来被选中，高亮封顶。
-            const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
+            // disabled 页签不吸、也不该看起来被选中，高亮封顶。fade
+            // 只给无吸附收缩的 departing 淡出用（见模型
+            // fadedLabelWeight），其余覆盖绘制恒为 1。
+            const weight = fadedLabelWeight(
+                pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1),
+                fade,
+            );
             label.style.color = slidingTabLabelColor(isDaylight, weight);
-            paintLabelWeight(index, weight);
             // 泡内放大感：被胶囊覆盖越多的标签文字放得越大（参考液态玻璃泡
             // 内图标文字放大、泡外正常），拖动中随覆盖比例连续变化。
             // offsetWidth 是未缩放布局宽（transform 不影响它），长标签
             // 按它封顶倍率；拖动与静止同一条公式，覆盖满格倍率一致。
-            label.style.transform = `scale(${slidingTabLabelScale(weight, labelWidthAt(index, label), PILL_EDGE_GAP_PX)})`;
+            label.style.transform = `scale(${slidingTabLabelScale(weight, label.offsetWidth, PILL_EDGE_GAP_PX)})`;
         });
-    }, [isDaylight, labelWidthAt, paintLabelWeight]);
+    }, [isDaylight]);
 
     /** 静止态标签：只给当前页签写全亮 + 按实测字宽封顶的放大，其余
      *  清 inline，免得常驻 inline 色盖掉未选中标签的 hover、或当前页签
      *  离开滑动组后残留选中样（currentIndex 为 -1 时全清）。静止 layout
-     *  effect 与 ResizeObserver 的非拖动/非动画分支共用：旋转跨 md 断点
-     *  字号 12→14、字体加载都会改字宽，静止 effect 不重跑，只对齐胶囊
-     *  不重刷倍率的话，旧封顶倍率配新字宽会让长标签越过泡边。 */
+     *  effect、ResizeObserver 的非拖动/非动画分支与动画停稳收尾共用：
+     *  停稳收尾必须同步调用它把最终样式同帧落定（见
+     *  startPositionAnimation 完成回调），不能先清 inline 再等
+     *  setPillMoving(false) 的重渲染恢复——清掉的 DOM 会先被浏览器
+     *  画一帧，选中字一帧变小变暗（真机逐帧实测的停稳闪字）。旋转跨
+     *  md 断点字号 12→14、字体加载都会改字宽，静止 effect 不重跑，
+     *  只对齐胶囊不重刷倍率的话，旧封顶倍率配新字宽会让长标签越过泡边。 */
     const paintRestingLabelHighlight = useCallback((currentIndex: number) => {
+        labelFadingRef.current = false;
+        labelFadeRef.current = currentIndex >= 0 ? 1 : 0;
         labelRefs.current.forEach((label, index) => {
             if (!label) return;
             if (index === currentIndex) {
                 label.style.color = slidingTabLabelColor(isDaylight, 1);
-                paintLabelWeight(index, 1);
-                label.style.transform = `scale(${slidingTabLabelScale(1, labelWidthAt(index, label), PILL_EDGE_GAP_PX)})`;
+                label.style.transform = `scale(${slidingTabLabelScale(1, label.offsetWidth, PILL_EDGE_GAP_PX)})`;
             } else {
                 label.style.color = '';
                 label.style.transform = '';
-                const base = baseLabelRefs.current[index];
-                const bold = boldLabelRefs.current[index];
-                if (base) base.style.opacity = '';
-                if (bold) bold.style.opacity = '';
             }
         });
-    }, [isDaylight, labelWidthAt, paintLabelWeight]);
+    }, [isDaylight]);
 
     /** 胶囊位置/宽度弹簧滑到某个页签几何（拖动吸附、轻点滑动、键盘/
      *  外部切换、取消收回共用）：从当前位置出发，velocity 是打断旧
@@ -352,7 +344,11 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         spring: PillSpring,
         velocity: { left: number; width: number },
     ) => {
-        // 同步先按胶囊当前位置刷一遍标签色/字重/放大：胶囊还没滑到
+        // 新位置动画接管（安全网滑回、click 到达重定向、外部切页、
+        // 拖动吸附）：安全网的静止保持到此为止，之后标签只按覆盖
+        // 连续过渡、停稳按目标落定，不再保持落点满格。
+        awaitingClickKeyRef.current = null;
+        // 同步先按胶囊当前位置刷一遍标签色/放大：胶囊还没滑到
         // 新当前页签时，它的字只按实际覆盖显形，不闪一帧全亮选中字。
         paintLabelHighlight({ left: pillLeft.get(), width: pillWidth.get() });
         const token = animationTokenRef.current;
@@ -380,8 +376,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             // 按下 session 还在（水滴膨胀由 session 管）时不抢位置/标签/
             // moving，松手处置会收尾；这里只清滑动标记防卡住。
             if (dragRef.current) return;
-            // 停稳重测对齐：动画用的几何是快照，daylight 下新当前页签
-            // font-bold 撑宽、或动画期间尺寸变化，都会让快照差几像素。
+            // 停稳重测对齐：动画用的几何是快照，动画期间尺寸变化
+            // （字体加载/语言切换）会让快照差几像素。
             pendingRemeasureRef.current = false;
             const geometries = measure();
             const alignKey = targetKey ?? activeKeyRef.current;
@@ -391,10 +387,16 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 pillLeft.set(aligned.left);
                 pillWidth.set(aligned.width);
             }
-            clearLabelHighlight();
+            // 最终样式与动画最后一帧同帧落定：同步按静止态刷满格
+            // （与覆盖满格的最后一帧同值），再清 moving。绝不先清
+            // inline 等重渲染的静止 effect 恢复——本回调在 Promise
+            // 微任务里同步改 DOM、setPillMoving 只排队 React 渲染，
+            // 浏览器可能先把清掉的基线小字暗色画一帧，下一帧渲染
+            // 恢复满格，就是真机停稳后约 0.2–0.3s 的一帧闪字。
+            paintRestingLabelHighlight(alignIndex);
             setPillMoving(false);
         });
-    }, [clearLabelHighlight, measure, paintLabelHighlight, pillLeft, pillWidth, setPillMoving]);
+    }, [measure, paintLabelHighlight, paintRestingLabelHighlight, pillLeft, pillWidth, setPillMoving]);
 
     /** 滑动途中目标几何变了（字体加载/语言切换改宽，长标签差
      *  1–4px）时只把位置动画重定向到新几何：带当前速度、
@@ -461,20 +463,46 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
      *  给 calm 模式等 click 切页用：同步清 moving 会让胶囊在 click 到达
      *  前闪没一帧。slow 给轻点滑动途中松手用（TAP_DEFLATE_SPRING 尾巴
      *  更长）；其余松手走 DEFLATE_SPRING 慢收，不一下缩没。 */
-    const deflatePill = useCallback((options?: { keepMoving?: boolean; slow?: boolean }) => {
+    const deflatePill = useCallback((options?: {
+        keepMoving?: boolean;
+        slow?: boolean;
+        /** 无吸附收缩（当前页签不在滑动组）：标签随收缩同步淡出到
+         *  基线，收完同帧落定静止全清，不瞬间变小变暗。 */
+        fadeLabelsToBaseline?: boolean;
+    }) => {
         if (calm) {
+            labelFadingRef.current = false;
             pillStretchX.set(1);
             pillInflate.set(0);
+            // calm 即时落定可保留，但仍同步刷静止全清再清 moving，
+            // 与非 calm 收尾同一顺序，不靠重渲染恢复。
+            if (options?.fadeLabelsToBaseline) paintRestingLabelHighlight(-1);
             setShrinking(false);
             if (!options?.keepMoving) setPillMoving(false);
             return;
         }
         pressControlsRef.current.forEach(controls => controls.stop());
+        // 非淡出收缩替换掉正在跑的淡出时一并清淡出标记，免得静止
+        // 重刷被残留标记永久挡住；淡出分支下面重新置 true。
+        if (!options?.fadeLabelsToBaseline) labelFadingRef.current = false;
         const spring = options?.slow ? TAP_DEFLATE_SPRING : DEFLATE_SPRING;
         const controls = [
             animate(pillStretchX, 1, spring),
             animate(pillInflate, 0, spring),
         ];
+        if (options?.fadeLabelsToBaseline) {
+            // 标签 departing 淡出与收缩同弹簧、同 controls 数组：
+            // 从当前淡出因子（被打断再淡时不跳回满格）连续落到 0，
+            // 权重按收缩开始时胶囊几何的覆盖算（无吸附、胶囊不动）。
+            // 新按下/拖动/滑动 stopAnimations 会连它一起停，覆盖
+            // 绘制接管；完成判定等它一起收完才清 moving。
+            const fadePill = { left: pillLeft.get(), width: pillWidth.get() };
+            labelFadingRef.current = true;
+            controls.push(animate(labelFadeRef.current, 0, {
+                ...spring,
+                onUpdate: (fade: number) => paintLabelHighlight(fadePill, fade),
+            }));
+        }
         pressControlsRef.current = controls;
         setShrinking(true);
         // 完成只认 controls 身份不认 token：位置重定向会递增 token 却不
@@ -482,11 +510,18 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         // 已被新数组替换，身份对不上也不会误清。
         void Promise.all(controls.map(control => control.then(() => undefined))).then(() => {
             if (pressControlsRef.current !== controls) return;
+            // 淡出已连续落到基线（权重 0 与基线同值）：同步刷静止
+            // 全清再清状态，静止 effect 之后重刷的也是同一全清，
+            // 没有一帧台阶。位置动画还在跑时不抢标签（覆盖绘制
+            // 管），只清 shrinking。
+            if (options?.fadeLabelsToBaseline && !dragRef.current && animatingToRef.current === null) {
+                paintRestingLabelHighlight(-1);
+            }
             setShrinking(false);
             if (dragRef.current || animatingToRef.current !== null) return;
             setPillMoving(false);
         });
-    }, [calm, pillInflate, pillStretchX, setPillMoving, setShrinking]);
+    }, [calm, paintLabelHighlight, paintRestingLabelHighlight, pillInflate, pillLeft, pillStretchX, pillWidth, setPillMoving, setShrinking]);
 
     /** 胶囊滑到某个页签几何并收缩贴合；calm 时直接落位。默认拖动
      *  松手吸附的快弹簧，轻点收回/键盘/外部切换传 TAP_SLIDE_SPRING
@@ -499,12 +534,23 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         const velocity = { left: pillLeft.getVelocity(), width: pillWidth.getVelocity() };
         stopAnimations();
         if (calm) {
-            clearLabelHighlight();
+            // calm 直接落位接管（外部/键盘切到第三页签、拖动吸附、
+            // 安全网滑回）：落位前先清安全网保持，与非 calm 由
+            // startPositionAnimation 清同一语义。不清的话落位后
+            // 静止 effect 按 restingHoldIndex 把满格刷回旧落点，
+            // 胶囊与满格字落点不一致，尺寸/页签变化还会把胶囊
+            // 对齐回旧落点。
+            awaitingClickKeyRef.current = null;
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
             pillStretchX.set(1);
             pillInflate.set(0);
             pendingRemeasureRef.current = false;
+            // calm 直接落位也同步刷静止态最终样式，不先清 inline
+            // 等重渲染恢复（同 startPositionAnimation 停稳收尾）。
+            paintRestingLabelHighlight(
+                tabsRef.current.findIndex(tab => tab.key === (targetKey ?? activeKeyRef.current)),
+            );
             setPillMoving(false);
             return;
         }
@@ -523,12 +569,15 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             setShrinking(false);
         });
         startPositionAnimation(geometry, targetKey, options?.spring ?? PILL_SNAP_SPRING, velocity);
-    }, [calm, clearLabelHighlight, pillInflate, pillLeft, pillStretchX, pillWidth, setPillMoving, setShrinking, startPositionAnimation, stopAnimations]);
+    }, [calm, paintRestingLabelHighlight, pillInflate, pillLeft, pillStretchX, pillWidth, setPillMoving, setShrinking, startPositionAnimation, stopAnimations]);
 
     /** 按下预览没变成选择（取消/转竖滑/在落点外松手/click 没来）时把
      *  胶囊收回：当前页签在滑动组就以轻点慢弹簧滑回它、膨胀慢收，
      *  不在组就在落点收缩后隐藏，不停在没选中的页签上假装选中。 */
     const restorePillAfterPress = useCallback(() => {
+        // 收回开始即结束安全网保持：滑回由覆盖绘制连续过渡，组外
+        // 收缩由标签淡出接管，都不再保持落点满格。
+        awaitingClickKeyRef.current = null;
         // 按最新 activeKey 查几何（安全网定时器触发时页签顺序可能已变）。
         const geometries = measure();
         const currentIndex = tabsRef.current.findIndex(tab => tab.key === activeKeyRef.current);
@@ -537,8 +586,13 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             settlePill(geometry, activeKeyRef.current, { spring: TAP_SLIDE_SPRING, scaleSpring: TAP_DEFLATE_SPRING });
             return;
         }
-        deflatePill();
-    }, [deflatePill, measure, settlePill]);
+        // 当前页签不在滑动组、无处滑回：先停掉可能还在跑的位置
+        // 动画（安全网等满仍未停稳时），免得覆盖绘制与淡出抢标签、
+        // 停稳收尾又按落点刷满格；再原地收缩，标签同步淡出到
+        // 基线，不等收缩收完被静止态一帧清掉。
+        stopAnimations();
+        deflatePill({ fadeLabelsToBaseline: true });
+    }, [deflatePill, measure, settlePill, stopAnimations]);
 
     // 首帧落位与 activeKey 外部变化（轻点、Tab 循环、方向键）时滑过去；
     // 拖动吸附自己驱动的那段动画不重复驱动。页签集合/文案变化只重新测量：
@@ -557,6 +611,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             placedRef.current = true;
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
+            // 首帧同步刷静止态：不靠 setReady 重渲染后的静止 effect
+            // 恢复，免得挂载先画一帧基线小字暗色再跳满格。
+            paintRestingLabelHighlight(activeIndex);
             setReady(true);
             lastActiveKeyRef.current = activeKey;
             return;
@@ -569,11 +626,18 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         }
         if (activeIndex < 0) {
             lastActiveKeyRef.current = activeKey;
-            if (animatingToRef.current !== null) {
+            // 安全网等 click 期间当前页签离开滑动组：保持作废，
+            // 与滑动中离开同款同步清到无选中静止态，不残留落点满格
+            // 等安全网再处理。
+            const wasAwaitingClick = awaitingClickKeyRef.current !== null;
+            awaitingClickKeyRef.current = null;
+            if (animatingToRef.current !== null || wasAwaitingClick) {
                 stopAnimations();
                 pillStretchX.set(1);
                 pillInflate.set(0);
-                clearLabelHighlight();
+                // 当前页签离开滑动组：同步清到无选中静止态，与
+                // setPillMoving(false) 同帧落定，不留一帧中间样。
+                paintRestingLabelHighlight(-1);
                 setPillMoving(false);
             }
             // 还在滑动/收缩中（按下预览收回途中当前页签离开滑动组）：
@@ -600,11 +664,22 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             settlePill(geometry, activeKey, { spring: TAP_SLIDE_SPRING, scaleSpring: TAP_DEFLATE_SPRING });
             return;
         }
-        if (animatingToRef.current === null) {
-            pillLeft.set(geometry.left);
-            pillWidth.set(geometry.width);
+        if (animatingToRef.current === null && !labelFadingRef.current) {
+            // 安全网期间页签集合变化：胶囊保持在落点几何，不瞬间
+            // 跳回旧当前页签（标签保持落点满格，见 restingHoldIndex）；
+            // 落点已被移出组时 awaitingIndex 为 -1、回落当前页签，
+            // 静止 effect 同帧清掉保持。
+            const awaitingIndex = awaitingClickKeyRef.current === null
+                ? -1
+                : tabs.findIndex(tab => tab.key === awaitingClickKeyRef.current);
+            const holdGeometry = awaitingIndex >= 0 && awaitingIndex !== activeIndex
+                ? geometries.at(awaitingIndex)
+                : undefined;
+            const alignGeometry = holdGeometry ?? geometry;
+            pillLeft.set(alignGeometry.left);
+            pillWidth.set(alignGeometry.width);
         }
-    }, [activeIndex, activeKey, clearLabelHighlight, firstEnabledIndex, measure, pillInflate, pillLeft, pillStretchX, pillWidth, retargetPositionAnimation, setPillMoving, settlePill, stopAnimations, tabs]);
+    }, [activeIndex, activeKey, firstEnabledIndex, measure, paintRestingLabelHighlight, pillInflate, pillLeft, pillStretchX, pillWidth, retargetPositionAnimation, setPillMoving, settlePill, stopAnimations, tabs]);
 
     // 容器尺寸变化（窗口、字体加载、语言切换撑宽）后重新对齐；
     // 拖动/动画中只记标记，move 时或停稳后重测，不中途抢几何。
@@ -612,19 +687,25 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         const container = containerRef.current;
         if (!container || typeof ResizeObserver === 'undefined') return;
         const observer = new ResizeObserver(() => {
-            if (dragRef.current || animatingToRef.current !== null) {
+            if (dragRef.current || animatingToRef.current !== null || labelFadingRef.current) {
                 pendingRemeasureRef.current = true;
                 return;
             }
             const geometries = measure();
-            const geometry = (activeIndex >= 0 ? geometries.at(activeIndex) : undefined) ?? geometries.at(firstEnabledIndex) ?? geometries.at(0);
+            // 安全网期间尺寸变化也对齐/重刷落点保持，不按旧
+            // activeIndex 把胶囊与满格字一帧跳回去。
+            const awaitingIndex = awaitingClickKeyRef.current === null
+                ? -1
+                : tabsRef.current.findIndex(tab => tab.key === awaitingClickKeyRef.current);
+            const holdIndex = restingHoldIndex(activeIndex, awaitingIndex);
+            const geometry = (holdIndex >= 0 ? geometries.at(holdIndex) : undefined) ?? geometries.at(firstEnabledIndex) ?? geometries.at(0);
             if (!geometry) return;
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
             // 尺寸变化可能来自字宽变化（旋转跨 md 断点字号 12→14、
             // 字体加载）：对齐胶囊后按静止逻辑重刷当前标签倍率，封顶
             // 按新字宽重算，不让旧倍率把长标签撑出泡边。
-            paintRestingLabelHighlight(activeIndex);
+            paintRestingLabelHighlight(holdIndex);
         });
         observer.observe(container);
         return () => observer.disconnect();
@@ -634,9 +715,24 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     // style/transition，免得拖动直写被重渲染抹掉或被过渡追赶滞后），
     // 静止态在这里按当前页签几何刷一遍覆盖高亮+放大。
     useLayoutEffect(() => {
-        if (!ready || pillMoving) return;
-        paintRestingLabelHighlight(activeIndex);
-    }, [activeIndex, activeKey, paintRestingLabelHighlight, pillMoving, ready, tabs]);
+        // 位置动画/收缩淡出在跑时标签归覆盖/淡出绘制管：pillMoving
+        // 是上一渲染的值，外部切页同一提交里它还是 false，只看它会
+        // 在滑动开始同帧按新 activeIndex 刷满格、下一帧覆盖绘制又
+        // 落回去，一帧跳变。收缩结束（shrinking 翻 false）重跑本
+        // effect 落定最终静止态。
+        if (!ready || pillMoving || shrinking || animatingToRef.current !== null || labelFadingRef.current) return;
+        // 安全网期间保持落点满格（见模型 restingHoldIndex）：click
+        // 没来、滑动已停稳时不按旧 activeIndex 回落；click 到达
+        // （落点即当前）或落点移出组时清保持、按当前页签刷。
+        const awaitingIndex = awaitingClickKeyRef.current === null
+            ? -1
+            : tabs.findIndex(tab => tab.key === awaitingClickKeyRef.current);
+        const holdIndex = restingHoldIndex(activeIndex, awaitingIndex);
+        if (awaitingClickKeyRef.current !== null && holdIndex === activeIndex) {
+            awaitingClickKeyRef.current = null;
+        }
+        paintRestingLabelHighlight(holdIndex);
+    }, [activeIndex, activeKey, paintRestingLabelHighlight, pillMoving, ready, shrinking, tabs]);
 
     useEffect(() => () => {
         animationTokenRef.current += 1;
@@ -687,6 +783,13 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             // - 取消、或在落点外松手（没有 click）：滑回当前页签，
             //   当前页签不在组则在落点收缩隐藏。
             const expectClick = !cancelled && options?.releaseIndex === session.pressedIndex;
+            if (expectClick && session.pressedIndex !== activeIndex) {
+                // 安全网保持从松手起算：滑动/收缩先停稳、click 还没
+                // 来时，静止重刷保持落点满格，不一帧回落旧页签满格
+                // （见模型 restingHoldIndex）。click 到达、安全网
+                // 收回或新按下时清掉。
+                awaitingClickKeyRef.current = tabs.at(session.pressedIndex)?.key ?? null;
+            }
             if (session.pressedIndex === activeIndex || expectClick) {
                 // 滑动还在途中就松手：膨胀慢收（TAP_DEFLATE 尾巴更长），
                 // 滑到落点附近才贴合；已停稳（按住到滑完）走 DEFLATE
@@ -753,15 +856,16 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         const targetIndex = snapIndex >= 0 ? snapIndex : activeIndex;
         if (targetIndex < 0) {
             // 当前页签不在滑动组、又没吸到任何页签：胶囊在手指处收缩
-            // 后隐藏，不滑向假目标、也不瞬间消失。
+            // 后隐藏，不滑向假目标、也不瞬间消失；标签随收缩同步
+            // 淡出到基线，不等收完一帧清字。
             stopAnimations();
-            deflatePill();
+            deflatePill({ fadeLabelsToBaseline: true });
             return;
         }
         const geometry = geometries.at(targetIndex) ?? geometries.at(firstEnabledIndex) ?? geometries.at(0);
         if (!geometry) {
             stopAnimations();
-            deflatePill();
+            deflatePill({ fadeLabelsToBaseline: true });
             return;
         }
         const targetKey = tabs.at(targetIndex)?.key ?? null;
@@ -931,6 +1035,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         if (!pressedGeometry || !pressedKey) return;
         if (pressRestoreTimerRef.current !== null) clearTimeout(pressRestoreTimerRef.current);
         pressRestoreTimerRef.current = null;
+        awaitingClickKeyRef.current = null;
         dragRef.current = {
             pointerId: event.pointerId,
             startClientX: event.clientX,
@@ -990,8 +1095,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
 
     // 底槽已改透明玻璃，未选中文字提一档 alpha 保对比（不靠加黑底槽）。
     // 按钮字色/字重 class 全程恒定、不随选中切换：选中强调（全亮色、
-    // 加粗、放大）全由覆盖比例直写标签层，activeKey 一翻不再有一帧
-    // font-bold/全亮色跳变闪字。静止当前页签由 paintResting 刷满格，
+    // 放大）全由覆盖比例直写单层标签，字重恒为 font-medium，
+    // activeKey 一翻不再有一帧 font-bold/全亮色跳变闪字，也没有
+    // 双层交叉淡化的中段重影。静止当前页签由 paintResting 刷满格，
     // 未选中清 inline 回到这里的基线色（hover 提亮照常）。
     const inactiveText = isDaylight ? 'text-black/70 hover:text-black' : 'text-white/75 hover:text-white';
     // 当前页签不在滑动组时隐藏胶囊，不假装选中；拖动/吸附中（pillMoving）
@@ -1064,27 +1170,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                                 // 背景透过来再花也读得清（选中/未选中都适用）。
                                 style={{ textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.55)' : '0 1px 3px rgba(0, 0, 0, 0.55)' }}
                             >
-                                {/* 字重双层：常规层撑布局宽，加粗层绝对定位
-                                    居中叠放，两层不透明度随覆盖交叉淡化
-                                    （paintLabelWeight 直写），选中切换不
-                                    切 font-weight、不撑宽、不闪。加粗层
-                                    aria-hidden，读屏只读常规层一份。 */}
-                                <span
-                                    ref={element => {
-                                        baseLabelRefs.current[index] = element;
-                                    }}
-                                >
-                                    {tab.label}
-                                </span>
-                                <span
-                                    ref={element => {
-                                        boldLabelRefs.current[index] = element;
-                                    }}
-                                    aria-hidden
-                                    className={`absolute left-1/2 top-0 -translate-x-1/2 whitespace-nowrap opacity-0 ${isDaylight ? 'font-bold' : 'font-semibold'}`}
-                                >
-                                    {tab.label}
-                                </span>
+                                {tab.label}
                             </span>
                         </button>
                     </span>

@@ -4,6 +4,7 @@ import {
     clampPillInflateForHeight,
     DEFLATE_SPRING,
     dropletVisible,
+    fadedLabelWeight,
     isClickBlockedBySession,
     isHoverSuppressedAfterTouch,
     isPointerReleased,
@@ -21,11 +22,11 @@ import {
     MAX_PILL_INFLATE,
     PRESS_PILL_SCREEN_OVERFLOW_PX,
     pressPillHeightFor,
+    restingHoldIndex,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
     SCALE_SPRING,
     SELECTED_LABEL_SCALE,
-    slidingTabLabelBoldOpacity,
     slidingTabLabelColor,
     slidingTabLabelScale,
     smoothScaleX,
@@ -632,28 +633,19 @@ describe('supportsSvgBackdropFilter', () => {
 });
 
 describe('标签强调随覆盖连续（字闪回归）', () => {
-    // 水滴滑过标签时字色/放大/字重都只能随覆盖微小变化：任一输出
+    // 水滴滑过标签时字色/放大都只能随覆盖微小变化（字重恒定单层、
+    // 不参与强调，见模型注释）：任一输出
     // 在覆盖跨阈值时整档跳变，肉眼就是滑到哪个字哪个字闪一下。
     // 逐 0.001 步进扫满程，断言相邻输出差有界（无台阶）、单调。
     const STEP = 0.001;
 
-    it('加粗层不透明度 smoothstep：端点 0/1、单调、无跳变', () => {
-        expect(slidingTabLabelBoldOpacity(0)).toBe(0);
-        expect(slidingTabLabelBoldOpacity(0.5)).toBe(0.5);
-        expect(slidingTabLabelBoldOpacity(1)).toBe(1);
-        expect(slidingTabLabelBoldOpacity(-1)).toBe(0);
-        expect(slidingTabLabelBoldOpacity(2)).toBe(1);
-        let previous = slidingTabLabelBoldOpacity(0);
-        for (let weight = STEP; weight <= 1; weight += STEP) {
-            const current = slidingTabLabelBoldOpacity(weight);
-            expect(current).toBeGreaterThanOrEqual(previous);
-            // smoothstep 最大斜率 1.5：步进 0.001 输出至多变 0.0015。
-            expect(current - previous).toBeLessThanOrEqual(0.0016);
-            previous = current;
-        }
-    });
-
     it('字色 alpha 与放大倍率随覆盖无跳变', () => {
+        // 满格端点：全亮色 + 封顶放大（字宽 24 上限高于 1.55，满格），
+        // 停稳同步刷的静止态与动画最后一帧同值、不回落。
+        expect(slidingTabLabelColor(false, 1)).toBe('rgba(255, 255, 255, 1.000)');
+        expect(slidingTabLabelColor(true, 1)).toBe('rgba(0, 0, 0, 1.000)');
+        expect(slidingTabLabelScale(1, 24, 11)).toBe(SELECTED_LABEL_SCALE);
+        expect(slidingTabLabelScale(0, 24, 11)).toBe(1);
         const alphaOf = (color: string): number => Number(color.match(/, ([\d.]+)\)$/)?.[1]);
         for (const isDaylight of [true, false]) {
             let previousAlpha = alphaOf(slidingTabLabelColor(isDaylight, 0));
@@ -670,6 +662,49 @@ describe('标签强调随覆盖连续（字闪回归）', () => {
                 previousScale = scale;
             }
         }
+    });
+
+    it('安全网期间静止保持落点满格，不回落旧页签（restingHoldIndex）', () => {
+        // click 没来：胶囊停在落点 3、active 还是 1，静止重刷刷 3，
+        // 不把落点字清回基线、旧字刷满格一帧。
+        expect(restingHoldIndex(1, 3)).toBe(3);
+        // click 真到达：落点即当前页签，按当前刷（同值、无跳变）。
+        expect(restingHoldIndex(3, 3)).toBe(3);
+        // 没有安全网 / 落点移出页签组：按当前页签刷。
+        expect(restingHoldIndex(1, -1)).toBe(1);
+        // 当前页签不在组、安全网落点在组：保持落点。
+        expect(restingHoldIndex(-1, 2)).toBe(2);
+        expect(restingHoldIndex(-1, -1)).toBe(-1);
+    });
+
+    it('无吸附收缩标签淡出权重连续落到基线（fadedLabelWeight）', () => {
+        // 端点：淡出开始与覆盖权重同值，收完恰为 0（基线色/1 倍，
+        // 清 inline 无台阶）；越界钳制。
+        expect(fadedLabelWeight(1, 1)).toBe(1);
+        expect(fadedLabelWeight(1, 0)).toBe(0);
+        expect(fadedLabelWeight(0.4, 0.5)).toBeCloseTo(0.2);
+        expect(fadedLabelWeight(2, 2)).toBe(1);
+        expect(fadedLabelWeight(-1, 0.5)).toBe(0);
+        expect(fadedLabelWeight(0.8, -1)).toBe(0);
+        // 因子逐 0.001 步进落下时，字色 alpha 与放大相邻差有界：
+        // 收缩全程无一帧台阶，终点与基线同值。
+        const alphaOf = (color: string): number => Number(color.match(/, ([\d.]+)\)$/)?.[1]);
+        let previousAlpha = alphaOf(slidingTabLabelColor(false, fadedLabelWeight(1, 1)));
+        let previousScale = slidingTabLabelScale(fadedLabelWeight(1, 1), 24, 11);
+        for (let fade = 1 - STEP; fade >= 0; fade -= STEP) {
+            const weight = fadedLabelWeight(1, fade);
+            const alpha = alphaOf(slidingTabLabelColor(false, weight));
+            const scale = slidingTabLabelScale(weight, 24, 11);
+            expect(alpha).toBeLessThanOrEqual(previousAlpha);
+            expect(previousAlpha - alpha).toBeLessThanOrEqual(0.0011);
+            expect(scale).toBeLessThanOrEqual(previousScale);
+            expect(previousScale - scale).toBeLessThanOrEqual(0.001);
+            previousAlpha = alpha;
+            previousScale = scale;
+        }
+        expect(slidingTabLabelColor(false, fadedLabelWeight(1, 0)))
+            .toBe(slidingTabLabelColor(false, 0));
+        expect(slidingTabLabelScale(fadedLabelWeight(1, 0), 24, 11)).toBe(1);
     });
 
     it('平台行颜色 color-mix 百分比随覆盖无跳变、端点对齐 t2/t1', () => {

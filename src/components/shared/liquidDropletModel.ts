@@ -228,6 +228,14 @@ export const lostPointerCaptureDisposition = (
 ): 'cancel' | 'ignore' => (lostFromContainer && !containerHasCapture ? 'cancel' : 'ignore');
 
 /**
+ * 字重不参与选中强调：顶部页签与平台行都是恒定字重单层，只让
+ * 颜色与放大随覆盖连续变。切 font-bold class 一帧跳变还撑宽布局；
+ * 直接动画 font-weight 数值，中文静态字重（PingFang 只有离散档）
+ * 会被浏览器就近取档、覆盖过阈值整档跳；常规/加粗双层交叉淡化
+ * 中段两层字形错位重影发软。放大满格 1.55 倍 + 全亮色已足够区分
+ * 选中态，不再叠字重。
+ */
+/**
  * 标签文字色随胶囊覆盖比例（weight 0–1，disabled 已在调用处封顶）渐变：
  * 胶囊是透明玻璃、底下透出页签条与页面背景，选中字不能再用不透明白胶囊
  * 时的黑字。未覆盖的基线必须与静止态未选中文字的 alpha 一致（深色白
@@ -275,21 +283,35 @@ export const slidingTabLabelScale = (weight: number, labelWidthPx = 0, edgeGapPx
 );
 
 /**
- * 标签加粗层的不透明度随胶囊覆盖比例（weight 0–1）连续变化：
- * smoothstep（两端斜率 0、中段最陡 1.5 倍），组件把常规字重与
- * 加粗字重两层叠放交叉淡化（常规层 1 − 本值、加粗层本值）。
- * 不能直接动画 font-weight 数值：中文静态字重（PingFang 只有
- * 100–600 离散档）会被浏览器就近取档，覆盖刚过阈值字重就整档
- * 跳变、字闪一下；选中 class 切 font-bold 同理一帧跳变且撑宽
- * 布局。双层淡化不改布局宽（加粗层绝对定位居中），覆盖微小
- * 变化时不透明度只微小变化，无台阶。
+ * 静止态该刷满格的标签下标：轻点未选中页签松手、等 click 切页的
+ * 安全网期间，胶囊已停在落点、落点字已满格，但 activeIndex 还是
+ * 旧页签——静止重刷按 activeIndex 写会把落点字一帧清回基线、旧字
+ * 一帧满格，安全网滑回时再跳一次。安全网期间（awaitingIndex 是
+ * 落点下标、且与 activeIndex 不同）静止态保持落点满格；click 真
+ * 到达（两者相同）、落点被移出页签组（awaitingIndex 为 -1）或没有
+ * 安全网时才按 activeIndex 刷。滑回/切页的连续过渡由位置动画的
+ * 覆盖绘制接管，不靠静止重刷跳变。
  */
+export const restingHoldIndex = (activeIndex: number, awaitingIndex: number): number => (
+    awaitingIndex >= 0 && awaitingIndex !== activeIndex ? awaitingIndex : activeIndex
+);
+
+/**
+ * 无吸附收缩（当前页签不在滑动组、按下预览取消/拖动取消）时标签
+ * 的 departing 权重：覆盖权重乘淡出因子（1→0 与收缩同弹簧），
+ * 字色与放大随收缩同步连续落到基线。不能等收缩收完再由静止态
+ * 一帧清 inline——满格大字会瞬间变小变暗。因子与覆盖都钳在
+ * 0–1，终点权重恰为 0，与基线色/1 倍放大同值，清 inline 无台阶。
+ */
+export const fadedLabelWeight = (weight: number, fade: number): number => (
+    clamp(weight, 0, 1) * clamp(fade, 0, 1)
+);
+
+/** smoothstep（两端斜率 0、中段最陡 1.5 倍）：下限/淡出过渡共用。 */
 const smoothstep = (value: number): number => {
     const clamped = clamp(value, 0, 1);
     return clamped * clamped * (3 - 2 * clamped);
 };
-
-export const slidingTabLabelBoldOpacity = (weight: number): number => smoothstep(weight);
 
 /**
  * 登录窗口横排平台行内容色随胶囊覆盖比例（weight 0–1，off 已在

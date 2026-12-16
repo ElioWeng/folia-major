@@ -259,13 +259,15 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
                     </>
                 ) : (
                     // 内容整体（图标+名字+头像）随水滴覆盖放大，transform
-                    // 由控制器直写；不作落点，落点统一是行本身。
+                    // 由控制器直写；不作落点，落点统一是行本身。名字
+                    // 恒 font-medium 单层（与竖列同档），选中强调只靠
+                    // 颜色与放大随覆盖连续变，不切字重闪字。
                     <span
                         ref={element => { droplet.contentRef(index, element); }}
                         className="pointer-events-none flex min-w-0 items-center gap-2"
                     >
                         <PlatformMark providerId={row.providerId} label={name} size={22} ranOut={status === 'ran-out'} />
-                        <span className="min-w-0 truncate text-[13px]">{name}</span>
+                        <span className="min-w-0 truncate text-[13px] font-medium">{name}</span>
                         {status === 'signed-in' && row.user && <AccountPicture user={row.user} size={18} />}
                     </span>
                 )}

@@ -208,7 +208,7 @@ describe('顶部标签栏透明玻璃', () => {
         expect(MODEL).toContain('export const PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;');
         expect(SLIDING_TABS).toContain('px-3 py-1 rounded-full');
         // 拖动直写与静止共用函数两处都传实测字宽 + 泡边距离。
-        const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), labelWidthAt\(index, label\), PILL_EDGE_GAP_PX\)/g) ?? [];
+        const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), label\.offsetWidth, PILL_EDGE_GAP_PX\)/g) ?? [];
         expect(capped).toHaveLength(2);
         // 没有不带字宽的裸调用（那会绕过封顶、长标签溢出泡边）。
         expect(SLIDING_TABS).not.toContain('slidingTabLabelScale(weight)');
@@ -221,26 +221,113 @@ describe('顶部标签栏透明玻璃', () => {
         // 字宽会让长标签越过泡边（审查实测约 1.83px）。
         const roStart = SLIDING_TABS.indexOf('new ResizeObserver');
         const roBody = SLIDING_TABS.slice(roStart, SLIDING_TABS.indexOf('observer.observe(container);', roStart));
-        // 拖动/动画中只记标记，不中途抢几何与标签。
-        expect(roBody).toContain('if (dragRef.current || animatingToRef.current !== null)');
+        // 拖动/动画/标签淡出中只记标记，不中途抢几何与标签。
+        expect(roBody).toContain('if (dragRef.current || animatingToRef.current !== null || labelFadingRef.current)');
         expect(roBody).toContain('pendingRemeasureRef.current = true;');
-        // 非拖动/非动画分支：先对齐胶囊，再按静止逻辑重刷当前标签。
+        // 非拖动/非动画分支：先对齐胶囊，再按静止逻辑重刷保持下标
+        // （安全网期间是落点、平时是当前页签，见 restingHoldIndex）。
+        expect(roBody).toContain('const holdIndex = restingHoldIndex(activeIndex, awaitingIndex);');
         expect(roBody.indexOf('pillWidth.set(geometry.width);'))
-            .toBeLessThan(roBody.indexOf('paintRestingLabelHighlight(activeIndex);'));
-        // 静止 layout effect 与 RO 共用同一函数，不各写一份倍率逻辑。
-        const calls = SLIDING_TABS.match(/paintRestingLabelHighlight\(activeIndex\);/g) ?? [];
-        expect(calls).toHaveLength(2);
+            .toBeLessThan(roBody.indexOf('paintRestingLabelHighlight(holdIndex);'));
+        // 静止 layout effect 与 RO 共用保持下标、首帧落位刷当前页签，
+        // 三处共用同一函数，不各写一份倍率逻辑。
+        const holdCalls = SLIDING_TABS.match(/paintRestingLabelHighlight\(holdIndex\);/g) ?? [];
+        expect(holdCalls).toHaveLength(2);
+        const activeCalls = SLIDING_TABS.match(/paintRestingLabelHighlight\(activeIndex\);/g) ?? [];
+        expect(activeCalls).toHaveLength(1);
     });
 
-    it('字重双层交叉淡化随覆盖连续变，选中不切 font-weight class 闪字', () => {
+    it('字重恒定单层：无双层交叉淡化，选中只靠字色与放大随覆盖连续变', () => {
         // 按钮 class 恒定基线色/字重，activeKey 翻转无一帧跳变。
         expect(SLIDING_TABS).not.toContain('isActive ? activeText');
-        expect(SLIDING_TABS).not.toContain('font-bold\' : \'text-white font-semibold');
-        // 加粗层绝对定位居中叠放、aria-hidden，淡化由覆盖直写。
-        expect(SLIDING_TABS).toContain('absolute left-1/2 top-0 -translate-x-1/2 whitespace-nowrap opacity-0');
-        expect(SLIDING_TABS).toContain('slidingTabLabelBoldOpacity(weight)');
-        expect(SLIDING_TABS).toContain('paintLabelWeight(index, weight);');
-        expect(SLIDING_TABS).toContain('paintLabelWeight(index, 1);');
+        expect(SLIDING_TABS).toContain('font-medium whitespace-nowrap');
+        // 双层淡化已删：无加粗层叠放、无两层 refs、无淡化模型函数
+        // （中段重影发软）；标签只渲染一份文字。
+        expect(SLIDING_TABS).not.toContain('absolute left-1/2 top-0 -translate-x-1/2');
+        expect(SLIDING_TABS).not.toContain('baseLabelRefs');
+        expect(SLIDING_TABS).not.toContain('boldLabelRefs');
+        expect(SLIDING_TABS).not.toContain('paintLabelWeight');
+        expect(MODEL).not.toContain('slidingTabLabelBoldOpacity');
+        // 字色与放大仍随覆盖直写（连续性数值断言在 slidingHomeTabs 单测）。
+        expect(SLIDING_TABS).toContain('label.style.color = slidingTabLabelColor(isDaylight, weight);');
+        expect(SLIDING_TABS).toContain('label.style.color = slidingTabLabelColor(isDaylight, 1);');
+    });
+
+    it('停稳收尾同步落定最终样式，不先清 inline 等重渲染恢复闪一帧', () => {
+        // 真机逐帧：停稳后约 0.2–0.3s 选中字一帧变小变暗。根因是
+        // 位置动画完成回调先 clearLabelHighlight 同步清 DOM、再
+        // setPillMoving(false) 排队渲染，浏览器先画清掉的基线一帧。
+        expect(SLIDING_TABS).not.toContain('clearLabelHighlight');
+        const settleStart = SLIDING_TABS.indexOf('void waitForSettlePosition({');
+        const settleBody = SLIDING_TABS.slice(settleStart, SLIDING_TABS.indexOf('const retargetPositionAnimation', settleStart));
+        // 完成回调里先同步刷静止满格、再清 moving，同帧落定；
+        // 回调内没有任何清 inline 的写法。
+        expect(settleBody.indexOf('paintRestingLabelHighlight(alignIndex);')).toBeGreaterThan(-1);
+        expect(settleBody.indexOf('paintRestingLabelHighlight(alignIndex);'))
+            .toBeLessThan(settleBody.indexOf('setPillMoving(false);'));
+        expect(settleBody).not.toContain("style.color = ''");
+        expect(settleBody).not.toContain("style.transform = ''");
+        // calm 直接落位与当前页签离开滑动组同样同步刷静止态。
+        expect(SLIDING_TABS).toContain('paintRestingLabelHighlight(-1);');
+        expect(SLIDING_TABS).toContain('tabsRef.current.findIndex(tab => tab.key === (targetKey ?? activeKeyRef.current))');
+    });
+
+    it('安全网期间静止保持落点满格，无吸附收缩标签同步淡出（字闪二轮回归）', () => {
+        // 问题一：轻点未选中松手等 click，滑动先停稳、click 没来时
+        // 静止 effect 按旧 activeIndex 重刷，落点字一帧回落、旧字
+        // 满格。松手起记 awaiting 落点，静止 effect 按
+        // restingHoldIndex 保持落点；动画/收缩在跑时不抢覆盖绘制。
+        expect(SLIDING_TABS).toContain('awaitingClickKeyRef.current = tabs.at(session.pressedIndex)?.key ?? null;');
+        const restingStart = SLIDING_TABS.indexOf('// 停稳时泡内选中文字保持放大');
+        const restingBody = SLIDING_TABS.slice(restingStart, SLIDING_TABS.indexOf('useEffect(() => () => {', restingStart));
+        expect(restingBody).toContain('animatingToRef.current !== null');
+        expect(restingBody).toContain('labelFadingRef.current');
+        expect(restingBody).toContain('const holdIndex = restingHoldIndex(activeIndex, awaitingIndex);');
+        expect(restingBody).toContain('paintRestingLabelHighlight(holdIndex);');
+        expect(restingBody).not.toContain('paintRestingLabelHighlight(activeIndex);');
+        // 保持的清除点：新位置动画（滑回/click 重定向/切页）、收回、
+        // 新按下都清，滑回/切页由覆盖绘制连续过渡、不靠保持跳变。
+        const clearCount = SLIDING_TABS.match(/awaitingClickKeyRef\.current = null;/g) ?? [];
+        expect(clearCount.length).toBeGreaterThanOrEqual(4);
+        // 问题二：当前页签不在组、按下预览取消/拖动取消无吸附时，
+        // 收缩完成回调只清状态、静止 effect 一帧清字。改为标签随
+        // 收缩同弹簧淡出（fadedLabelWeight），收完同帧刷静止全清
+        // 再清 moving；calm 同步全清即时落定。
+        const deflateStart = SLIDING_TABS.indexOf('const deflatePill = useCallback');
+        const deflateBody = SLIDING_TABS.slice(deflateStart, SLIDING_TABS.indexOf('const settlePill = useCallback', deflateStart));
+        expect(deflateBody).toContain('fadeLabelsToBaseline?: boolean;');
+        expect(deflateBody).toContain('animate(labelFadeRef.current, 0, {');
+        expect(deflateBody).toContain('onUpdate: (fade: number) => paintLabelHighlight(fadePill, fade),');
+        expect(deflateBody.indexOf('paintRestingLabelHighlight(-1);'))
+            .toBeLessThan(deflateBody.lastIndexOf('setPillMoving(false);'));
+        expect(SLIDING_TABS).toContain('const weight = fadedLabelWeight(');
+        // 三条无吸附路径都走淡出：组外收回、拖动无吸附目标、几何缺失。
+        const fadeCalls = SLIDING_TABS.match(/deflatePill\(\{ fadeLabelsToBaseline: true \}\);/g) ?? [];
+        expect(fadeCalls).toHaveLength(3);
+    });
+
+    it('calm 安全网期间外部/键盘切第三页签：落位前清保持，胶囊与满格同落第三页', () => {
+        // 场景：calm 下轻点未选中页签 B 松手等 click（awaiting=B、
+        // 胶囊停 B、静止保持 B 满格），click 到达前外部/键盘把
+        // activeKey 切到第三页签 C。activeKey effect 走 settlePill
+        // 落 C；非 calm 由 startPositionAnimation 清 awaiting，
+        // calm 直接落位若不清，setPillMoving(false) 后的静止
+        // effect 按 restingHoldIndex(C, B)=B 把满格刷回 B，胶囊在
+        // C、满格字在 B，页签集合/尺寸变化还会把胶囊对齐回 B。
+        // 故 calm 分支须在落位（写几何/刷静止/清 moving）之前
+        // 先清 awaiting，之后 awaitingIndex=-1、保持下标即 C。
+        expect(SLIDING_TABS).toContain('settlePill(geometry, activeKey, { spring: TAP_SLIDE_SPRING, scaleSpring: TAP_DEFLATE_SPRING })');
+        const settleStart = SLIDING_TABS.indexOf('const settlePill = useCallback');
+        const settleBody = SLIDING_TABS.slice(settleStart, SLIDING_TABS.indexOf('const restorePillAfterPress', settleStart));
+        const calmStart = settleBody.indexOf('if (calm) {');
+        const calmBody = settleBody.slice(calmStart, settleBody.indexOf('return;', calmStart));
+        expect(calmBody).toContain('awaitingClickKeyRef.current = null;');
+        expect(calmBody.indexOf('awaitingClickKeyRef.current = null;'))
+            .toBeLessThan(calmBody.indexOf('pillLeft.set(geometry.left);'));
+        expect(calmBody.indexOf('awaitingClickKeyRef.current = null;'))
+            .toBeLessThan(calmBody.indexOf('paintRestingLabelHighlight('));
+        expect(calmBody.indexOf('awaitingClickKeyRef.current = null;'))
+            .toBeLessThan(calmBody.indexOf('setPillMoving(false);'));
     });
 
     it('真折射渐进增强：检测通过才挂 url() 置换，无高斯模糊分量不糊字', () => {

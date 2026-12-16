@@ -235,6 +235,28 @@ describe('横排平台行液态玻璃', () => {
         expect(COLUMN).toContain("${tall && bright ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}");
     });
 
+    it('字重恒定单层且停稳同步落定：不先清 inline 等重渲染闪一帧', () => {
+        // 横排名字恒 font-medium 单层（钉横排那一行本身，不拿竖列
+        // 的同名 class 冒充），无加粗层/双层淡化；选中强调只靠
+        // 颜色（覆盖+下限）与放大随覆盖连续变。
+        expect(COLUMN).toContain('<span className="min-w-0 truncate text-[13px] font-medium">{name}</span>');
+        // 竖列名字同为 font-medium，两处之外再无字重 class：字重
+        // 不随 chosen/lit/bright 条件切换。
+        expect(COLUMN).toContain('text-[13px] font-medium leading-[18px]');
+        const mediumCalls = COLUMN.match(/text-\[13px\] font-medium/g) ?? [];
+        expect(mediumCalls).toHaveLength(2);
+        expect(COLUMN).not.toContain('font-bold');
+        expect(COLUMN).not.toContain('font-semibold');
+        expect(DROPLET_HOOK).not.toContain('slidingTabLabelBoldOpacity');
+        // 滑动完成回调同步 paintResting 落定最终样式后才清 moving，
+        // 与顶部页签同一条规矩：清 inline 等渲染会闪一帧基线小字。
+        const slideStart = DROPLET_HOOK.indexOf('void waitForSettlePosition({');
+        const slideBody = DROPLET_HOOK.slice(slideStart, DROPLET_HOOK.indexOf('const inflatePill', slideStart));
+        expect(slideBody.indexOf('paintResting(alignIndex);')).toBeGreaterThan(-1);
+        expect(slideBody.indexOf('paintResting(alignIndex);'))
+            .toBeLessThan(slideBody.indexOf('setMoving(false);'));
+    });
+
     it('lit 变空且水滴还在滑动/收缩：departing 淡出接管绘制，收尾不按目标写满格', () => {
         // 主对齐 effect lit 变空 moving/shrinking 分支同步 beginDeparting，
         // lastPaint 落 resting(-1)，下限 tick 按淡出重绘不盖过期形态。
