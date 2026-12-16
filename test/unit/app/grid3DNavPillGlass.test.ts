@@ -208,7 +208,7 @@ describe('顶部标签栏透明玻璃', () => {
         expect(MODEL).toContain('export const PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;');
         expect(SLIDING_TABS).toContain('px-3 py-1 rounded-full');
         // 拖动直写与静止共用函数两处都传实测字宽 + 泡边距离。
-        const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), label\.offsetWidth, PILL_EDGE_GAP_PX\)/g) ?? [];
+        const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), labelWidthAt\(index, label\), PILL_EDGE_GAP_PX\)/g) ?? [];
         expect(capped).toHaveLength(2);
         // 没有不带字宽的裸调用（那会绕过封顶、长标签溢出泡边）。
         expect(SLIDING_TABS).not.toContain('slidingTabLabelScale(weight)');
@@ -230,6 +230,17 @@ describe('顶部标签栏透明玻璃', () => {
         // 静止 layout effect 与 RO 共用同一函数，不各写一份倍率逻辑。
         const calls = SLIDING_TABS.match(/paintRestingLabelHighlight\(activeIndex\);/g) ?? [];
         expect(calls).toHaveLength(2);
+    });
+
+    it('字重双层交叉淡化随覆盖连续变，选中不切 font-weight class 闪字', () => {
+        // 按钮 class 恒定基线色/字重，activeKey 翻转无一帧跳变。
+        expect(SLIDING_TABS).not.toContain('isActive ? activeText');
+        expect(SLIDING_TABS).not.toContain('font-bold\' : \'text-white font-semibold');
+        // 加粗层绝对定位居中叠放、aria-hidden，淡化由覆盖直写。
+        expect(SLIDING_TABS).toContain('absolute left-1/2 top-0 -translate-x-1/2 whitespace-nowrap opacity-0');
+        expect(SLIDING_TABS).toContain('slidingTabLabelBoldOpacity(weight)');
+        expect(SLIDING_TABS).toContain('paintLabelWeight(index, weight);');
+        expect(SLIDING_TABS).toContain('paintLabelWeight(index, 1);');
     });
 
     it('真折射渐进增强：检测通过才挂 url() 置换，无高斯模糊分量不糊字', () => {

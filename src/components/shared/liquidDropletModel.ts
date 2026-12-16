@@ -275,6 +275,34 @@ export const slidingTabLabelScale = (weight: number, labelWidthPx = 0, edgeGapPx
 );
 
 /**
+ * 标签加粗层的不透明度随胶囊覆盖比例（weight 0–1）连续变化：
+ * smoothstep（两端斜率 0、中段最陡 1.5 倍），组件把常规字重与
+ * 加粗字重两层叠放交叉淡化（常规层 1 − 本值、加粗层本值）。
+ * 不能直接动画 font-weight 数值：中文静态字重（PingFang 只有
+ * 100–600 离散档）会被浏览器就近取档，覆盖刚过阈值字重就整档
+ * 跳变、字闪一下；选中 class 切 font-bold 同理一帧跳变且撑宽
+ * 布局。双层淡化不改布局宽（加粗层绝对定位居中），覆盖微小
+ * 变化时不透明度只微小变化，无台阶。
+ */
+export const slidingTabLabelBoldOpacity = (weight: number): number => {
+    const clamped = clamp(weight, 0, 1);
+    return clamped * clamped * (3 - 2 * clamped);
+};
+
+/**
+ * 登录窗口横排平台行内容色随胶囊覆盖比例（weight 0–1，off 已在
+ * 调用处封顶）连续插值：在 kit 主题的次要文字色 --st-t2 与主要
+ * 文字色 --st-t1 之间按比例 color-mix。不能靠 bright class 切
+ * t2/t1：lit/chosen 一翻色就整档跳（transition-colors 也只是把
+ * 跳变摊成一小段，与水滴覆盖脱钩，水滴滑到哪行哪行闪一下）。
+ * 覆盖微小变化时混合百分比只微小变化，无台阶；主题变量改值
+ * 时插值端点跟着走，不在这里抄一份颜色。
+ */
+export const platformRowLabelColor = (weight: number): string => (
+    `color-mix(in srgb, var(--st-t1) ${(clamp(weight, 0, 1) * 100).toFixed(1)}%, var(--st-t2))`
+);
+
+/**
  * 按下落点在哪个页签上：layoutX 落进页签按钮热区（胶囊几何左右各加回
  * 内缩量）才算按下那个页签，落在页签条外/缝隙返回 -1。组件优先用事件
  * 落点的 data 标记定页签（disabled 按钮 pointer-events-none、落点是它

@@ -13,6 +13,7 @@ import {
     maxSlidingTabLabelScale,
     pillCoverageOf,
     pillGeometryAt,
+    platformRowLabelColor,
     pointerDownDisposition,
     pointerLayoutX,
     pressDisposition,
@@ -24,6 +25,7 @@ import {
     shouldSuppressClick,
     SCALE_SPRING,
     SELECTED_LABEL_SCALE,
+    slidingTabLabelBoldOpacity,
     slidingTabLabelColor,
     slidingTabLabelScale,
     smoothScaleX,
@@ -625,6 +627,64 @@ describe('supportsSvgBackdropFilter', () => {
         const androidWebView = 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36';
         for (const ua of [androidChrome, androidTabletChrome, samsung, operaDesktop, operaMobile, androidWebView]) {
             expect(supportsSvgBackdropFilter(ua, true)).toBe(false);
+        }
+    });
+});
+
+describe('标签强调随覆盖连续（字闪回归）', () => {
+    // 水滴滑过标签时字色/放大/字重都只能随覆盖微小变化：任一输出
+    // 在覆盖跨阈值时整档跳变，肉眼就是滑到哪个字哪个字闪一下。
+    // 逐 0.001 步进扫满程，断言相邻输出差有界（无台阶）、单调。
+    const STEP = 0.001;
+
+    it('加粗层不透明度 smoothstep：端点 0/1、单调、无跳变', () => {
+        expect(slidingTabLabelBoldOpacity(0)).toBe(0);
+        expect(slidingTabLabelBoldOpacity(0.5)).toBe(0.5);
+        expect(slidingTabLabelBoldOpacity(1)).toBe(1);
+        expect(slidingTabLabelBoldOpacity(-1)).toBe(0);
+        expect(slidingTabLabelBoldOpacity(2)).toBe(1);
+        let previous = slidingTabLabelBoldOpacity(0);
+        for (let weight = STEP; weight <= 1; weight += STEP) {
+            const current = slidingTabLabelBoldOpacity(weight);
+            expect(current).toBeGreaterThanOrEqual(previous);
+            // smoothstep 最大斜率 1.5：步进 0.001 输出至多变 0.0015。
+            expect(current - previous).toBeLessThanOrEqual(0.0016);
+            previous = current;
+        }
+    });
+
+    it('字色 alpha 与放大倍率随覆盖无跳变', () => {
+        const alphaOf = (color: string): number => Number(color.match(/, ([\d.]+)\)$/)?.[1]);
+        for (const isDaylight of [true, false]) {
+            let previousAlpha = alphaOf(slidingTabLabelColor(isDaylight, 0));
+            let previousScale = slidingTabLabelScale(0, 56, 11);
+            for (let weight = STEP; weight <= 1; weight += STEP) {
+                const alpha = alphaOf(slidingTabLabelColor(isDaylight, weight));
+                const scale = slidingTabLabelScale(weight, 56, 11);
+                expect(alpha).toBeGreaterThanOrEqual(previousAlpha);
+                // alpha 写三位小数：步进真差至多 0.0003，取整后至多一档 0.001。
+                expect(alpha - previousAlpha).toBeLessThanOrEqual(0.0011);
+                expect(scale).toBeGreaterThanOrEqual(previousScale);
+                expect(scale - previousScale).toBeLessThanOrEqual(0.001);
+                previousAlpha = alpha;
+                previousScale = scale;
+            }
+        }
+    });
+
+    it('平台行颜色 color-mix 百分比随覆盖无跳变、端点对齐 t2/t1', () => {
+        expect(platformRowLabelColor(0)).toBe('color-mix(in srgb, var(--st-t1) 0.0%, var(--st-t2))');
+        expect(platformRowLabelColor(1)).toBe('color-mix(in srgb, var(--st-t1) 100.0%, var(--st-t2))');
+        expect(platformRowLabelColor(-1)).toBe(platformRowLabelColor(0));
+        expect(platformRowLabelColor(2)).toBe(platformRowLabelColor(1));
+        const percentOf = (color: string): number => Number(color.match(/ ([\d.]+)%/)?.[1]);
+        let previous = percentOf(platformRowLabelColor(0));
+        for (let weight = STEP; weight <= 1; weight += STEP) {
+            const current = percentOf(platformRowLabelColor(weight));
+            expect(current).toBeGreaterThanOrEqual(previous);
+            // 步进 0.001 → 百分比至多变 0.1（一位小数取整再加一档）。
+            expect(current - previous).toBeLessThanOrEqual(0.2);
+            previous = current;
         }
     });
 });

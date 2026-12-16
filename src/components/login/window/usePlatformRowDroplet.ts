@@ -14,6 +14,7 @@ import {
     lostPointerCaptureDisposition,
     pillCoverageOf,
     pillGeometryAt,
+    platformRowLabelColor,
     pointerDownDisposition,
     PILL_EDGE_GAP_PX,
     PILL_INSET_X_PX,
@@ -270,22 +271,27 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         stopScaleDecay();
     }, [setShrinking, stopScaleDecay]);
 
-    /** 内容（图标+名字整体）放大随水滴覆盖比例连续变化；off 平台封顶，
-     *  不该看起来被选中。只走 transform，不改布局、不挤邻行。 */
+    /** 内容（图标+名字整体）放大与名字色随水滴覆盖比例连续变化；
+     *  off 平台封顶，不该看起来被选中。放大只走 transform、不改
+     *  布局不挤邻行；颜色直写内容层（名字继承），不靠 bright
+     *  class 在 lit/chosen 翻转时整档跳色闪字（见模型
+     *  platformRowLabelColor）。 */
     const paintCoverage = useCallback((pill: { left: number; width: number }) => {
         geometriesRef.current.forEach((geometry, index) => {
             const content = contentRefs.current[index];
             if (!content) return;
             const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
+            content.style.color = platformRowLabelColor(weight);
             content.style.transform = `scale(${slidingTabLabelScale(weight, content.offsetWidth, PILL_EDGE_GAP_PX)})`;
         });
     }, []);
 
-    /** 静止态内容：只给高亮平台写封顶放大，其余清 inline（index 为
-     *  -1 时全清）。 */
+    /** 静止态内容：只给高亮平台写满格色 + 封顶放大，其余清 inline
+     *  回到行基线色（index 为 -1 时全清）。 */
     const paintResting = useCallback((index: number) => {
         contentRefs.current.forEach((content, at) => {
             if (!content) return;
+            content.style.color = at === index ? platformRowLabelColor(1) : '';
             content.style.transform = at === index
                 ? `scale(${slidingTabLabelScale(1, content.offsetWidth, PILL_EDGE_GAP_PX)})`
                 : '';

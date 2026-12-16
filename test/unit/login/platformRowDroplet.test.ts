@@ -95,6 +95,14 @@ describe('横排平台行液态玻璃', () => {
         expect(DROPLET_HOOK).toContain('animate(pillInflate, 1, SCALE_SPRING)');
     });
 
+    it('横排名字色随覆盖连续插值，不随 bright 翻 class 跳色闪字', () => {
+        // 控制器按覆盖直写 color-mix，静止满格、其余清 inline 回基线。
+        expect(DROPLET_HOOK).toContain('content.style.color = platformRowLabelColor(weight);');
+        expect(DROPLET_HOOK).toContain("content.style.color = at === index ? platformRowLabelColor(1) : '';");
+        // 行 class 只在竖列按 bright 翻色，横排恒基线 t2。
+        expect(COLUMN).toContain("${tall && bright ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}");
+    });
+
     it('竖列保持原高亮块与几何，登录语义不破', () => {
         expect(COLUMN).toContain('bg-[var(--st-fill2)]');
         expect(COLUMN).toContain('aria-activedescendant={lit ? `login-row-${lit.providerId}` : undefined}');
