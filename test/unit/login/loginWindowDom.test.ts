@@ -180,6 +180,37 @@ describe('the sign-in window, drawn', () => {
         expect(wheel(40, 40)).toBe(false);
     });
 
+    it('chosen 清空后横排旧行 inline 色与放大淡到清掉，不残留满格', () => {
+        const frames: FrameRequestCallback[] = [];
+        vi.stubGlobal('requestAnimationFrame', (step: FrameRequestCallback) => frames.push(step));
+        vi.stubGlobal('cancelAnimationFrame', () => { });
+        let now = performance.now();
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            const column = (chosenId: string | null): React.ReactElement => React.createElement(PlatformColumn, {
+                rows: [row('a'), row('b')], chosenId, onChoose: () => { }, lie: 'row',
+            });
+            draw(column('a'));
+            const content = place.querySelector<HTMLElement>('[data-row="a"] > span')!;
+            expect(content.style.color).toContain('100.0%');
+            expect(content.style.transform).toBe('scale(1.55)');
+            // chosen 有→无、lit 变空：departing 淡出从满格出发，
+            // 260ms 后 inline 色与放大都清掉，不无限期残留。
+            draw(column(null));
+            expect(content.style.color).toContain('100.0%');
+            now += 130;
+            frames.splice(0).forEach(step => step(now));
+            expect(content.style.color).toContain('50.0%');
+            expect(content.style.transform).not.toBe('scale(1.55)');
+            now += 200;
+            frames.splice(0).forEach(step => step(now));
+            expect(content.style.color).toBe('');
+            expect(content.style.transform).toBe('');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
     it('the link-paste row says bound when the panel says so, and no sign-in needed when it does not', () => {
         const column = (): React.ReactElement => React.createElement(PlatformColumn, {
             rows: [row('paste', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } })],

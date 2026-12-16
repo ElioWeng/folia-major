@@ -16,6 +16,7 @@ import {
     pillGeometryAt,
     platformRowChosenFloorAt,
     platformRowColorWeight,
+    platformRowDepartingColorWeight,
     platformRowLabelColor,
     PLATFORM_ROW_CHOSEN_COLOR_FLOOR,
     PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
@@ -163,6 +164,23 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         | { kind: 'resting'; index: number }
         | { kind: 'clear' }
     >({ kind: 'clear' });
+    /** 最近一次实际画到各行的颜色/放大权重，按平台 id 记（过滤让
+     *  行下标移位时也不串行）：lit 变空时 departing 淡出从这里
+     *  快照出发，不从过期形态（resting 旧行/coverage 旧位置）
+     *  重绘满格。 */
+    const lastWeightsRef = useRef(new Map<string, { color: number; scale: number }>());
+    /** lit 变空后的内容淡出：快照权重 + 起点，260ms 内颜色与
+     *  放大同步落到下限/0 并清 inline（见模型
+     *  platformRowDepartingColorWeight）。淡出期间水滴可能还在
+     *  滑动/收缩，覆盖绘制与下限 tick 都改走淡出重绘，不把旧行
+     *  盖回满格；lit 重新出现或按下后包络只作衰减下限。 */
+    const departingRef = useRef<{
+        start: number;
+        weights: Map<string, { color: number; scale: number }>;
+        /** true：lit 还空着，绘制只走淡出；false：lit 已回来/已按下，
+         *  淡出包络只作衰减下限与覆盖取大，不闪回满格。 */
+        fadingOnly: boolean;
+    } | null>(null);
     const [ready, setReadyRaw] = useState(false);
     const readyRef = useRef(false);
     const setReady = useCallback((value: boolean) => {
@@ -298,14 +316,96 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         return id === chosenIdRef.current ? PLATFORM_ROW_CHOSEN_COLOR_FLOOR : 0;
     }, []);
 
+    /** departing 淡出包络在某行的当前颜色/放大权重（快照 smoothstep
+     *  衰减到 0）；没有淡出或已淡完返回 null。lit 回来后覆盖绘制
+     *  与它取大：旧行从淡到一半的权重继续落，不被水滴覆盖一帧
+     *  盖回满格再落。 */
+    const departingEnvelope = useCallback((id: string | undefined, now: number): { color: number; scale: number } | null => {
+        const departing = departingRef.current;
+        if (!departing || !id) return null;
+        const elapsed = now - departing.start;
+        if (elapsed >= PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS) return null;
+        const snapshot = departing.weights.get(id);
+        if (!snapshot) return null;
+        return {
+            color: platformRowDepartingColorWeight(snapshot.color, 0, elapsed),
+            scale: platformRowChosenFloorAt(snapshot.scale, 0, elapsed),
+        };
+    }, []);
+
+    /** 静止态内容：高亮平台满格色 + 封顶放大；chosen 不在高亮处
+     *  时只写下限色、不放大（下限过渡中写当前值，旧 chosen 的
+     *  下限淡出也走这里）；其余清 inline 回到行基线色。index 为
+     *  -1 时没有高亮平台，下限照写；clearAll 只给切竖列用，连
+     *  下限一并清掉，竖列靠 bright + 色条标记 chosen。departing
+     *  包络未淡完时与静止权重取大，滑动先停稳也不闪。 */
+    const paintResting = useCallback((index: number, clearAll = false) => {
+        if (clearAll) departingRef.current = null;
+        else if (index >= 0 && departingRef.current) departingRef.current.fadingOnly = false;
+        lastPaintRef.current = clearAll ? { kind: 'clear' } : { kind: 'resting', index };
+        const now = performance.now();
+        contentRefs.current.forEach((content, at) => {
+            if (!content) return;
+            const id = itemsRef.current[at]?.id;
+            const floor = !clearAll && at !== index && id ? chosenFloorAt(id, now) : 0;
+            const envelope = clearAll ? null : departingEnvelope(id, now);
+            const color = Math.max(at === index ? 1 : floor, envelope?.color ?? 0);
+            const scale = Math.max(at === index ? 1 : 0, envelope?.scale ?? 0);
+            content.style.color = color > 0 ? platformRowLabelColor(color) : '';
+            content.style.transform = scale > 0
+                ? `scale(${slidingTabLabelScale(scale, content.offsetWidth, PILL_EDGE_GAP_PX)})`
+                : '';
+            if (id) lastWeightsRef.current.set(id, { color, scale });
+        });
+    }, [chosenFloorAt, departingEnvelope]);
+
+    /** lit 变空后的内容淡出重绘：颜色从快照权重淡到当前下限、
+     *  放大从快照覆盖权重淡到 0（260ms 同步，见模型
+     *  platformRowDepartingColorWeight），到点清 inline。lastPaint
+     *  同步改 resting(-1)：下限 tick 与滑动/收缩收尾再重绘也只
+     *  写下限，不按过期形态把旧行盖回满格。淡完仍留 departing
+     *  守门（fadingOnly），滑动逐帧覆盖绘制不能把满格盖回来，
+     *  直到 lit 回来或按下。 */
+    const paintDeparting = useCallback(() => {
+        const departing = departingRef.current;
+        if (!departing) return;
+        const now = performance.now();
+        const elapsed = now - departing.start;
+        if (elapsed >= PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS) {
+            paintResting(-1);
+            return;
+        }
+        lastPaintRef.current = { kind: 'resting', index: -1 };
+        contentRefs.current.forEach((content, at) => {
+            if (!content) return;
+            const id = itemsRef.current[at]?.id;
+            const snapshot = id ? departing.weights.get(id) : undefined;
+            const floor = id ? chosenFloorAt(id, now) : 0;
+            const color = platformRowDepartingColorWeight(snapshot?.color ?? 0, floor, elapsed);
+            const scale = platformRowChosenFloorAt(snapshot?.scale ?? 0, 0, elapsed);
+            content.style.color = color > 0 ? platformRowLabelColor(color) : '';
+            content.style.transform = scale > 0
+                ? `scale(${slidingTabLabelScale(scale, content.offsetWidth, PILL_EDGE_GAP_PX)})`
+                : '';
+            if (id) lastWeightsRef.current.set(id, { color, scale });
+        });
+    }, [chosenFloorAt, paintResting]);
+
     /** 内容（图标+名字整体）放大与名字色随水滴覆盖比例连续变化；
      *  off 平台覆盖封顶，不该看起来被选中。放大只走 transform、
      *  不改布局不挤邻行，且只跟覆盖：chosen 不在水滴底下时不靠
      *  放大标记。颜色直写内容层（名字继承），权重取覆盖与 chosen
      *  下限的大者（platformRowColorWeight）：水滴指向他行时 chosen
      *  色只降到下限、不与普通行无异；不靠 bright class 在
-     *  lit/chosen 翻转时整档跳色闪字（见模型 platformRowLabelColor）。 */
+     *  lit/chosen 翻转时整档跳色闪字（见模型 platformRowLabelColor）。
+     *  lit 还空着的 departing 期间，滑动逐帧覆盖绘制改走淡出：
+     *  水滴还压在旧行上也不能把满格色与放大盖回来；lit 回来后
+     *  覆盖与淡出包络取大，旧行继续落、不闪回。 */
     const paintCoverage = useCallback((pill: { left: number; width: number }) => {
+        if (departingRef.current?.fadingOnly) {
+            paintDeparting();
+            return;
+        }
         lastPaintRef.current = { kind: 'coverage', pill: { ...pill } };
         const now = performance.now();
         geometriesRef.current.forEach((geometry, index) => {
@@ -314,42 +414,29 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
             const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
             const id = itemsRef.current[index]?.id;
             const floor = id ? chosenFloorAt(id, now) : 0;
-            content.style.color = platformRowLabelColor(platformRowColorWeight(weight, floor));
-            content.style.transform = `scale(${slidingTabLabelScale(weight, content.offsetWidth, PILL_EDGE_GAP_PX)})`;
+            const envelope = departingEnvelope(id, now);
+            const color = Math.max(platformRowColorWeight(weight, floor), envelope?.color ?? 0);
+            const scale = Math.max(weight, envelope?.scale ?? 0);
+            content.style.color = platformRowLabelColor(color);
+            content.style.transform = `scale(${slidingTabLabelScale(scale, content.offsetWidth, PILL_EDGE_GAP_PX)})`;
+            if (id) lastWeightsRef.current.set(id, { color, scale });
         });
-    }, [chosenFloorAt]);
-
-    /** 静止态内容：高亮平台满格色 + 封顶放大；chosen 不在高亮处
-     *  时只写下限色、不放大（下限过渡中写当前值，旧 chosen 的
-     *  下限淡出也走这里）；其余清 inline 回到行基线色。index 为
-     *  -1 时没有高亮平台，下限照写；clearAll 只给切竖列用，连
-     *  下限一并清掉，竖列靠 bright + 色条标记 chosen。 */
-    const paintResting = useCallback((index: number, clearAll = false) => {
-        lastPaintRef.current = clearAll ? { kind: 'clear' } : { kind: 'resting', index };
-        const now = performance.now();
-        contentRefs.current.forEach((content, at) => {
-            if (!content) return;
-            if (at === index) {
-                content.style.color = platformRowLabelColor(1);
-            } else {
-                const id = clearAll ? undefined : itemsRef.current[at]?.id;
-                const floor = id ? chosenFloorAt(id, now) : 0;
-                content.style.color = floor > 0 ? platformRowLabelColor(floor) : '';
-            }
-            content.style.transform = at === index
-                ? `scale(${slidingTabLabelScale(1, content.offsetWidth, PILL_EDGE_GAP_PX)})`
-                : '';
-        });
-    }, [chosenFloorAt]);
+    }, [chosenFloorAt, departingEnvelope, paintDeparting]);
 
     /** 按最近一次绘制形态重绘：下限过渡逐帧靠它把涨落画出来，
-     *  水滴停稳、拖动按住不动时没有覆盖动画替它重绘。 */
+     *  水滴停稳、拖动按住不动时没有覆盖动画替它重绘。lit 还空着
+     *  的 departing 优先按淡出重绘，不按过期形态写满格；lit 已
+     *  回来则按覆盖/静止形态重绘，包络在里面取大。 */
     const repaintLastPaint = useCallback(() => {
+        if (departingRef.current?.fadingOnly) {
+            paintDeparting();
+            return;
+        }
         const last = lastPaintRef.current;
         if (last.kind === 'coverage') paintCoverage(last.pill);
         else if (last.kind === 'resting') paintResting(last.index);
         else paintResting(-1, true);
-    }, [paintCoverage, paintResting]);
+    }, [paintCoverage, paintDeparting, paintResting]);
 
     const chosenFloorTickRef = useRef<() => void>(() => { });
     const scheduleChosenFloorFrame = useCallback(() => {
@@ -361,11 +448,36 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
             chosenFloorFrameRef.current = null;
             repaintLastPaint();
             const now = performance.now();
+            const departing = departingRef.current;
             const fading = [...chosenFloorRef.current.values()]
-                .some(entry => entry.from !== entry.to && now - entry.start < PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS);
+                .some(entry => entry.from !== entry.to && now - entry.start < PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS)
+                || (departing !== null && now - departing.start < PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS);
             if (fading) scheduleChosenFloorFrame();
         };
     });
+
+    /** lit 变空：内容从当前实际权重 departing 淡出（快照按 id，
+     *  过滤移位不串行），水滴滑动/收缩照常收尾但不再盖回满格。
+     *  reduced-motion 直接清到稳态下限，不淡。 */
+    const beginDeparting = useCallback(() => {
+        if (calm) {
+            departingRef.current = null;
+            paintResting(-1);
+            return;
+        }
+        const weights = new Map<string, { color: number; scale: number }>();
+        itemsRef.current.forEach(item => {
+            const weight = lastWeightsRef.current.get(item.id);
+            if (weight) weights.set(item.id, weight);
+        });
+        departingRef.current = {
+            start: performance.now(),
+            weights,
+            fadingOnly: true,
+        };
+        paintDeparting();
+        scheduleChosenFloorFrame();
+    }, [calm, paintDeparting, paintResting, scheduleChosenFloorFrame]);
 
     // chosen 身份翻转：新旧两行的下限都从翻转帧的当前值过渡到新
     // 目标，不一帧翻档（道理见模型 platformRowChosenFloorAt）。
@@ -380,6 +492,13 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
             if (chosenFloorFrameRef.current !== null) cancelAnimationFrame(chosenFloorFrameRef.current);
             chosenFloorFrameRef.current = null;
             chosenFloorRef.current.clear();
+            // 竖列/reduced-motion 直接稳态：departing 淡出作废，
+            // lastPaint 落 resting(-1) 后重绘只写稳态下限（切竖列
+            // 随后主 effect 全清，不把下限带进竖列）。
+            if (departingRef.current) {
+                departingRef.current = null;
+                lastPaintRef.current = { kind: 'resting', index: -1 };
+            }
             repaintLastPaint();
             return;
         }
@@ -447,10 +566,22 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
                 pillLeft.set(aligned.left);
                 pillWidth.set(aligned.width);
             }
-            paintResting(alignIndex);
+            // lit 途中变空（chosen 被清/改选到被过滤的平台）：收尾
+            // 按当前 lit 重绘，不按滑动目标写满格——目标行只剩
+            // departing 淡出/下限，淡完清 inline。
+            if (litIdRef.current === null) {
+                if (departingRef.current?.fadingOnly) {
+                    paintDeparting();
+                    scheduleChosenFloorFrame();
+                } else {
+                    paintResting(-1);
+                }
+            } else {
+                paintResting(alignIndex);
+            }
             setMoving(false);
         });
-    }, [measure, paintCoverage, paintResting, pillLeft, pillWidth, setMoving]);
+    }, [measure, paintCoverage, paintDeparting, paintResting, pillLeft, pillWidth, scheduleChosenFloorFrame, setMoving]);
 
     /** 按下膨胀成水滴：轻点未高亮平台时膨胀着从当前位置以慢弹簧滑
      *  过去（click 选中后 lit 变化，effect 见 animatingTo 已是目标、
@@ -466,6 +597,9 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
             pressedCenter: tabCenter(geometry),
         });
         stopAnimations();
+        // 按下是新的指向：departing 不再只走淡出，覆盖绘制恢复
+        // 跟手指，旧行包络作衰减下限继续落、不闪回满格。
+        if (departingRef.current) departingRef.current.fadingOnly = false;
         setMoving(true);
         if (calm) {
             pillLeft.set(geometry.left);
@@ -513,10 +647,16 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         void Promise.all(controls.map(control => control.then(() => undefined))).then(() => {
             if (scaleControlsRef.current !== controls) return;
             setShrinking(false);
+            // 收缩收尾不只清状态：lit 变空的 departing 淡出若还没
+            // 落完，按淡出重绘并续帧到清 inline，不留满格残留。
+            if (departingRef.current?.fadingOnly) {
+                paintDeparting();
+                scheduleChosenFloorFrame();
+            }
             if (dragRef.current || animatingToRef.current !== null) return;
             setMoving(false);
         });
-    }, [calm, pillInflate, pillStretchX, setMoving, setShrinking]);
+    }, [calm, paintDeparting, pillInflate, pillStretchX, scheduleChosenFloorFrame, setMoving, setShrinking]);
 
     /** 水滴滑到某个平台几何并收缩贴合；calm 时直接落位。 */
     const settlePill = useCallback((
@@ -526,6 +666,9 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
     ) => {
         const velocity = { left: pillLeft.getVelocity(), width: pillWidth.getVelocity() };
         stopAnimations();
+        // 有目标的 settle 是 lit 回来/吸附：departing 包络只作衰减
+        // 下限与覆盖取大，不再只走淡出。
+        if (departingRef.current) departingRef.current.fadingOnly = false;
         if (calm) {
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
@@ -549,9 +692,13 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         void Promise.all(controls.map(control => control.then(() => undefined))).then(() => {
             if (scaleControlsRef.current !== controls) return;
             setShrinking(false);
+            if (departingRef.current?.fadingOnly) {
+                paintDeparting();
+                scheduleChosenFloorFrame();
+            }
         });
         slideTo(geometry, targetId, options?.spring ?? PILL_SNAP_SPRING, velocity);
-    }, [calm, paintResting, pillInflate, pillLeft, pillStretchX, pillWidth, setMoving, setShrinking, slideTo, stopAnimations]);
+    }, [calm, paintDeparting, paintResting, pillInflate, pillLeft, pillStretchX, pillWidth, scheduleChosenFloorFrame, setMoving, setShrinking, slideTo, stopAnimations]);
 
     /** 按下预览没变成选择时把水滴收回：取消/转竖滑收回高亮平台
      *  （悬停语义不变），click 没来的安全网收回选中平台并清掉可能
@@ -568,8 +715,11 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
             return;
         }
         stopAnimations();
+        // 没有可收回的平台（lit/chosen 已空或被过滤）：内容
+        // departing 淡出清 inline，不停在按下预览的满格上。
+        beginDeparting();
         deflatePill();
-    }, [deflatePill, measure, settlePill, stopAnimations]);
+    }, [beginDeparting, deflatePill, measure, settlePill, stopAnimations]);
 
     // 首帧落位、lit 变化（悬停/键盘/选中/搜索过滤）与几何变化时对齐；
     // 按下/拖动 session 期间水滴归手指与落点管，外部变化不抢。
@@ -584,6 +734,7 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
                 && animatingToRef.current === null && !movingRef.current && !shrinkingRef.current
                 && pressRestoreTimerRef.current === null && edgeScrollFrameRef.current === null) {
                 prevLitIdRef.current = litId;
+                departingRef.current = null;
                 lastPaintRef.current = { kind: 'clear' };
                 return;
             }
@@ -629,20 +780,28 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
             prevLitIdRef.current = litId;
             if (!geometry) {
                 if (litId === null && (movingRef.current || shrinkingRef.current)) {
-                    // lit 变空但平台还在、收缩/滑动没收完：让它在原地
-                    // 收完再隐藏（可见性靠 moving/shrinking），不中途消失。
+                    // lit 变空（chosen 有→无、改选到被过滤的平台）但
+                    // 收缩/滑动没收完：水滴在原地收完再隐藏（可见性
+                    // 靠 moving/shrinking），不中途消失；内容同步
+                    // departing 淡出，lastPaint 落 resting(-1)，下限
+                    // tick/滑动逐帧/收尾都不再按过期形态写满格，
+                    // 旧行颜色与放大 260ms 落下并清 inline。
+                    beginDeparting();
                     return;
                 }
-                // 高亮平台被搜索过滤掉：水滴藏起来，下次出现直接落位，
-                // 不从旧位置滑过来冒头。
+                // 高亮平台被搜索过滤掉（或 lit 静止变空）：水滴藏
+                // 起来，下次出现直接落位，不从旧位置滑过来冒头；
+                // 还在的旧行内容 departing 淡出清 inline。
                 stopAnimations();
                 pillStretchX.set(1);
                 pillInflate.set(0);
-                paintResting(-1);
+                beginDeparting();
                 placedRef.current = false;
                 setMoving(false);
                 return;
             }
+            // lit 回来：departing 包络只作衰减下限与覆盖取大。
+            if (departingRef.current) departingRef.current.fadingOnly = false;
             // 轻点按下已启动滑向这个平台，不重复驱动；停稳对齐真实几何。
             if (animatingToRef.current === litId) return;
             if (cause === 'hover' || cause === 'keyboard') {
@@ -659,7 +818,7 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
             pillWidth.set(geometry.width);
             paintResting(litIndex);
         }
-    }, [active, detachWindowListeners, items, litId, measure, paintResting, pillInflate, pillLeft, pillStretchX, pillWidth, resetLitCause, setMoving, setReady, settlePill, stopAnimations, stopEdgeScroll]);
+    }, [active, beginDeparting, detachWindowListeners, items, litId, measure, paintResting, pillInflate, pillLeft, pillStretchX, pillWidth, resetLitCause, setMoving, setReady, settlePill, stopAnimations, stopEdgeScroll]);
 
     // 底槽尺寸变化（窗口变宽窄、字体加载）后重新对齐；拖动/动画中
     // 只记标记，move 时或停稳后重测，不中途抢几何。
@@ -806,6 +965,7 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         const target = targetIndex >= 0 ? itemsRef.current.at(targetIndex) : undefined;
         if (!geometry || !target) {
             stopAnimations();
+            beginDeparting();
             deflatePill();
             return;
         }
@@ -818,7 +978,7 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
                 onChooseIndexRef.current(targetIndex);
             }
         }
-    }, [deflatePill, detachWindowListeners, measure, pillInflate, pillStretchX, restoreAfterPress, setMoving, settlePill, stopAnimations, stopEdgeScroll, troughRef]);
+    }, [beginDeparting, deflatePill, detachWindowListeners, measure, pillInflate, pillStretchX, restoreAfterPress, setMoving, settlePill, stopAnimations, stopEdgeScroll, troughRef]);
 
     /** 拖动中手指贴近横滚容器边缘：自动滚动把后面的平台滚进来，
      *  水滴中心仍跟手指绝对位置（底槽随滚动平移，每帧重读 rect）。

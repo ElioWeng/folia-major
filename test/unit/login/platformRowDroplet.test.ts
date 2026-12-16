@@ -5,6 +5,7 @@ import {
     edgeAutoScrollVelocity,
     platformRowChosenFloorAt,
     platformRowColorWeight,
+    platformRowDepartingColorWeight,
     PLATFORM_ROW_CHOSEN_COLOR_FLOOR,
     PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
 } from '@/components/shared/liquidDropletModel';
@@ -129,6 +130,36 @@ describe('chosen 颜色下限', () => {
         expect(maxStep(externalOld)).toBeLessThan(0.01);
         expect(maxStep(externalNew)).toBeLessThan(0.01);
     });
+
+    it('lit 变空 departing 淡出：满格快照随下限 260ms 落到 0，放大同步、无台阶', () => {
+        const floor = PLATFORM_ROW_CHOSEN_COLOR_FLOOR;
+        const fade = PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS;
+        const maxStep = (values: number[]): number => Math.max(
+            ...values.slice(1).map((value, index) => Math.abs(value - values[index])),
+        );
+        // 水滴正压在旧 chosen 上（快照满格 1、放大覆盖 1）时 chosen
+        // 被清：颜色不一帧掉到下限 0.55，从满格 smoothstep 淡到 0，
+        // 途中不低于正在淡出的下限；放大权重同一条曲线落到 0。
+        const departing = Array.from({ length: fade + 1 }, (_, elapsed) => platformRowDepartingColorWeight(
+            1,
+            platformRowChosenFloorAt(floor, 0, elapsed),
+            elapsed,
+        ));
+        expect(departing[0]).toBe(1);
+        expect(departing[fade]).toBe(0);
+        expect(maxStep(departing)).toBeLessThan(0.01);
+        departing.forEach((weight, elapsed) => {
+            expect(weight).toBeGreaterThanOrEqual(platformRowChosenFloorAt(floor, 0, elapsed));
+        });
+        const scale = Array.from({ length: fade + 1 }, (_, elapsed) => platformRowChosenFloorAt(1, 0, elapsed));
+        expect(scale[0]).toBe(1);
+        expect(scale[fade]).toBe(0);
+        expect(maxStep(scale)).toBeLessThan(0.01);
+        // 只剩下限托着（快照 = 下限、放大 0）：颜色就是下限淡出本身。
+        expect(platformRowDepartingColorWeight(floor, floor, 0)).toBe(floor);
+        expect(platformRowDepartingColorWeight(floor, 0, fade)).toBe(0);
+        expect(platformRowChosenFloorAt(0, 0, fade / 2)).toBe(0);
+    });
 });
 
 describe('横排平台行液态玻璃', () => {
@@ -172,8 +203,8 @@ describe('横排平台行液态玻璃', () => {
     it('内容整体放大按实测宽封顶，长名字不越泡边', () => {
         expect(DROPLET_HOOK).toContain('PILL_EDGE_GAP_PX,');
         expect(COLUMN).toContain('rounded-full px-3');
-        const capped = DROPLET_HOOK.match(/slidingTabLabelScale\((?:weight|1), content\.offsetWidth, PILL_EDGE_GAP_PX\)/g) ?? [];
-        expect(capped).toHaveLength(2);
+        const capped = DROPLET_HOOK.match(/slidingTabLabelScale\(scale, content\.offsetWidth, PILL_EDGE_GAP_PX\)/g) ?? [];
+        expect(capped).toHaveLength(3);
     });
 
     it('横排切竖列取消 session/动画，松手不吸附选中；触摸后兼容 hover 被抑制', () => {
@@ -197,11 +228,25 @@ describe('横排平台行液态玻璃', () => {
         // 控制器按覆盖与 chosen 下限的大者直写 color-mix；静止
         // 高亮满格、chosen 写下限、其余清 inline 回基线。放大只跟
         // 覆盖（weight），不吃下限。
-        expect(DROPLET_HOOK).toContain('content.style.color = platformRowLabelColor(platformRowColorWeight(weight, floor));');
-        expect(DROPLET_HOOK).toContain('content.style.color = platformRowLabelColor(1);');
-        expect(DROPLET_HOOK).toContain("content.style.color = floor > 0 ? platformRowLabelColor(floor) : '';");
+        expect(DROPLET_HOOK).toContain('const color = Math.max(platformRowColorWeight(weight, floor), envelope?.color ?? 0);');
+        expect(DROPLET_HOOK).toContain('const color = Math.max(at === index ? 1 : floor, envelope?.color ?? 0);');
+        expect(DROPLET_HOOK).toContain("content.style.color = color > 0 ? platformRowLabelColor(color) : '';");
         // 行 class 只在竖列按 bright 翻色，横排恒基线 t2。
         expect(COLUMN).toContain("${tall && bright ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}");
+    });
+
+    it('lit 变空且水滴还在滑动/收缩：departing 淡出接管绘制，收尾不按目标写满格', () => {
+        // 主对齐 effect lit 变空 moving/shrinking 分支同步 beginDeparting，
+        // lastPaint 落 resting(-1)，下限 tick 按淡出重绘不盖过期形态。
+        expect(DROPLET_HOOK).toContain('beginDeparting();');
+        expect(DROPLET_HOOK).toContain("lastPaintRef.current = { kind: 'resting', index: -1 };");
+        expect(DROPLET_HOOK).toContain('if (departingRef.current?.fadingOnly) {');
+        // 滑动逐帧覆盖绘制在 lit 还空着时改走淡出；滑动收尾按当前
+        // lit 重绘，lit 空不按滑动目标 paintResting 写满格。
+        expect(DROPLET_HOOK).toContain('paintDeparting();');
+        expect(DROPLET_HOOK).toContain('if (litIdRef.current === null) {');
+        // 收缩收尾同样按淡出重绘续帧，不只清状态留残留。
+        expect(DROPLET_HOOK.match(/departingRef\.current\?\.fadingOnly/g) ?? []).toHaveLength(5);
     });
 
     it('竖列保持原高亮块与几何，登录语义不破', () => {

@@ -352,6 +352,27 @@ export const platformRowChosenFloorAt = (
 };
 
 /**
+ * 高亮变空（chosen 被清掉、改选到被搜索过滤掉的平台、指着的行被
+ * 过滤掉）时一行内容的颜色权重：从变空那一帧实际画着的权重
+ * （snapshot，水滴正压在旧 chosen 上时是满格 1、只剩下限托着时
+ * 是下限）按同一条 260ms smoothstep 淡到 0，途中不低于当前
+ * chosen 下限。不能直接改画下限：满格一帧掉到 0.55 是台阶；
+ * 也不能继续按水滴覆盖画：水滴还在滑动/收缩时覆盖停在旧行上，
+ * 满格色与放大就无限期残留。放大权重同理用
+ * platformRowChosenFloorAt(snapshot, 0, elapsedMs) 从变空帧的
+ * 覆盖权重淡到 0，颜色与放大同步落下、终点清 inline。
+ */
+export const platformRowDepartingColorWeight = (
+    snapshot: number,
+    chosenFloor: number,
+    elapsedMs: number,
+    durationMs: number = PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
+): number => platformRowColorWeight(
+    platformRowChosenFloorAt(snapshot, 0, elapsedMs, durationMs),
+    chosenFloor,
+);
+
+/**
  * 按下落点在哪个页签上：layoutX 落进页签按钮热区（胶囊几何左右各加回
  * 内缩量）才算按下那个页签，落在页签条外/缝隙返回 -1。组件优先用事件
  * 落点的 data 标记定页签（disabled 按钮 pointer-events-none、落点是它
