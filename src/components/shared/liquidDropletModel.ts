@@ -1,13 +1,12 @@
 // src/components/shared/liquidDropletModel.ts
-// 液态玻璃水滴滑动选择的纯规则，首页顶部页签与登录窗口横排平台行共用
-// （login 不能直引 library suite，见 Dedicatus D207，所以模型住共用处）：
-// 胶囊中心钳制、相邻项间的位置/宽度插值、松手吸附到最近可用项、
-// 轻点未选中项的滑动弹簧与按下处置、内容被胶囊覆盖的比例，以及指针
-// 坐标换算、拖后 click 抑制、方向键落点、速度拉伸平滑、指针 session
-// 失效与多指处置判定、触摸隐式捕获的转移处置、横滚容器边缘自动滚动
-// 速度、水滴可见性与触摸后兼容 hover 抑制。两处控制器共用的弹簧与
-// 尺寸常量也住这里，避免顶部与平台行各抄一份慢慢漂移。组件只负责
-// 测量与事件接线。
+// 首页顶部页签液态玻璃水滴滑动选择的纯规则：胶囊中心钳制、相邻项
+// 间的位置/宽度插值、松手吸附到最近可用项、轻点未选中项的滑动弹
+// 簧与按下处置、内容被胶囊覆盖的比例，以及指针坐标换算、拖后
+// click 抑制、方向键落点、速度拉伸平滑、指针 session 失效与多指
+// 处置判定、触摸隐式捕获的转移处置、水滴可见性。水滴轮廓是真椭圆
+// （组件 border-radius: 50%），宽高比由 pressPillVisualWidth 保证
+// 宽明显大于高，不成正圆、没有直边段。弹簧与尺寸常量也住这里。
+// 组件只负责测量与事件接线。
 
 /** 一个页签在页签条内的布局几何（未缩放的布局坐标，offsetLeft/offsetWidth）。 */
 export type SlidingTabGeometry = {
@@ -186,18 +185,6 @@ export const dropletVisible = ({ ready, hasCurrent, moving, shrinking }: {
     shrinking: boolean;
 }): boolean => moving || shrinking || (ready && hasCurrent);
 
-/** 触摸 session 结束后抑制兼容 hover 的窗口（ms）：兼容 mouseenter 在
- *  pointerup 后紧接着送达，500ms 足够盖住它，又不至于挡住之后真鼠标
- *  移入的悬停语义。 */
-export const TOUCH_HOVER_SUPPRESS_MS = 500;
-
-/**
- * 这次 hover 该不该抑制：触摸拖动松手后浏览器补发的兼容 mouseenter
- * 落在抑制窗口内，放行会把 pointed 改到手指底下的平台（可能不是吸附
- * 选中的那个），水滴停在非选中平台上。窗口外是真鼠标悬停，照常。
- */
-export const isHoverSuppressedAfterTouch = (suppressUntil: number, now: number): boolean => now < suppressUntil;
-
 /**
  * 速度拉伸的时间平滑：按距上次 move 的真实间隔做指数趋近，60Hz 与 120Hz
  * 的 move 频率下手感一致；间隔越长越接近目标，间隔为 0 原样返回。
@@ -228,7 +215,7 @@ export const lostPointerCaptureDisposition = (
 ): 'cancel' | 'ignore' => (lostFromContainer && !containerHasCapture ? 'cancel' : 'ignore');
 
 /**
- * 字重不参与选中强调：顶部页签与平台行都是恒定字重单层，只让
+ * 字重不参与选中强调：顶部页签恒定字重单层，只让
  * 颜色与放大随覆盖连续变。切 font-bold class 一帧跳变还撑宽布局；
  * 直接动画 font-weight 数值，中文静态字重（PingFang 只有离散档）
  * 会被浏览器就近取档、覆盖过阈值整档跳；常规/加粗双层交叉淡化
@@ -305,93 +292,6 @@ export const restingHoldIndex = (activeIndex: number, awaitingIndex: number): nu
  */
 export const fadedLabelWeight = (weight: number, fade: number): number => (
     clamp(weight, 0, 1) * clamp(fade, 0, 1)
-);
-
-/** smoothstep（两端斜率 0、中段最陡 1.5 倍）：下限/淡出过渡共用。 */
-const smoothstep = (value: number): number => {
-    const clamped = clamp(value, 0, 1);
-    return clamped * clamped * (3 - 2 * clamped);
-};
-
-/**
- * 登录窗口横排平台行内容色随胶囊覆盖比例（weight 0–1，off 已在
- * 调用处封顶）连续插值：在 kit 主题的次要文字色 --st-t2 与主要
- * 文字色 --st-t1 之间按比例 color-mix。不能靠 bright class 切
- * t2/t1：lit/chosen 一翻色就整档跳（transition-colors 也只是把
- * 跳变摊成一小段，与水滴覆盖脱钩，水滴滑到哪行哪行闪一下）。
- * 覆盖微小变化时混合百分比只微小变化，无台阶；主题变量改值
- * 时插值端点跟着走，不在这里抄一份颜色。
- */
-export const platformRowLabelColor = (weight: number): string => (
-    `color-mix(in srgb, var(--st-t1) ${(clamp(weight, 0, 1) * 100).toFixed(1)}%, var(--st-t2))`
-);
-
-/**
- * 横排选中的平台（chosen）不在水滴底下时的颜色下限：指针/键盘指向
- * 他行、水滴离开后，chosen 的色重只降到这里、不降到与普通行无异的
- * 0——横排没有竖列那道选中色条，下限是它剩下的唯一选中标记。
- * 0.55 在 t2→t1 之间过半、一眼能与普通行（0）分开，又明显弱于
- * 水滴底下 lit 行的满格（1），不与高亮抢。只托颜色：放大仍只跟
- * 覆盖走，放大是水滴/lit 的标记，chosen 不靠它。
- */
-export const PLATFORM_ROW_CHOSEN_COLOR_FLOOR = 0.55;
-
-/** chosen 身份翻转时下限的过渡时长（ms）：见 platformRowChosenFloorAt。 */
-export const PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS = 260;
-
-/**
- * 横排一行内容的颜色权重：水滴覆盖与 chosen 下限取大者。稳态下
- * chosen 的下限是 PLATFORM_ROW_CHOSEN_COLOR_FLOOR、非 chosen 是
- * 0，即 max(覆盖, chosen ? 0.55 : 0)；覆盖高于下限时（水滴正滑过
- * 或停在 chosen 上）颜色纯跟覆盖，静止 chosen 覆盖满格、颜色满格
- * 不变。chosenFloor 传的是当前下限值（身份翻转过渡中在 0 与
- * 0.55 之间，见 platformRowChosenFloorAt），不是身份本身。
- */
-export const platformRowColorWeight = (coverage: number, chosenFloor: number): number => (
-    clamp(Math.max(clamp(coverage, 0, 1), clamp(chosenFloor, 0, 1)), 0, 1)
-);
-
-/**
- * chosen 身份翻转时一行下限在 elapsedMs 处的当前值：从翻转帧的旧
- * 值 smoothstep 过渡到新目标（新 chosen 0→0.55、旧 chosen
- * 0.55→0），两端斜率 0。下限不能随身份一帧翻档：悬停他行点选时
- * 旧 chosen 覆盖≈0、只剩下限托着，一帧撤掉就是 0.55→0 整档跳
- * 色；轻点滑动途中 click 落下时新 chosen 覆盖还没到下限，一帧
- * 垫上下限就是 0→0.55 跳色。过渡中下限与覆盖都是连续量，颜色
- * 权重取两者的 max 仍连续；点选瞬间新 chosen 覆盖≈1 时 max 恒
- * 为 1，下限在底下涨不露头、不跳。翻转途中再翻（快速连点）从
- * 当前值接着过渡，不回起点。
- */
-export const platformRowChosenFloorAt = (
-    from: number,
-    to: number,
-    elapsedMs: number,
-    durationMs: number = PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
-): number => {
-    if (durationMs <= 0 || elapsedMs >= durationMs) return clamp(to, 0, 1);
-    if (elapsedMs <= 0) return clamp(from, 0, 1);
-    return clamp(from + (to - from) * smoothstep(elapsedMs / durationMs), 0, 1);
-};
-
-/**
- * 高亮变空（chosen 被清掉、改选到被搜索过滤掉的平台、指着的行被
- * 过滤掉）时一行内容的颜色权重：从变空那一帧实际画着的权重
- * （snapshot，水滴正压在旧 chosen 上时是满格 1、只剩下限托着时
- * 是下限）按同一条 260ms smoothstep 淡到 0，途中不低于当前
- * chosen 下限。不能直接改画下限：满格一帧掉到 0.55 是台阶；
- * 也不能继续按水滴覆盖画：水滴还在滑动/收缩时覆盖停在旧行上，
- * 满格色与放大就无限期残留。放大权重同理用
- * platformRowChosenFloorAt(snapshot, 0, elapsedMs) 从变空帧的
- * 覆盖权重淡到 0，颜色与放大同步落下、终点清 inline。
- */
-export const platformRowDepartingColorWeight = (
-    snapshot: number,
-    chosenFloor: number,
-    elapsedMs: number,
-    durationMs: number = PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
-): number => platformRowColorWeight(
-    platformRowChosenFloorAt(snapshot, 0, elapsedMs, durationMs),
-    chosenFloor,
 );
 
 /**
@@ -558,12 +458,10 @@ export const clampPillInflateForHeight = (inflate: number): number => Math.min(i
 /**
  * 膨胀态水滴的最小宽高比：横向胶囊透镜，宽明显大于高。顶部二字
  * 页签静止宽约 46（移动端）/50（桌面）、膨胀高约 55.7/57.0，只按
- * PRESS_SCALE_X 加宽只有约 54/59 宽，与高几乎相等、配全圆角就是
- * 一颗正圆。膨胀宽取 max(静止宽 × 1.18, 膨胀高 × 1.65)：二字页签
- * 膨胀约 91.9×55.7（移动端）/94.1×57.0（桌面），宽高比 1.65；
- * 平台行在此之上另加不贴字边距（platformDropletVisualWidth：
- * 典型宽约 91 膨胀约 119、短名约 70 由宽高比撑到约 107.3），
- * 不再近圆。
+ * PRESS_SCALE_X 加宽只有约 54/59 宽，与高几乎相等，椭圆轮廓下就
+ * 是一颗正圆。膨胀宽取 max(静止宽 × 1.18, 膨胀高 × 1.65)：二字页签
+ * 膨胀约 91.9×55.7（移动端）/94.1×57.0（桌面），宽高比 1.65，
+ * 是横向椭圆、不近圆。
  * 再宽会更多盖住相邻字（顶部二字页签半宽约 46、相邻字内缘离
  * 中心约 36，泡边已压进相邻字约 10px，靠全透明 + pointer-events
  * -none 不挡读与点），1.65 是横胶囊感与盖邻字之间的取值。
@@ -606,142 +504,18 @@ export const pressPillVisualWidth = (
     return Math.max(base + (target - base) * blend + velocityExtra, 0);
 };
 
-/** 静止态圆角占水滴高的比例：贴字胶囊但不用全圆角（0.5）。 */
-export const RESTING_DROPLET_RADIUS_RATIO = 0.36;
-
-/** 膨胀态圆角占水滴高的比例：明显小于高的一半，横胶囊透镜的
- *  平缓端部，不再是正圆/半圆端。 */
-export const PRESS_DROPLET_RADIUS_RATIO = 0.3;
-
-/**
- * 水滴圆角半径：按当前高乘比例，比例随膨胀程度从静止 0.36 高
- * 平滑降到膨胀 0.30 高——顶部静止约 7.2/8.6（高 20/24）、膨胀
- * 约 16.7/17.1（高约 55.7/57.0，半高约 27.9/28.5）；平台行静止
- * 约 14.2–16.6（高约 39.4–46.1，随名字长短）、膨胀约 19.5
- * （高 65，半高 32.5）。两态都明显
- * 小于半高，不用 rounded-full 的全圆角；高与膨胀同弹簧变化，
- * 圆角连续跟随、不跳档。inflate 越界钳在 0–1（过冲/下冲时比例
- * 停在端点，只由高本身带果冻量）。
- */
-export const dropletBorderRadius = (height: number, inflate: number): number => {
-    const safeHeight = Number.isFinite(height) ? Math.max(height, 0) : 0;
-    const ratio = RESTING_DROPLET_RADIUS_RATIO
-        + (PRESS_DROPLET_RADIUS_RATIO - RESTING_DROPLET_RADIUS_RATIO)
-        * (Number.isFinite(inflate) ? clamp(inflate, 0, 1) : 0);
-    return safeHeight * ratio;
-};
-
 /**
  * 水滴视觉左缘：以覆盖/吸附几何（left/width）的中心为轴，视觉
  * 宽加宽多少左右各分一半，中心恒不变——覆盖比例、吸附中心、
  * 内容放大都继续按原几何走，视觉尺寸不污染它们。width 或视觉
  * 宽非法（NaN/非有限）时回落 left 本身（left 也非法时回 0），
  * 与 pressPillVisualWidth 对非法静止宽返回 0 的契约一致：不
- * 产出 NaN 左缘把水滴画没。顶部页签与平台行共用这一条。
+ * 产出 NaN 左缘把水滴画没。
  */
 export const dropletVisualLeft = (left: number, width: number, visualWidth: number): number => {
     if (!Number.isFinite(left)) return 0;
     if (!Number.isFinite(width) || !Number.isFinite(visualWidth)) return left;
     return left - (visualWidth - width) / 2;
-};
-
-/** 平台行水滴静止态左右边距：放大后的图标+名字（视觉内容）每侧
- *  再留这么多，水滴比内容宽松一圈、不贴字体。顶部页签不吃这
- *  个边距，保持贴字规格。 */
-export const PLATFORM_DROPLET_PAD_X_PX = 12;
-
-/** 平台行水滴膨胀态左右边距下限：比静止再宽松一点；短名平台
- *  膨胀宽由宽高比撑宽，实际边距比这更大（见下表）。 */
-export const PLATFORM_DROPLET_PRESS_PAD_X_PX = 14;
-
-/** 平台行水滴静止态上下边距：放大后的内容（图标高 × 放大倍率）
- *  上下每侧再留这么多。膨胀高仍由 pressPillHeightFor 定（上下
- *  各溢出底槽约 12px），膨胀态上下边距自然更宽松。 */
-export const PLATFORM_DROPLET_PAD_Y_PX = 7;
-
-/** 平台行内容（图标+名字）未放大时的高：图标 22px 是最高的一
- *  件（PlatformColumn 横排 PlatformMark size 22，改图标大小时
- *  同步这里），名字 13px、头像 18px 都矮于它。 */
-export const PLATFORM_ROW_CONTENT_HEIGHT_PX = 22;
-
-/**
- * 平台行内容放大后的视觉宽/倍率：内容未放大宽 = 静止胶囊宽 −
- * 2 × PILL_EDGE_GAP_PX（行 px-3 内边距 24px − 胶囊内缩 2px，
- * 内容宽 = 行宽 − 24、胶囊宽 = 行宽 − 2）；放大倍率与控制器
- * 直写内容 transform 的 slidingTabLabelScale 满覆盖同值（封顶
- * 规则见 maxSlidingTabLabelScale）。内容宽不小于 40 时封顶恰
- * 让放大后内容宽 = 胶囊宽——旧水滴边正贴着放大后的图标/名字，
- * 这就是平台行要另加边距的原因；更窄的内容放大封顶 1.55 倍、
- * 放大后仍窄于胶囊宽，边距只会更大。边距一律按这个视觉内容
- * 算，不按未放大内容算，免得放大后又贴边。
- */
-const platformScaledContent = (pillWidth: number): { width: number; scale: number } => {
-    const contentWidth = Math.max(pillWidth - PILL_EDGE_GAP_PX * 2, 0);
-    const scale = maxSlidingTabLabelScale(contentWidth, PILL_EDGE_GAP_PX);
-    return { width: contentWidth * scale, scale };
-};
-
-/**
- * 平台行水滴当前视觉宽度：静止 = 放大后内容宽 + 左右各
- * PLATFORM_DROPLET_PAD_X_PX（12px）；膨胀稳态 = max(横胶囊宽
- * pressPillVisualWidth、放大后内容宽 + 左右各 14px)，宽高比
- * 仍不低于 1.65、边距同步保留且更宽松。典型平台（胶囊宽约
- * 91）静止约 115、膨胀约 119（边距项胜出，宽高比约 1.83）；
- * 短名（约 70）静止约 94、膨胀约 107.3（宽高比项胜出，边距
- * 约 18.6）；长名（约 166）静止约 190、膨胀约 195.9（1.18 倍
- * 项胜出，边距约 14.9）。中间按 inflate 与高度同一膨胀量插
- * 值（过冲同钳 1.08、收缩下冲边距同步略收的果冻量），拖动
- * 速度拉伸与 pressPillVisualWidth 同账：只多加胶囊宽的至多
- * 6%。只派生视觉宽：覆盖/吸附/内容放大仍按原胶囊几何，左缘
- * 由 dropletVisualLeft 以原中心为轴。胶囊宽非法/不为正返回
- * 0，与 pressPillVisualWidth 同契约。顶部页签不走这里。
- */
-export const platformDropletVisualWidth = (
-    pillWidth: number,
-    pressHeight: number,
-    inflate: number,
-    stretchX: number,
-): number => {
-    if (!Number.isFinite(pillWidth) || pillWidth <= 0) return 0;
-    const scaledWidth = platformScaledContent(pillWidth).width;
-    const resting = scaledWidth + PLATFORM_DROPLET_PAD_X_PX * 2;
-    const pressed = Math.max(
-        pressPillVisualWidth(pillWidth, pressHeight, 1, PRESS_SCALE_X),
-        scaledWidth + PLATFORM_DROPLET_PRESS_PAD_X_PX * 2,
-    );
-    const blend = Number.isFinite(inflate) ? clamp(inflate, -0.1, MAX_PILL_INFLATE) : 0;
-    const velocityExtra = Number.isFinite(stretchX)
-        ? pillWidth * clamp(stretchX - PRESS_SCALE_X, 0, 0.06)
-        : 0;
-    return Math.max(resting + (pressed - resting) * blend + velocityExtra, 0);
-};
-
-/**
- * 平台行水滴当前视觉高度：静止 = 放大后内容高（图标 22 × 放
- * 大倍率）+ 上下各 PLATFORM_DROPLET_PAD_Y_PX（7px）——典型
- * 平台倍率约 1.32、静止高约 43.0，短名倍率约 1.46、高约
- * 46.1，长名倍率约 1.15、高约 39.4（旧静止高恒 32，放大后
- * 内容上下边距只有约 1.5/0/3.3px，短名几乎贴边）；膨胀稳态
- * 仍是 pressHeight（行高 36 时 65，上下各溢出底槽约 12px 不
- * 变，膨胀态上下边距约 16.5–19.8px）。中间按 inflate 插值，
- * 过冲同钳 1.08：峰值高约 66.5–67.1、峰值溢出约 12.8–13.0px，
- * 不超过旧账 13.3px。静止高随胶囊宽连续变（滑动换平台时宽
- * 本就在动画），不跳档；典型/短名静止高略超底槽高 41（上下
- * 各溢出约 1.0/2.5px），横滚容器 py-5 留白足够不裁。胶囊宽
- * 非法/不为正返回 0；膨胀高非法时停在静止高不胀飞。顶部页
- * 签不走这里，静止高保持页签条高 −4 的贴字规格。
- */
-export const platformDropletVisualHeight = (
-    pillWidth: number,
-    pressHeight: number,
-    inflate: number,
-): number => {
-    if (!Number.isFinite(pillWidth) || pillWidth <= 0) return 0;
-    const resting = PLATFORM_ROW_CONTENT_HEIGHT_PX * platformScaledContent(pillWidth).scale
-        + PLATFORM_DROPLET_PAD_Y_PX * 2;
-    const pressed = Number.isFinite(pressHeight) && pressHeight > 0 ? pressHeight : resting;
-    const blend = Number.isFinite(inflate) ? clamp(inflate, -0.1, MAX_PILL_INFLATE) : 0;
-    return Math.max(resting + (pressed - resting) * blend, 0);
 };
 
 /**
@@ -789,26 +563,3 @@ export const lensDisplacementChannels = (nx: number, ny: number): [number, numbe
     return [channel(-nx * bend), channel(-ny * bend)];
 };
 
-/**
- * 横滚容器里拖动选择时，手指贴近可见边缘的自动滚动速度（px/s，
- * 负向左、正向右）：横向手势归水滴拖动（touch-action: pan-y），
- * 原生横滚让位，平台多到溢出时靠拖到边缘把后面的滚进来。离边缘
- * edgePx 以外不滚；越贴边越快，贴到边（或拖出可见区）封顶
- * maxPxPerSec。调用处再按剩余可滚距离钳制、滚不动就停。
- */
-export const edgeAutoScrollVelocity = (
-    clientX: number,
-    viewLeft: number,
-    viewRight: number,
-    edgePx = 28,
-    maxPxPerSec = 520,
-): number => {
-    if (edgePx <= 0 || viewRight - viewLeft <= edgePx * 2) return 0;
-    if (clientX < viewLeft + edgePx) {
-        return -maxPxPerSec * clamp(1 - (clientX - viewLeft) / edgePx, 0, 1);
-    }
-    if (clientX > viewRight - edgePx) {
-        return maxPxPerSec * clamp(1 - (viewRight - clientX) / edgePx, 0, 1);
-    }
-    return 0;
-};

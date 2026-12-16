@@ -14,11 +14,9 @@ const readSource = (relative: string): string =>
 
 const GRID3D = readSource('../../../src/library/suites/grid/home/Grid3D.tsx');
 const SLIDING_TABS = readSource('../../../src/library/suites/grid/home/SlidingHomeTabs.tsx');
-// 水滴视觉层已抽到共用 LiquidDroplet（与登录窗口横排平台行同一套），
-// 视觉断言改指新文件，内容不弱化。
+// 水滴视觉层在共用 LiquidDroplet，视觉断言指它，内容不弱化。
 const DROPLET = readSource('../../../src/components/shared/LiquidDroplet.tsx');
-// 弹簧与尺寸常量收在共用模型（与登录窗口横排平台行同一份），常量
-// 断言改指模型文件，组件只断言引用。
+// 弹簧与尺寸常量收在模型文件，常量断言指模型，组件只断言引用。
 const MODEL = readSource('../../../src/components/shared/liquidDropletModel.ts');
 
 describe('顶部标签栏透明玻璃', () => {
@@ -97,15 +95,15 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET.match(/^\s+width,$/gm) ?? []).toHaveLength(2);
         // 两层都 pointer-events-none：上下溢出部分不挡内容点击。
         expect(DROPLET.match(/top-1\/2 (?:z-20 )?pointer-events-none/g) ?? []).toHaveLength(2);
-        // 横胶囊形状：膨胀宽走模型 pressPillVisualWidth（宽高比
+        // 横椭圆形状：膨胀宽走模型 pressPillVisualWidth（宽高比
         // 不低于 1.65，几何断言在 slidingHomeTabs 模型测试里），
-        // 圆角走 dropletBorderRadius（静止 0.36 高、膨胀 0.30 高、
-        // 明显小于半高），水滴层不再用 rounded-full 全圆角；两层
-        // 与色散环/高光共用同一 borderRadius，端部曲率一致。
+        // 轮廓 border-radius 50% 真椭圆、全圆弧边无直边段（不再
+        // 按高乘比例算小圆角、太方）；两层与色散环/高光共用同一
+        // borderRadius，曲率一致。
         expect(SLIDING_TABS).toContain('pressPillVisualWidth(width, pressHeight, inflate, stretch)');
         expect(MODEL).toContain('export const PRESS_PILL_MIN_ASPECT = 1.65;');
-        expect(DROPLET).toContain('dropletBorderRadius(currentHeight, currentInflate)');
-        expect(DROPLET).not.toContain('rounded-full');
+        expect(DROPLET).toContain("const borderRadius = '50%';");
+        expect(DROPLET).not.toContain('dropletBorderRadius');
         expect(DROPLET.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(4);
         expect(SLIDING_TABS).toContain('overflow-visible');
         expect(GRID3D).toContain('relative z-20 overflow-visible');

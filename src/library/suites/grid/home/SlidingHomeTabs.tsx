@@ -68,11 +68,11 @@ import {
 // 水滴透镜：按下/拖动/轻点滑动时水滴胀到屏幕上上下各溢出底槽
 // 约 12px（按祖先缩放补偿：移动端 scale-90 高约 55.7px、桌面
 // scale-100 高约 57.0px，见模型 pressPillHeightFor），上下大幅
-// 溢出底槽边框成悬浮水滴；形状是横向胶囊透镜——膨胀宽按模型
-// pressPillVisualWidth 撑到宽高比不低于 1.65（二字页签约
-// 91.9×55.7 移动端 / 94.1×57.0 桌面，不再宽高相等成正圆），圆角
-// 按 dropletBorderRadius 为静止 0.36 高、膨胀 0.30 高（明显小于
-// 半高，不用全圆角）；高度/视觉宽度直接动画、不走 scale
+// 溢出底槽边框成悬浮水滴；形状是横向椭圆透镜——轮廓 border-radius
+// 50% 全圆弧边、无方角直边段，膨胀宽按模型 pressPillVisualWidth
+// 撑到宽高比不低于 1.65（二字页签约 91.9×55.7 移动端 /
+// 94.1×57.0 桌面，宽明显大于高、不成正圆），静止/滑动/膨胀全程
+// 椭圆；高度/视觉宽度直接动画、不走 scale
 // 拉伸，色散环膨胀后仍恒 0.5px 视觉厚度，膨胀峰值钳在 1.08、
 // 峰值屏幕溢出约 13.3px 不失控。
 // （disabled 落点不膨胀、不建 session；当前页签不在滑动组时水滴只出现
@@ -108,7 +108,7 @@ import {
 // move 都先重读容器 rect 刷新原点与缩放比再定位（先读后写，不强制重排），
 // 松手吸附也用松手坐标 + 新测几何算中心，不用可能过期的胶囊中心。
 
-// 弹簧与尺寸常量与登录窗口横排平台行共用模型里的一份（PILL_SNAP_SPRING
+// 弹簧与尺寸常量用模型里的一份（PILL_SNAP_SPRING
 // 吸附、SCALE_SPRING 膨胀/拉伸、DEFLATE_SPRING 松手慢收缩、
 // TAP_DEFLATE_SPRING 轻点滑动途中慢收缩、PILL_INSET_X_PX 内缩、
 // PILL_EDGE_GAP_PX 泡边离字距离），不在这里再抄一份。泡内文字放大
@@ -1128,8 +1128,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             onKeyDown={handleKeyDown}
         >
             {/* 水滴视觉层（折射定义 + 全透明底层 + 色散环上层）抽在共用
-                LiquidDroplet，与登录窗口横排平台行同一套；这里只喂几何
-                与膨胀程度，页签按钮 z-10 排在底层之上、色散环之下。 */}
+                LiquidDroplet；这里只喂几何与膨胀程度，页签按钮 z-10
+                排在底层之上、色散环之下。 */}
             <LiquidDroplet
                 isDaylight={isDaylight}
                 left={pillVisualLeft}

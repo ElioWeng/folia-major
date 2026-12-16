@@ -25,15 +25,24 @@ import { assertLibrarySuiteChromeActions } from './suiteChrome';
 /** 默认 suite：任何 suite 没实现的 surface 都由它渲染，所以它必须实现全部 surface。 */
 export const DEFAULT_LIBRARY_SUITE_ID: LibrarySuiteId = 'grid';
 
-/** 没有构建变量覆盖时的初始选择：bravais（下一版起的默认，2026-10-10 用户定）。 */
-const LIBRARY_SUITE_INITIAL_CHOICE_FALLBACK: LibrarySuiteId = 'bravais';
+/** 没有构建变量覆盖时的初始选择：grid（选项里的第一个，2026-12-16 用户定）。 */
+const LIBRARY_SUITE_INITIAL_CHOICE_FALLBACK: LibrarySuiteId = 'grid';
+
+/**
+ * 已退役的 suite 归一：瀑布流（masonry）2026-12-16 起不再是选项，
+ * 存量记录/构建变量读到它一律归一为 grid，不崩、不空白；其余 id
+ * 原样返回（合法性仍由 registry 判定）。
+ */
+export const normalizeLibrarySuiteId = (suiteId: string): LibrarySuiteId => (
+    suiteId === 'masonry' ? DEFAULT_LIBRARY_SUITE_ID : suiteId
+);
 
 /**
  * 初始选择的取值：构建变量（VITE_LIBRARY_INITIAL_SUITE）给了非空值就用它，否则用内置的初始选择。
  * 这里不判断合法性——初始选择可以是当前构建里没有的 suite，渲染时照常经 registry 回退到默认 suite。
  */
 export const resolveLibrarySuiteInitialChoice = (override: unknown): LibrarySuiteId => (
-    typeof override === 'string' && override.trim() ? override.trim() : LIBRARY_SUITE_INITIAL_CHOICE_FALLBACK
+    typeof override === 'string' && override.trim() ? normalizeLibrarySuiteId(override.trim()) : LIBRARY_SUITE_INITIAL_CHOICE_FALLBACK
 );
 
 /**

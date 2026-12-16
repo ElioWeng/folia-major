@@ -53,7 +53,7 @@ const openLocalHome = async (page: Page) => {
     await expect(page.getByText('All Songs').first()).toBeVisible();
 };
 
-const switchTo = async (page: Page, renderer: 'grid' | 'tui' | 'bravais' | 'list' | 'masonry') => {
+const switchTo = async (page: Page, renderer: 'grid' | 'tui' | 'bravais' | 'list') => {
     await rendererSwitch(page).locator(`[data-renderer="${renderer}"]`).click();
 };
 
@@ -257,23 +257,19 @@ test('on the home the DEV switch brings up the TUI home; All Songs opens the TUI
     await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
 });
 
-// 2026-11-12：列表与瀑布流只实现首页。首页上的 DEV 浮层把首页换成列表的行 / 瀑布流的卡片墙；
-// 两套都不实现集合页，从卡片墙上打开「全部歌曲」进的是网格的集合视图（回退），歌还在。
-test('on the home the DEV switch brings up the list rows and the masonry wall; opening a card falls back to the grid collection', async ({ page }) => {
+// 2026-11-12：列表进 registry。首页上的 DEV 浮层把首页换成列表的行；
+// 瀑布流 2026-12-16 起退役，浮层里没有这一项。
+test('on the home the DEV switch brings up the list rows, with no masonry option', async ({ page }) => {
     await openLocalHome(page);
     const listHome = page.locator('[data-library-home="list"]');
-    const masonryHome = page.locator('[data-library-home="masonry"]');
 
     await expect(rendererSwitch(page)).toHaveAttribute('data-placement', 'home');
+    await expect(page.locator('[data-renderer="masonry"]')).toHaveCount(0);
     await switchTo(page, 'list');
     await expect(listHome).toHaveCount(1);
     await expect(listHome.locator('[data-list-row]').first()).toContainText('All Songs');
 
-    await switchTo(page, 'masonry');
-    await expect(masonryHome).toHaveCount(1);
-    await expect(masonryHome.locator('[data-masonry-card]').first()).toContainText('All Songs');
-
-    await masonryHome.locator('[data-masonry-card]').first().click();
+    await listHome.locator('[data-list-row]').first().dblclick();
     await expect(grid(page)).toHaveCount(1);
     await expect(page.getByText('Midnight Train').first()).toBeVisible();
 });

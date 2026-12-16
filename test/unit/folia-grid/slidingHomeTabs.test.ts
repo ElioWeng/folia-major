@@ -1,14 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
     clampPillCenter,
     clampPillInflateForHeight,
     DEFLATE_SPRING,
-    dropletBorderRadius,
     dropletVisible,
     dropletVisualLeft,
     fadedLabelWeight,
     isClickBlockedBySession,
-    isHoverSuppressedAfterTouch,
     isPointerReleased,
     keyboardTargetIndex,
     lensDisplacementChannels,
@@ -16,18 +16,15 @@ import {
     maxSlidingTabLabelScale,
     pillCoverageOf,
     pillGeometryAt,
-    platformRowLabelColor,
     pointerDownDisposition,
     pointerLayoutX,
     pressDisposition,
     pressedTabIndexAt,
     MAX_PILL_INFLATE,
-    PRESS_DROPLET_RADIUS_RATIO,
     PRESS_PILL_MIN_ASPECT,
     PRESS_PILL_SCREEN_OVERFLOW_PX,
     pressPillHeightFor,
     pressPillVisualWidth,
-    RESTING_DROPLET_RADIUS_RATIO,
     restingHoldIndex,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
@@ -40,7 +37,6 @@ import {
     supportsSvgBackdropFilter,
     TAP_DEFLATE_SPRING,
     TAP_SLIDE_SPRING,
-    TOUCH_HOVER_SUPPRESS_MS,
     tapPressDisposition,
     waitForSettlePosition,
     type SlidingTabGeometry,
@@ -255,16 +251,6 @@ describe('dropletVisible', () => {
         expect(dropletVisible({ ready: true, hasCurrent: true, moving: false, shrinking: false })).toBe(true);
         expect(dropletVisible({ ready: false, hasCurrent: true, moving: false, shrinking: false })).toBe(false);
         expect(dropletVisible({ ready: true, hasCurrent: false, moving: false, shrinking: false })).toBe(false);
-    });
-});
-
-describe('isHoverSuppressedAfterTouch', () => {
-    it('suppresses compatibility hover inside the window, lets real mouse hover after', () => {
-        const until = 1000 + TOUCH_HOVER_SUPPRESS_MS;
-        expect(isHoverSuppressedAfterTouch(until, 1000)).toBe(true);
-        expect(isHoverSuppressedAfterTouch(until, until - 1)).toBe(true);
-        expect(isHoverSuppressedAfterTouch(until, until)).toBe(false);
-        expect(isHoverSuppressedAfterTouch(0, 1000)).toBe(false);
     });
 });
 
@@ -530,7 +516,7 @@ describe('pressPillHeightFor', () => {
     });
 });
 
-describe('pressPillVisualWidth / dropletBorderRadius（横胶囊水滴）', () => {
+describe('pressPillVisualWidth（横椭圆水滴）', () => {
     it('膨胀宽高比不低于 1.6：顶部二字页签不再宽高相等成正圆', () => {
         expect(PRESS_PILL_MIN_ASPECT).toBeGreaterThanOrEqual(1.6);
         // 移动端二字页签静止宽 46（字 24 + px-3 内边距 24 - 内缩 2）、
@@ -548,8 +534,8 @@ describe('pressPillVisualWidth / dropletBorderRadius（横胶囊水滴）', () =
         expect(pressPillVisualWidth(50, pressPillHeightFor(28, 1), 1, 1.18)).toBeCloseTo(94.1, 0);
     });
 
-    it('平台行：典型宽按 1.18 倍、短名由宽高比撑宽、长名不额外撑', () => {
-        // 平台行高 36、膨胀高 65。典型静止宽约 91：1.18 倍约 107.4，
+    it('宽标签：典型宽按 1.18 倍、短名由宽高比撑宽、长名不额外撑', () => {
+        // 容器高 36、膨胀高 65。典型静止宽约 91：1.18 倍约 107.4，
         // 已达宽高比约 1.65，不被宽高比再撑宽。
         const pressHeight = pressPillHeightFor(36, 1);
         expect(pressHeight).toBeCloseTo(65);
@@ -558,8 +544,7 @@ describe('pressPillVisualWidth / dropletBorderRadius（横胶囊水滴）', () =
         // 短名静止宽约 70：1.18 倍只有 82.6（比约 1.27、偏圆），
         // 由宽高比撑到约 107.3。
         expect(pressPillVisualWidth(70, pressHeight, 1, 1.18)).toBeCloseTo(65 * PRESS_PILL_MIN_ASPECT);
-        // 长名静止宽 166（上限 168 - 内缩 2）：仍是 1.18 倍约 195.9，
-        // 与旧几何同量，横滚左裁切留白的旧账不被撑破。
+        // 长标签静止宽 166：仍是 1.18 倍约 195.9，不被宽高比再撑。
         expect(pressPillVisualWidth(166, pressHeight, 1, 1.18)).toBeCloseTo(166 * 1.18);
     });
 
@@ -634,28 +619,21 @@ describe('pressPillVisualWidth / dropletBorderRadius（横胶囊水滴）', () =
         expect(midWidth / midHeight).toBeCloseTo(1.82, 1);
     });
 
-    it('圆角明显小于半高：静止 0.36 高、膨胀 0.30 高，不用全圆角', () => {
-        expect(RESTING_DROPLET_RADIUS_RATIO).toBeLessThan(0.5);
-        expect(PRESS_DROPLET_RADIUS_RATIO).toBeLessThan(RESTING_DROPLET_RADIUS_RATIO);
-        expect(PRESS_DROPLET_RADIUS_RATIO).toBeLessThanOrEqual(0.32);
-        // 顶部静止高 20/24 圆角约 7.2/8.6，膨胀高约 55.7/57.0
-        // 圆角约 16.7/17.1（半高约 27.9/28.5）；平台行静止高 32
-        // 圆角约 11.5，膨胀高 65 圆角 19.5（半高 32.5）。
-        expect(dropletBorderRadius(20, 0)).toBeCloseTo(7.2);
-        expect(dropletBorderRadius(24, 0)).toBeCloseTo(8.64);
-        expect(dropletBorderRadius(pressPillHeightFor(24, 0.9), 1)).toBeCloseTo(16.7, 0);
-        expect(dropletBorderRadius(57, 1)).toBeCloseTo(17.1);
-        expect(dropletBorderRadius(32, 0)).toBeCloseTo(11.52);
-        expect(dropletBorderRadius(65, 1)).toBeCloseTo(19.5);
-        for (const [height, inflate] of [[20, 0], [55.7, 1], [32, 0], [65, 1]] as const) {
-            expect(dropletBorderRadius(height, inflate)).toBeLessThan(height / 2);
-            expect(dropletBorderRadius(height, inflate)).toBeLessThanOrEqual(height * 0.36);
+    it('轮廓是真椭圆：三层 border-radius 50%，全程宽明显大于高', () => {
+        const droplet = readFileSync(fileURLToPath(new URL('../../../src/components/shared/LiquidDroplet.tsx', import.meta.url)), 'utf8');
+        // 三层（底层/色散环/高光）共用同一个 50%：横纵半径各为宽高
+        // 一半，全圆弧边、无方角直边段；不再按高乘比例算小圆角。
+        expect(droplet).toContain("const borderRadius = '50%';");
+        expect(droplet.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(4);
+        expect(droplet).not.toContain('dropletBorderRadius');
+        // 静止贴字（宽 46/50、高 20/24）与膨胀（宽高比 ≥1.65）都是
+        // 横椭圆，不成正圆。
+        expect(46 / 20).toBeGreaterThan(1.65);
+        expect(50 / 24).toBeGreaterThan(1.65);
+        for (const [baseWidth, container, scale] of [[46, 24, 0.9], [50, 28, 1]] as const) {
+            const pressHeight = pressPillHeightFor(container, scale);
+            expect(pressPillVisualWidth(baseWidth, pressHeight, 1, 1.18) / pressHeight).toBeGreaterThanOrEqual(1.65);
         }
-        // 同高下膨胀越满比例越小；inflate 越界钳端点；非法高回 0。
-        expect(dropletBorderRadius(56, 1)).toBeLessThan(dropletBorderRadius(56, 0));
-        expect(dropletBorderRadius(56, 2)).toBeCloseTo(dropletBorderRadius(56, 1));
-        expect(dropletBorderRadius(56, -1)).toBeCloseTo(dropletBorderRadius(56, 0));
-        expect(dropletBorderRadius(Number.NaN, 1)).toBe(0);
     });
 });
 
@@ -842,21 +820,6 @@ describe('标签强调随覆盖连续（字闪回归）', () => {
         expect(slidingTabLabelScale(fadedLabelWeight(1, 0), 24, 11)).toBe(1);
     });
 
-    it('平台行颜色 color-mix 百分比随覆盖无跳变、端点对齐 t2/t1', () => {
-        expect(platformRowLabelColor(0)).toBe('color-mix(in srgb, var(--st-t1) 0.0%, var(--st-t2))');
-        expect(platformRowLabelColor(1)).toBe('color-mix(in srgb, var(--st-t1) 100.0%, var(--st-t2))');
-        expect(platformRowLabelColor(-1)).toBe(platformRowLabelColor(0));
-        expect(platformRowLabelColor(2)).toBe(platformRowLabelColor(1));
-        const percentOf = (color: string): number => Number(color.match(/ ([\d.]+)%/)?.[1]);
-        let previous = percentOf(platformRowLabelColor(0));
-        for (let weight = STEP; weight <= 1; weight += STEP) {
-            const current = percentOf(platformRowLabelColor(weight));
-            expect(current).toBeGreaterThanOrEqual(previous);
-            // 步进 0.001 → 百分比至多变 0.1（一位小数取整再加一档）。
-            expect(current - previous).toBeLessThanOrEqual(0.2);
-            previous = current;
-        }
-    });
 });
 
 describe('lensDisplacementChannels', () => {

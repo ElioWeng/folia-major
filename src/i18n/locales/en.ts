@@ -599,7 +599,6 @@ export default {
     "rendererGrid": "Grid",
     "rendererTui": "TUI",
     "rendererList": "List",
-    "rendererMasonry": "Masonry",
     "homeTitle": "library",
     "homeSources": "sources",
     "columnName": "Name",
@@ -5721,7 +5720,7 @@ export default {
   },
   "librarySuiteOnboarding": {
     "title": "How should your library look?",
-    "description": "Pick how the library home looks. Grid and Bravais restyle every page; List and Masonry restyle the home, and collections still open in the grid.",
+    "description": "Pick how the library home looks. Grid and Bravais restyle every page; List restyles the home, and collections still open in the grid.",
     "settingsHint": "You can change this any time under Options \u2192 Interface \u2192 Library interface.",
     "grid": {
       "title": "Grid",
@@ -5737,11 +5736,6 @@ export default {
       "title": "List",
       "tag": "Dense",
       "description": "Compact rows with a small cover, title, artist, album and duration — scan a long library fast."
-    },
-    "masonry": {
-      "title": "Masonry",
-      "tag": "Flowing",
-      "description": "Cover cards in a staggered waterfall: tall and short covers interleave as you scroll."
     }
   },
   "userGuide": {

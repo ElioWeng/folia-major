@@ -21,7 +21,7 @@ import { useElapsedSeconds } from '../../../hooks/useElapsedSeconds';
 import { accountView, failureNoteKey, failureQuote, loginScene, sceneHeadline, stepMarks, type RowLead } from './loginView';
 import FormLogin from './FormLogin';
 import LoginWindow from './LoginWindow';
-import PlatformColumn from './PlatformColumn';
+import PlatformGearWheel from './PlatformGearWheel';
 import SetupChecklist from './SetupChecklist';
 
 // src/components/login/window/LoginScreen.tsx
@@ -267,7 +267,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             quiet={shownDone}
             leavesThrough={shownDone}
             // 那一面颜色的框一直在（动画要量窗口有多大），读到账号才有内容。
-            overlay={still || !providerId || !colours ? undefined : narrow => (
+            overlay={still || !providerId || !colours ? undefined : floodLeft => (
                 <LoginDoneFlood
                     parts={doneParts}
                     providerId={providerId}
@@ -277,10 +277,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     tickColour={colours.tick}
                     shown={shownDone}
                     title={t('home.loginSuccess')}
-                    left={narrow ? 24 : 292}
+                    left={floodLeft}
                 />
             )}
-            column={lie => <PlatformColumn rows={rows} chosenId={providerId} onChoose={row => onChoose(row.providerId)} lie={lie} />}
+            column={<PlatformGearWheel rows={rows} chosenId={providerId} onChoose={row => onChoose(row.providerId)} />}
             tile={(
                 <LoginTile
                     tileRef={element => { doneParts.current.tile = element; }}

@@ -1,21 +1,18 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { motion, useMotionValueEvent, useTransform, type MotionValue } from 'framer-motion';
-import { dropletBorderRadius, lensDisplacementChannels, supportsSvgBackdropFilter } from './liquidDropletModel';
+import { lensDisplacementChannels, supportsSvgBackdropFilter } from './liquidDropletModel';
 
 // src/components/shared/LiquidDroplet.tsx
-// 液态玻璃水滴的视觉层，首页顶部页签与登录窗口横排平台行共用：调用方
-// 用 MotionValue 驱动水滴的视觉左缘/宽度/高度与膨胀程度（几何直接
-// 动画、不走 scale，0.5px 描边膨胀后不变厚），这里只画三样东西——
-// SVG 折射定义（仅检测通过的桌面 Chromium）、文字之下的全透明底层、
-// 压在内容边缘上的细色散环与镜面高光上层。两层都 pointer-events-none，
-// 膨胀溢出底槽的部分不挡上下内容点按；内容层须由调用方排在底层之上、
-// 色散环（z-20）之下。形状是横向胶囊透镜：膨胀宽由调用方按模型
-// pressPillVisualWidth 撑到宽高比不低于 1.65（平台行另由
-// platformDropletVisualWidth/Height 给放大后内容留一圈边距、
-// 不贴字体，顶部保持贴字），圆角按模型
-// dropletBorderRadius 随高与膨胀程度算（静止 0.36 高、膨胀 0.30
-// 高，都明显小于半高），不用全圆角——膨胀时不再是一颗正圆，
-// 静止贴字时也是平缓端部的胶囊。
+// 首页顶部页签液态玻璃水滴的视觉层：调用方用 MotionValue 驱动水滴
+// 的视觉左缘/宽度/高度与膨胀程度（几何直接动画、不走 scale，0.5px
+// 描边膨胀后不变厚），这里只画三样东西——SVG 折射定义（仅检测通过
+// 的桌面 Chromium）、文字之下的全透明底层、压在内容边缘上的细色散
+// 环与镜面高光上层。两层都 pointer-events-none，膨胀溢出底槽的部
+// 分不挡上下内容点按；内容层须由调用方排在底层之上、色散环
+// （z-20）之下。轮廓是真椭圆：三层一律 border-radius: 50%，全圆
+// 弧边、没有方角和直边段；宽明显大于高（膨胀宽由调用方按模型
+// pressPillVisualWidth 撑到宽高比不低于 1.65，静止贴字时宽也大于
+// 高），静止/滑动/膨胀全程都是横向椭圆，不成正圆。
 //
 // 玻璃取舍：水滴静止/拖动/吸附全程全透明（底色 alpha 近 0：日光
 // 0.008、深色 0.004，不挂 backdrop blur/雾面，只留 0.5px 发丝描边、
@@ -73,13 +70,10 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
      *  一起来就快速升到明显（0.35 处 0.75）、满膨胀 1，滑动中
      *  色散看得清、停稳不抢眼。只动画既有 opacity，不新增重绘层。 */
     const rimOpacity = useTransform(inflate, [0, 0.35, 1], [0.15, 0.75, 1]);
-    /** 圆角半径随高与膨胀程度连续变（见模型 dropletBorderRadius）：
-     *  两层与上层内的色散环/高光共用同一值，端部曲率始终一致，
-     *  膨胀成横胶囊、静止贴字都不用全圆角。 */
-    const borderRadius = useTransform(
-        [height, inflate],
-        ([currentHeight, currentInflate]: number[]) => dropletBorderRadius(currentHeight, currentInflate),
-    );
+    /** 真椭圆轮廓：border-radius 50% 让横/纵半径各为宽/高的一半，
+     *  全程全圆弧边、无直边段；宽高比由调用方几何保证宽明显大于
+     *  高（见文件头），所以是横椭圆不是正圆。三层共用同一值。 */
+    const borderRadius = '50%';
     const filterId = `folia-lens-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     /** SVG 折射的 feDisplacementMap 节点：膨胀程度直写它的 scale。 */
     const displacementRef = useRef<SVGFEDisplacementMapElement | null>(null);
@@ -103,7 +97,7 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
             {/* 真折射滤镜定义：只在检测通过（桌面 Chromium）时渲染并挂到
                 底层玻璃；不支持时这里什么都不渲染，底层走 CSS 兜底。
                 径向置换贴图让透过水滴的底层边缘向中心弯折放大，强度随
-                膨胀程度直写 scale（静止弱、按住强），只滤胶囊自身。 */}
+                膨胀程度直写 scale（静止弱、按住强），只滤椭圆自身。 */}
             {refraction && (
                 <svg aria-hidden="true" className="absolute h-0 w-0" focusable="false">
                     <defs>

@@ -599,7 +599,6 @@ export default {
     "rendererGrid": "Grid",
     "rendererTui": "TUI",
     "rendererList": "Daftar",
-    "rendererMasonry": "Masonry",
     "homeTitle": "pustaka",
     "homeSources": "sumber",
     "columnName": "Nama",
@@ -5721,7 +5720,7 @@ export default {
   },
   "librarySuiteOnboarding": {
     "title": "Pustaka mau tampil seperti apa?",
-    "description": "Pilih tampilan beranda pustaka. Grid dan Bravais mengubah semua halaman; Daftar dan Masonry hanya mengubah beranda, dan koleksi tetap terbuka dalam grid.",
+    "description": "Pilih tampilan beranda pustaka. Grid dan Bravais mengubah semua halaman; Daftar hanya mengubah beranda, dan koleksi tetap terbuka dalam grid.",
     "settingsHint": "Anda bisa mengubahnya kapan saja di Opsi \u2192 Antarmuka \u2192 Antarmuka pustaka.",
     "grid": {
       "title": "Grid",
@@ -5737,11 +5736,6 @@ export default {
       "title": "Daftar",
       "tag": "Padat",
       "description": "Baris ringkas dengan sampul kecil, judul, artis, album, dan durasi — memindai pustaka panjang dengan cepat."
-    },
-    "masonry": {
-      "title": "Masonry",
-      "tag": "Mengalir",
-      "description": "Kartu sampul tersusun seperti air terjun: sampul tinggi dan pendek berselang-seling saat digulir."
     }
   },
   "userGuide": {

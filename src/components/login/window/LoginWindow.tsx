@@ -8,11 +8,11 @@ import { PlatformMark, platformMarkOf } from '../PlatformMark';
 import '../login.css';
 
 // src/components/login/window/LoginWindow.tsx
-// 登录窗口的框和版面：772 宽、至少 420 高，左边是平台的那一列，右边上面是标题，下面是那一块画和它
+// 登录窗口的框和版面：772 宽、至少 420 高，左边是平台的齿轮滚轮，右边上面是标题，下面是那一块画和它
 // 旁边的话。框是共用的 Sheet（背后的遮罩、焦点留在窗口里、关闭按钮、Esc、点遮罩关闭都是它的）。
 // 窗口带一点正在看的那个平台的颜色；等待时从那一块画往外走的圈也画在窗口的底上。
-// 应用的窗口比它窄的时候，那一列横到上面成一排，那一块画站到话的上面。
-// 窗口从按下去的那个东西的那一边出来，平台的记号从那里走进标题。
+// 应用的窗口比它窄的时候，左边滚轮收窄（手机上约 108–128 宽），右边那一块画站到话的上面，
+// 二维码仍是可扫的尺寸。窗口从按下去的那个东西的那一边出来，平台的记号从那里走进标题。
 
 const WIDTH = 772;
 /** Sheet 在窗口四周留的边。 */
@@ -23,16 +23,41 @@ const TILE_CENTER = { x: 212 + 24 + 100, y: 130 + 100 };
 /** 标题前面那个记号的大小。 */
 const LEAD = 24;
 
-const useNarrow = (): boolean => {
+const useNarrow = (): { narrow: boolean; viewportWidth: number } => {
     const query = `(max-width: ${WIDTH + 2 * MARGIN - 1}px)`;
     const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+    const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
     useEffect(() => {
         const media = window.matchMedia(query);
-        const read = () => setNarrow(media.matches);
+        const read = () => {
+            setNarrow(media.matches);
+            setViewportWidth(window.innerWidth);
+        };
         media.addEventListener('change', read);
-        return () => media.removeEventListener('change', read);
+        window.addEventListener('resize', read);
+        return () => {
+            media.removeEventListener('change', read);
+            window.removeEventListener('resize', read);
+        };
     }, [query]);
-    return narrow;
+    return { narrow, viewportWidth };
+};
+
+/** 左边滚轮列的宽，和下面 aside 的响应式类名同一套断点。 */
+const asideWidthFor = (viewportWidth: number): number => (
+    viewportWidth >= 804 ? 212 : viewportWidth >= 560 ? 168 : viewportWidth >= 400 ? 128 : 108
+);
+
+/**
+ * 登录成功那一面头像行的左缘：头像中心对齐二维码块中心。宽版面块
+ * 中心在 TILE_CENTER.x；窄版面块在右区居中，中心是
+ * (面板宽 + 左列宽) / 2（右区内容盒左右各让 8px、块居中，账见
+ * 正文 -mx-4）。头像 88 宽，左缘是中心减 44。
+ */
+const floodLeftFor = (narrow: boolean, viewportWidth: number): number => {
+    if (!narrow) return TILE_CENTER.x - 44;
+    const panelWidth = Math.min(WIDTH, viewportWidth - 2 * MARGIN);
+    return Math.max(16, (panelWidth + asideWidthFor(viewportWidth)) / 2 - 44);
 };
 
 /**
@@ -92,15 +117,16 @@ type LoginWindowProps = {
     providerLabel: string;
     /** 正在等：圈从那一块画往外走。 */
     rings: boolean;
-    column: (lie: 'column' | 'row') => React.ReactNode;
+    /** 左边的平台齿轮滚轮。 */
+    column: React.ReactNode;
     tile: React.ReactNode;
     message: React.ReactNode;
     /** 那一块画和话的下面：展开的详情。只有它让窗口变高，往下长。 */
     below?: React.ReactNode;
     /** 按下去打开窗口的那个东西在哪：窗口从那一边出来。 */
     origin?: LoginOrigin | null;
-    /** 铺在窗口上面的东西（登录成功的那一面颜色）；`narrow` 是窄版面。 */
-    overlay?: (narrow: boolean) => React.ReactNode;
+    /** 铺在窗口上面的东西（登录成功的那一面颜色）；给的是头像行左缘（对齐二维码块中心）。 */
+    overlay?: (floodLeft: number) => React.ReactNode;
     /** 窗口原来说的（标题、那一列、那一行话）淡掉，只留那一块画和关闭按钮：上面要铺东西了。 */
     quiet?: boolean;
     /** 窗口放大着淡出，而不是往下收。 */
@@ -110,7 +136,7 @@ type LoginWindowProps = {
 export const LoginWindow: React.FC<LoginWindowProps> = ({
     isOpen, onClose, title, closeTip, providerId, providerLabel, rings, column, tile, message, below, origin = null, overlay, quiet = false, leavesThrough = false,
 }) => {
-    const narrow = useNarrow();
+    const { narrow, viewportWidth } = useNarrow();
     const still = useKitReducedMotion();
     const mark = providerId ? platformMarkOf(providerId, providerLabel) : null;
     // 这个平台的颜色，和画在它上面的字的颜色。
@@ -138,9 +164,11 @@ export const LoginWindow: React.FC<LoginWindowProps> = ({
                         <PlatformMark providerId={providerId} label={providerLabel} size={LEAD} />
                     </span>
                 ) : undefined}
-                aside={narrow ? undefined : (
-                    <div className="relative w-[212px] shrink-0 bg-[var(--st-side)] shadow-[inset_-1px_0_0_var(--st-line)]" style={{ '--login-edge': 'var(--st-side)' } as React.CSSProperties}>
-                        <div className={`absolute inset-0 flex flex-col p-2 ${fades}`}>{column('column')}</div>
+                aside={(
+                    // 滚轮列宽随窗口收：桌面 212，手机（360–430）108–128，
+                    // 给右边二维码留足可扫的宽度。
+                    <div className="relative w-[108px] shrink-0 bg-[var(--st-side)] shadow-[inset_-1px_0_0_var(--st-line)] min-[400px]:w-[128px] min-[560px]:w-[168px] min-[804px]:w-[212px]" style={{ '--login-edge': 'var(--st-side)' } as React.CSSProperties}>
+                        <div className={`absolute inset-0 flex flex-col p-2 ${fades}`}>{column}</div>
                     </div>
                 )}
                 underlay={mark && (
@@ -157,10 +185,9 @@ export const LoginWindow: React.FC<LoginWindowProps> = ({
                         )}
                     </div>
                 )}
-                overlay={overlay && <div className="absolute inset-0" style={colour}>{overlay(narrow)}</div>}
+                overlay={overlay && <div className="absolute inset-0" style={colour}>{overlay(floodLeftFor(narrow, viewportWidth))}</div>}
             >
-                <div style={colour} data-login-still={still || undefined} className={narrow ? 'flex flex-col gap-4' : 'pb-1 pt-[70px]'}>
-                    {narrow && <div className={`-mx-2 ${fades}`}>{column('row')}</div>}
+                <div style={colour} data-login-still={still || undefined} className={narrow ? '-mx-4 flex flex-col gap-4' : 'pb-1 pt-[70px]'}>
                     <div className={narrow ? 'flex flex-col items-center gap-4' : 'flex gap-6'}>
                         {tile}
                         <div className={`${narrow ? 'flex w-full min-w-0' : 'flex min-w-0 flex-1'} ${fades}`}>{message}</div>

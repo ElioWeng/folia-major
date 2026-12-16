@@ -100,7 +100,7 @@ export const LoginTile: React.FC<LoginTileProps> = ({
         const { icon: Glyph, tone } = KIND_GLYPH[failedKind];
         picture = <Disc tone={tone}><Glyph size={34} /></Disc>;
     } else if (scene === 'code' && codeImage) {
-        picture = <img src={codeImage} alt="" draggable={false} className="login-code h-[176px] w-[176px]" />;
+        picture = <img src={codeImage} alt="" draggable={false} className="login-code h-[88%] w-[88%]" />;
     } else if (scene === 'browser-ready' || scene === 'browser' || (scene === 'preparing' && inBrowser)) {
         picture = <BrowserDrawing providerId={providerId} label={label} waiting={scene !== 'browser-ready'} />;
     } else if (scene === 'scanned') {
@@ -124,7 +124,7 @@ export const LoginTile: React.FC<LoginTileProps> = ({
     return (
         <div
             ref={tileRef}
-            className={`st-t-move relative h-[200px] w-[200px] shrink-0 overflow-hidden rounded-xl transition-colors ${onWhite ? 'bg-white' : framed ? 'shadow-[inset_0_0_0_1px_var(--st-line2)]' : 'bg-[var(--st-card)] shadow-[0_0_0_1px_var(--st-line)]'}`}
+            className={`st-t-move relative aspect-square w-[min(200px,100%)] shrink-0 overflow-hidden rounded-xl transition-colors ${onWhite ? 'bg-white' : framed ? 'shadow-[inset_0_0_0_1px_var(--st-line2)]' : 'bg-[var(--st-card)] shadow-[0_0_0_1px_var(--st-line)]'}`}
             style={{ '--login-edge': 'var(--st-card)' } as React.CSSProperties}
         >
             <div key={live ? 'done' : `${scene}:${expiredCode}:${codeImage}`} className={`absolute inset-0 grid place-items-center ${scene === 'code' || live ? '' : 'login-pop'}`}>

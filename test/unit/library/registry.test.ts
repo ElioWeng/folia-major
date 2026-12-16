@@ -24,20 +24,21 @@ import type { LibrarySuiteManifest } from '@/library/core/suite/suite.contract';
 // 启用 VITE_LIBRARY_TUI=true，所以开发验证 TUI 也在。纯规则的边界情况在 core/librarySuites.test.ts。
 
 describe('library suite registry', () => {
-    it('discovers the grid (default, first), bravais, list, masonry and the dev-only TUI', () => {
-        // B6 起 bravais 进 registry（正式 suite，不门控）；2026-11-12 起列表与瀑布流也进 registry（正式 suite，不门控）。
-        expect(listLibrarySuites().map(suite => suite.id)).toEqual(['grid', 'bravais', 'list', 'masonry', 'tui']);
+    it('discovers the grid (default, first), bravais, list and the dev-only TUI', () => {
+        // B6 起 bravais 进 registry（正式 suite，不门控）；2026-11-12 起列表也进 registry（正式 suite，不门控）。
+        // 瀑布流 2026-12-16 起退役，不再发现。
+        expect(listLibrarySuites().map(suite => suite.id)).toEqual(['grid', 'bravais', 'list', 'tui']);
+        expect(hasLibrarySuite('masonry')).toBe(false);
         expect(DEFAULT_LIBRARY_SUITE_ID).toBe('grid');
         expect(hasLibrarySuite('tui')).toBe(true);
         expect(hasLibrarySuite('renderer')).toBe(false);
         expect(getLibrarySuite('tui')?.labelKey).toBe('libraryTui.rendererTui');
         expect(getLibrarySuite('list')?.labelKey).toBe('libraryTui.rendererList');
-        expect(getLibrarySuite('masonry')?.labelKey).toBe('libraryTui.rendererMasonry');
     });
 
-    it('renders the list and masonry surfaces themselves: home, collection, artist and account (P8)', () => {
-        // P8 起两套新 suite 四个 surface 都声明，不再回退网格。
-        for (const suiteId of ['list', 'masonry'] as const) {
+    it('renders the list surfaces themselves: home, collection, artist and account (P8)', () => {
+        // P8 起列表四个 surface 都声明，不再回退网格。
+        for (const suiteId of ['list'] as const) {
             for (const surface of ['home', 'collection', 'artist', 'account'] as const) {
                 const resolved = resolveLibrarySurface(surface, suiteId);
                 expect(resolved).toMatchObject({ suiteId, isFallback: false });
@@ -158,9 +159,9 @@ describe('library suite registry', () => {
         expect([...resolveLibrarySurfaceActions('home', 'grid').actions].sort()).toEqual(homeWithoutExploreCards);
         expect([...resolveLibrarySurfaceActions('home', 'tui').actions].sort()).toEqual(homeWithoutExploreCards);
         expect([...resolveLibrarySurfaceActions('home', 'bravais').actions].sort()).toEqual([...LIBRARY_HOME_ACTION_IDS].sort());
-        // P8：列表与瀑布流的集合页是 TUI 那一套减去每日推荐日期（没有日期选择器），歌手页是全部 11 个动作
+        // P8：列表的集合页是 TUI 那一套减去每日推荐日期（没有日期选择器），歌手页是全部 11 个动作
         // （含 TUI 没有的「全部歌曲」）；首页是探索页卡片那一对之外的全部首页动作。
-        for (const suiteId of ['list', 'masonry'] as const) {
+        for (const suiteId of ['list'] as const) {
             expect(resolveLibrarySurfaceActions('collection', suiteId)).toEqual({
                 actions: [
                     'play', 'enqueue', 'play-scope', 'enqueue-scope', 'filter', 'sort', 'reload', 'resume-sync',

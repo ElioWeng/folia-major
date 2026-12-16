@@ -26,8 +26,8 @@ describe('TUI development validation availability', () => {
 
         expect(tui.available).toBe(enabled);
         expect(Object.keys(tui.surfaces).sort()).toEqual(enabled ? ['account', 'artist', 'collection', 'home'] : []);
-        // bravais（B6 起）与列表、瀑布流（2026-11-12 起）不受 TUI 的开关影响，始终在。
-        expect(registry.listLibrarySuites().map(suite => suite.id)).toEqual(enabled ? ['grid', 'bravais', 'list', 'masonry', 'tui'] : ['grid', 'bravais', 'list', 'masonry']);
+        // bravais（B6 起）与列表（2026-11-12 起）不受 TUI 的开关影响，始终在。
+        expect(registry.listLibrarySuites().map(suite => suite.id)).toEqual(enabled ? ['grid', 'bravais', 'list', 'tui'] : ['grid', 'bravais', 'list']);
         expect(registry.hasLibrarySuite('tui')).toBe(enabled);
 
         for (const surface of ['home', 'collection', 'artist'] as const) {

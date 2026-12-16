@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { resolveLibraryListEnterAction } from '@/library/suites/list/useLibraryListKeyboard';
-import { resolveLibraryMasonryEnterAction } from '@/library/suites/masonry/useLibraryMasonryKeyboard';
-import { resolveMasonryFocus } from '@/library/suites/masonry/useLibraryMasonryCollectionFocus';
 import { filterDeclaredDirectorySurfaceActions, resolveDirectorySurfaceActions } from '@/library/core/directory/directorySurface';
 import { resolveDirectoryBatchCapabilities } from '@/library/core/directory/directoryBatch';
 import type { LibraryDeclaredActions } from '@/library/core/suite/suite.contract';
 import { getLibrarySuite, resolveLibrarySurface } from '@/library/registry';
 
-// test/unit/library/suites/listMasonryP8.test.ts
-// P8 列表 / 瀑布流 v1 补完：
-// - Enter 一族的分发表（两套键盘同一组键，纯函数直接覆盖）；
+// test/unit/library/suites/listP8.test.ts
+// P8 列表 v1 补完：
+// - Enter 一族的分发表（纯函数直接覆盖）；
 // - 目录 surface 的动作 = core 判定 ∩ 套件声明（批量选择与隐藏管理在命令面板里出现）；
 // - 集合页 / 歌手页 / 账户 surface 不再回退网格（声明见 entry.ts，解析见 registry.test.ts 的 P8 断言）。
 
@@ -24,18 +22,15 @@ const enterCases = [
     { event: { altKey: true, ctrlKey: true, metaKey: false, shiftKey: false }, action: null },
 ] as const;
 
-describe('library list/masonry Enter family (P8)', () => {
+describe('library list Enter family (P8)', () => {
     it.each(enterCases)('list: $action', ({ event, action }) => {
         expect(resolveLibraryListEnterAction(event)).toBe(action);
     });
 
-    it.each(enterCases)('masonry: $action', ({ event, action }) => {
-        expect(resolveLibraryMasonryEnterAction(event)).toBe(action);
-    });
 });
 
-describe('library list/masonry directory surface (P8)', () => {
-    /** 列表 / 瀑布流首页声明的目录动作（entry.ts 的 home 声明，目录 surface 只取其中的目录动作）。 */
+describe('library list directory surface (P8)', () => {
+    /** 列表首页声明的目录动作（entry.ts 的 home 声明，目录 surface 只取其中的目录动作）。 */
     const declared: LibraryDeclaredActions = {
         actions: [
             'directory-filter', 'directory-select', 'directory-play-selection', 'directory-enqueue-selection',
@@ -96,8 +91,8 @@ describe('library list/masonry directory surface (P8)', () => {
     });
 });
 
-describe('library list/masonry surfaces resolve to themselves (P8)', () => {
-    it.each(['list', 'masonry'] as const)('%s renders its own collection, artist and account surfaces', (suiteId) => {
+describe('library list surfaces resolve to themselves (P8)', () => {
+    it.each(['list'] as const)('%s renders its own collection, artist and account surfaces', (suiteId) => {
         for (const surface of ['collection', 'artist', 'account'] as const) {
             const resolved = resolveLibrarySurface(surface, suiteId);
             expect(resolved.isFallback).toBe(false);
@@ -114,43 +109,5 @@ describe('library list/masonry surfaces resolve to themselves (P8)', () => {
         for (const action of ['account-login', 'account-login-method', 'account-switch-confirm'] as const) {
             expect(resolveLibrarySurface('account', suiteId).declaredActions.actions).toContain(action);
         }
-    });
-});
-
-describe('masonry collection focus follows the track, not the row (P8)', () => {
-    it('stays on the same track after a sort reorders the rows', () => {
-        expect(resolveMasonryFocus(['a', 'b', 'c'], 'c', null)).toEqual({ row: 2, key: 'c', settledRemoval: false });
-        // Sorted the other way round, 'c' is now the first card, not the third.
-        expect(resolveMasonryFocus(['c', 'a', 'b'], 'c', null)).toEqual({ row: 0, key: 'c', settledRemoval: false });
-    });
-
-    it('falls to the first row when the focused track is filtered out', () => {
-        expect(resolveMasonryFocus(['a', 'c'], 'b', null)).toEqual({ row: 0, key: 'a', settledRemoval: false });
-    });
-
-    it('lands on the next row when the focused track is removed', () => {
-        const before = ['a', 'b', 'c'];
-        expect(resolveMasonryFocus(
-            ['a', 'c'], 'b', { key: 'b', row: 1, rowKeys: before, query: '' },
-        )).toEqual({ row: 1, key: 'c', settledRemoval: true });
-    });
-
-    it('lands on the previous row when the last track is removed', () => {
-        const before = ['a', 'b', 'c'];
-        expect(resolveMasonryFocus(
-            ['a', 'b'], 'c', { key: 'c', row: 2, rowKeys: before, query: '' },
-        )).toEqual({ row: 1, key: 'b', settledRemoval: true });
-    });
-
-    it('does not treat a filter change as a removal', () => {
-        const before = ['a', 'b', 'c'];
-        expect(resolveMasonryFocus(
-            ['a', 'c'], 'b', { key: 'b', row: 1, rowKeys: before, query: 'b' }, '',
-        )).toEqual({ row: 0, key: 'a', settledRemoval: false });
-    });
-
-    it('has nowhere to land on empty rows, and starts on the first row with no focus yet', () => {
-        expect(resolveMasonryFocus([], 'b', null)).toEqual({ row: -1, key: null, settledRemoval: false });
-        expect(resolveMasonryFocus(['a', 'b'], null, null)).toEqual({ row: 0, key: 'a', settledRemoval: false });
     });
 });

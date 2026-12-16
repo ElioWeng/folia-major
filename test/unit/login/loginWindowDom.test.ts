@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderAccountSummary } from '@/types/onlineMusic';
 
 // test/unit/login/loginWindowDom.test.ts
-// Four small rules of the sign-in window that live in its components, where the tests of
+// Small rules of the sign-in window that live in its components, where the tests of
 // loginHostState and loginDoneFrame do not reach: the window tells the animation whether it is
 // open; the picture flies only to a switcher that shows the platform that signed in; the switcher
-// holds its own picture back only for that platform; the row of platforms lets the wheel through
-// at its ends. The components are drawn in jsdom: nothing is measured and nothing is timed.
+// holds its own picture back only for that platform; the platform gear wheel switches only once
+// it settles, by keyboard and by drag alike. The components are drawn in jsdom: frames are
+// called by hand with a made-up clock.
 
 const seen = vi.hoisted(() => ({ done: null as null | { playing: boolean; providerId: string | null } }));
 // What the mocked omni answers for a row's link-paste panel: set per test, cleared after each.
@@ -40,7 +41,7 @@ import { LOGIN_DONE } from '@/components/login/done/loginDoneFrame';
 import { useLoginWindowStore } from '@/components/login/loginWindowStore';
 import SwitcherPill from '@/components/login/SwitcherPill';
 import LoginScreen, { type LoginScreenProps } from '@/components/login/window/LoginScreen';
-import PlatformColumn from '@/components/login/window/PlatformColumn';
+import PlatformGearWheel from '@/components/login/window/PlatformGearWheel';
 import type { LibraryAccountController, LibraryLoginPhase } from '@/library/core/account/account.contract';
 
 const row = (providerId: string, extra: Partial<ProviderAccountSummary> = {}): ProviderAccountSummary => ({
@@ -154,67 +155,263 @@ describe('the sign-in window, drawn', () => {
         expect(picture.style.opacity).toBe('');
     });
 
-    it('the row of platforms takes the wheel to move sideways, and lets it through at either end', () => {
-        draw(React.createElement(PlatformColumn, { rows: [row('a'), row('b'), row('c')], chosenId: 'a', onChoose: () => { }, lie: 'row' }));
-        const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
-        // A row 300 wide in a window 100 wide: 200 to scroll.
-        Object.defineProperty(list, 'scrollWidth', { value: 300 });
-        Object.defineProperty(list, 'clientWidth', { value: 100 });
-        const wheel = (deltaY: number, deltaX = 0): boolean => {
-            const event = new WheelEvent('wheel', { deltaY, deltaX, cancelable: true, bubbles: true });
-            list.dispatchEvent(event);
-            return event.defaultPrevented;
+    // The gear wheel: a key or a drag turns it, and the platform switches only when the
+    // settle animation lands — never mid-turn, so no sign-in starts for platforms passed by.
+    const gearFrames = (): { run: (now: number) => void } => {
+        const frames = new Map<number, FrameRequestCallback>();
+        let nextId = 1;
+        vi.stubGlobal('requestAnimationFrame', (step: FrameRequestCallback) => {
+            const id = nextId;
+            nextId += 1;
+            frames.set(id, step);
+            return id;
+        });
+        vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+        return {
+            run: now => act(() => {
+                const due = [...frames.values()];
+                frames.clear();
+                due.forEach(step => step(now));
+            }),
         };
-        list.scrollLeft = 0;
-        expect(wheel(-40)).toBe(false);
-        expect(wheel(40)).toBe(true);
-        expect(list.scrollLeft).toBe(40);
-        expect(wheel(-40)).toBe(true);
-        expect(list.scrollLeft).toBe(0);
-        list.scrollLeft = 200;
-        expect(wheel(40)).toBe(false);
-        expect(list.scrollLeft).toBe(200);
-        // A sideways wheel is the list's own: nothing is taken over.
-        list.scrollLeft = 100;
-        expect(wheel(0, 40)).toBe(false);
-        expect(wheel(40, 40)).toBe(false);
-    });
+    };
 
-    it('chosen 清空后横排旧行 inline 色与放大淡到清掉，不残留满格', () => {
-        const frames: FrameRequestCallback[] = [];
-        vi.stubGlobal('requestAnimationFrame', (step: FrameRequestCallback) => frames.push(step));
-        vi.stubGlobal('cancelAnimationFrame', () => { });
+    it('the gear wheel switches by arrow key only once it settles, skipping off platforms', () => {
+        const { run } = gearFrames();
         let now = performance.now();
         const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
         try {
-            const column = (chosenId: string | null): React.ReactElement => React.createElement(PlatformColumn, {
-                rows: [row('a'), row('b')], chosenId, onChoose: () => { }, lie: 'row',
-            });
-            draw(column('a'));
-            const content = place.querySelector<HTMLElement>('[data-row="a"] > span')!;
-            expect(content.style.color).toContain('100.0%');
-            expect(content.style.transform).toBe('scale(1.55)');
-            // chosen 有→无、lit 变空：departing 淡出从满格出发，
-            // 260ms 后 inline 色与放大都清掉，不无限期残留。
-            draw(column(null));
-            expect(content.style.color).toContain('100.0%');
-            now += 130;
-            frames.splice(0).forEach(step => step(now));
-            expect(content.style.color).toContain('50.0%');
-            expect(content.style.transform).not.toBe('scale(1.55)');
-            now += 200;
-            frames.splice(0).forEach(step => step(now));
-            expect(content.style.color).toBe('');
-            expect(content.style.transform).toBe('');
+            const onChoose = vi.fn();
+            const rows = [row('a'), row('b', { availability: { configured: false } }), row('c')];
+            draw(React.createElement(PlatformGearWheel, { rows, chosenId: 'a', onChoose }));
+            const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+            expect(list.getAttribute('aria-activedescendant')).toBe('login-row-a');
+            act(() => { list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+            // Mid-turn (b is off, so it turns toward c): nothing chosen yet.
+            now += 100;
+            run(now);
+            expect(onChoose).not.toHaveBeenCalled();
+            now += 500;
+            run(now);
+            expect(onChoose).toHaveBeenCalledTimes(1);
+            expect(onChoose.mock.calls[0][0].providerId).toBe('c');
         } finally {
             clock.mockRestore();
         }
     });
 
+    it('dragging the gear wheel chooses nothing until release and settle', () => {
+        const { run } = gearFrames();
+        let now = performance.now();
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            const onChoose = vi.fn();
+            draw(React.createElement(PlatformGearWheel, { rows: [row('a'), row('b'), row('c')], chosenId: 'a', onChoose }));
+            const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+            const pointer = (type: string, clientY: number): Event => {
+                const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+                Object.assign(event, { pointerId: 1, pointerType: 'touch' });
+                return event;
+            };
+            act(() => { list.dispatchEvent(pointer('pointerdown', 300)); });
+            now += 50;
+            // Most of an item up: b is nearest the middle, but not settled.
+            act(() => { list.dispatchEvent(pointer('pointermove', 260)); });
+            expect(onChoose).not.toHaveBeenCalled();
+            now += 300;
+            act(() => { list.dispatchEvent(pointer('pointerup', 260)); });
+            expect(onChoose).not.toHaveBeenCalled();
+            now += 500;
+            run(now);
+            expect(onChoose).toHaveBeenCalledTimes(1);
+            expect(onChoose.mock.calls[0][0].providerId).toBe('b');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('Enter mid-settle does not choose at once: it lands first, then chooses', () => {
+        const { run } = gearFrames();
+        let now = performance.now();
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            const onChoose = vi.fn();
+            draw(React.createElement(PlatformGearWheel, { rows: [row('a'), row('b'), row('c')], chosenId: 'a', onChoose }));
+            const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+            const key = (name: string) => act(() => { list.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); });
+            key('ArrowDown');
+            now += 100;
+            run(now);
+            // Still turning toward b: Enter must not fire the sign-in early.
+            key('Enter');
+            expect(onChoose).not.toHaveBeenCalled();
+            now += 600;
+            run(now);
+            run(now + 600);
+            expect(onChoose).toHaveBeenCalledTimes(1);
+            expect(onChoose.mock.calls[0][0].providerId).toBe('b');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('tapping the chosen platform mid-settle rolls back to centre before re-choosing', () => {
+        const { run } = gearFrames();
+        let now = performance.now();
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            const onChoose = vi.fn();
+            draw(React.createElement(PlatformGearWheel, { rows: [row('a'), row('b'), row('c')], chosenId: 'a', onChoose }));
+            const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+            act(() => { list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+            now += 100;
+            run(now);
+            const pointer = (type: string, clientY: number): Event => {
+                const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+                Object.assign(event, { pointerId: 1, pointerType: 'touch' });
+                return event;
+            };
+            // Tap on a: mid-turn it sits above the centre (jsdom box is
+            // 0 high, so the centre is clientY 0 and a is at about -42).
+            act(() => { list.dispatchEvent(pointer('pointerdown', -42)); });
+            expect(document.activeElement).toBe(list);
+            act(() => { list.dispatchEvent(pointer('pointerup', -42)); });
+            expect(onChoose).not.toHaveBeenCalled();
+            now += 600;
+            run(now);
+            run(now + 600);
+            expect(onChoose).toHaveBeenCalledTimes(1);
+            expect(onChoose.mock.calls[0][0].providerId).toBe('a');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('the settle target is a platform, not an index: reordering mid-settle still lands on it', () => {
+        const { run } = gearFrames();
+        let now = performance.now();
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            const onChoose = vi.fn();
+            const wheel = (rows: ProviderAccountSummary[]) => React.createElement(PlatformGearWheel, { rows, chosenId: 'a', onChoose });
+            draw(wheel([row('a'), row('b'), row('c')]));
+            const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+            act(() => { list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+            // b moves to the front while the wheel turns toward index 1 (now a).
+            draw(wheel([row('b'), row('a'), row('c')]));
+            now += 600;
+            run(now);
+            now += 600;
+            run(now);
+            expect(onChoose).toHaveBeenCalledTimes(1);
+            expect(onChoose.mock.calls[0][0].providerId).toBe('b');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('a target that turns off or vanishes mid-settle rolls back to the chosen platform', () => {
+        const { run } = gearFrames();
+        let now = performance.now();
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            for (const rowsAfter of [
+                [row('a'), row('b', { availability: { configured: false } }), row('c')],
+                [row('a'), row('c')],
+            ]) {
+                const onChoose = vi.fn();
+                const wheel = (rows: ProviderAccountSummary[]) => React.createElement(PlatformGearWheel, { rows, chosenId: 'a', onChoose });
+                draw(wheel([row('a'), row('b'), row('c')]));
+                const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+                act(() => { list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); });
+                draw(wheel(rowsAfter));
+                now += 600;
+                run(now);
+                now += 600;
+                run(now);
+                expect(onChoose).not.toHaveBeenCalled();
+                expect(list.getAttribute('aria-activedescendant')).toBe('login-row-a');
+                draw(React.createElement('i'));
+            }
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('with every platform off, releasing a drag rests on a whole item, choosing nothing', () => {
+        const { run } = gearFrames();
+        let now = performance.now();
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            const onChoose = vi.fn();
+            const off = (id: string) => row(id, { availability: { configured: false } });
+            draw(React.createElement(PlatformGearWheel, { rows: [off('a'), off('b'), off('c')], chosenId: null, onChoose }));
+            const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+            const pointer = (type: string, clientY: number): Event => {
+                const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+                Object.assign(event, { pointerId: 1, pointerType: 'touch' });
+                return event;
+            };
+            act(() => { list.dispatchEvent(pointer('pointerdown', 300)); });
+            now += 50;
+            act(() => { list.dispatchEvent(pointer('pointermove', 260)); });
+            now += 300;
+            act(() => { list.dispatchEvent(pointer('pointerup', 260)); });
+            now += 600;
+            run(now);
+            expect(onChoose).not.toHaveBeenCalled();
+            // Rested on b's whole slot (translateY 0), not half an item off.
+            expect(place.querySelector<HTMLElement>('[data-row="b"]')!.style.transform).toContain('translateY(0px)');
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('a key press cancels the wheel settle timer; wheel at the end lets scrolling through', async () => {
+        const { run } = gearFrames();
+        let now = performance.now();
+        const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        try {
+            const onChoose = vi.fn();
+            draw(React.createElement(PlatformGearWheel, { rows: [row('a'), row('b'), row('c')], chosenId: 'a', onChoose }));
+            const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+            const wheel = (deltaY: number): boolean => {
+                const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+                act(() => { list.dispatchEvent(event); });
+                return event.defaultPrevented;
+            };
+            // At the top already: scrolling further up is the window's, not the wheel's.
+            expect(wheel(-56)).toBe(false);
+            expect(wheel(56)).toBe(true);
+            // Enter before the 150ms timer: settles and chooses once; the
+            // timer must not fire afterwards and choose again.
+            act(() => { list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+            expect(onChoose).not.toHaveBeenCalled();
+            now += 600;
+            run(now);
+            expect(onChoose).toHaveBeenCalledTimes(1);
+            expect(onChoose.mock.calls[0][0].providerId).toBe('b');
+            await new Promise(resolve => setTimeout(resolve, 220));
+            now += 600;
+            run(now);
+            expect(onChoose).toHaveBeenCalledTimes(1);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('IME composition keys do not switch platforms', () => {
+        const onChoose = vi.fn();
+        draw(React.createElement(PlatformGearWheel, { rows: [row('a'), row('b')], chosenId: 'a', onChoose }));
+        const list = place.querySelector<HTMLElement>('[role="listbox"]')!;
+        act(() => { list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true })); });
+        expect(onChoose).not.toHaveBeenCalled();
+    });
+
     it('the link-paste row says bound when the panel says so, and no sign-in needed when it does not', () => {
-        const column = (): React.ReactElement => React.createElement(PlatformColumn, {
+        const column = (): React.ReactElement => React.createElement(PlatformGearWheel, {
             rows: [row('paste', { linkPaste: true, availability: { configured: false, reason: 'runtime-unavailable' } })],
-            chosenId: 'paste', onChoose: () => { }, lie: 'column',
+            chosenId: 'paste', onChoose: () => { },
         });
         draw(column());
         expect(place.textContent).toContain(i18n.t('home.providerNoAccount'));

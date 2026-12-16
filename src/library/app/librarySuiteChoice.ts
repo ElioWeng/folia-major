@@ -37,10 +37,10 @@ const SUITE_OPTIONS: readonly LibrarySuiteOption[] = Object.freeze(
 export const listLibrarySuiteOptions = (): readonly LibrarySuiteOption[] => SUITE_OPTIONS;
 
 /**
- * 首启引导第一页只问这四套：网格（经典）、bravais（无限）、列表（紧凑）与瀑布流（错落），顺序固定。TUI 这类开发用 suite 即使在这个构建里
+ * 首启引导第一页只问这三套：网格（经典）、bravais（无限）与列表（紧凑），顺序固定，默认选第一个（grid）。TUI 这类开发用 suite 即使在这个构建里
  * 可用也不出现——引导是给第一次打开的人看的，设置页与命令面板照旧列出全部可用的 suite。
  */
-export const ONBOARDING_LIBRARY_SUITE_IDS: readonly LibrarySuiteId[] = Object.freeze(['grid', 'bravais', 'list', 'masonry']);
+export const ONBOARDING_LIBRARY_SUITE_IDS: readonly LibrarySuiteId[] = Object.freeze(['grid', 'bravais', 'list']);
 
 /** 从可用的 suite 里挑出引导要问的那几套（按 ONBOARDING_LIBRARY_SUITE_IDS 的顺序）。 */
 export const pickOnboardingLibrarySuiteIds = (available: readonly LibrarySuiteId[]): readonly LibrarySuiteId[] => (

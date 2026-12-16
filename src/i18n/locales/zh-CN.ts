@@ -599,7 +599,6 @@ export default {
     "rendererGrid": "网格",
     "rendererTui": "TUI",
     "rendererList": "列表",
-    "rendererMasonry": "瀑布流",
     "homeTitle": "曲库",
     "homeSources": "来源",
     "columnName": "名称",
@@ -5721,7 +5720,7 @@ export default {
   },
   "librarySuiteOnboarding": {
     "title": "资料库用哪种界面？",
-    "description": "选择曲库首页的外观。网格与 Bravais 会改变所有页面；列表与瀑布流只改变首页，打开歌单、专辑时仍是网格。",
+    "description": "选择曲库首页的外观。网格与 Bravais 会改变所有页面；列表只改变首页，打开歌单、专辑时仍是网格。",
     "settingsHint": "之后可以在「设置 → 界面设置 → 资料库界面」里随时更改。",
     "grid": {
       "title": "Grid",
@@ -5737,11 +5736,6 @@ export default {
       "title": "列表",
       "tag": "紧凑",
       "description": "紧凑的行：小封面 + 标题 / 歌手 / 专辑 / 时长，扫读长长的曲库最快。"
-    },
-    "masonry": {
-      "title": "瀑布流",
-      "tag": "错落",
-      "description": "封面卡片高低错落排成瀑布流：高矮封面交错，边滚动边看。"
     }
   },
   "userGuide": {

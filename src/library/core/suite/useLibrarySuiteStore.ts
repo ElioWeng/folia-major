@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { LibrarySuiteId } from './suite.contract';
-import { LIBRARY_SUITE_INITIAL_CHOICE } from './librarySuites';
+import { LIBRARY_SUITE_INITIAL_CHOICE, normalizeLibrarySuiteId } from './librarySuites';
 
 // src/library/core/suite/useLibrarySuiteStore.ts
 // 集合浏览用哪套 UI suite 展示（R3 之前是 useLibraryRendererStore 的 renderer）。
@@ -9,6 +9,7 @@ import { LIBRARY_SUITE_INITIAL_CHOICE } from './librarySuites';
 // 没选过的人会跟着走。不进外观配置的导入导出（界面偏好，不是视觉调参）。
 // 合法的 id 由 registry 决定（state 不 import registry）：这里存的可能是当前构建里没有的 suite（初始选择、旧版本的记录），
 // 渲染照常经 registry 回退；展示「当前 suite」的地方要用 registry 的 resolveActiveLibrarySuiteId 解析出实际生效的那套。
+// 已退役的瀑布流（masonry）例外：读到/写下时直接归一为 grid（normalizeLibrarySuiteId），存量用户迁移到 Grid。
 // 切换走 app/switchLibrarySuite，它会先校验。
 
 const LIBRARY_SUITE_STORAGE_KEY = 'library_suite';
@@ -17,7 +18,7 @@ const readStoredSuite = (): LibrarySuiteId | null => {
     if (typeof window === 'undefined') return null;
     try {
         const stored = localStorage.getItem(LIBRARY_SUITE_STORAGE_KEY);
-        return stored ? stored : null;
+        return stored ? normalizeLibrarySuiteId(stored) : null;
     } catch {
         return null;
     }
@@ -43,8 +44,9 @@ type LibrarySuiteState = {
 export const useLibrarySuiteStore = create<LibrarySuiteState>(set => ({
     suite: readStoredSuite() ?? LIBRARY_SUITE_INITIAL_CHOICE,
     setSuite: (suite) => {
-        writeStoredSuite(suite);
-        set({ suite });
+        const normalized = normalizeLibrarySuiteId(suite);
+        writeStoredSuite(normalized);
+        set({ suite: normalized });
     },
     hydrate: () => set({ suite: readStoredSuite() ?? LIBRARY_SUITE_INITIAL_CHOICE }),
 }));

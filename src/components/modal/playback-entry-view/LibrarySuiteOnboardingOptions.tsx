@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BravaisSuiteArt, GridSuiteArt, ListSuiteArt, MasonrySuiteArt } from './librarySuiteArt';
+import { BravaisSuiteArt, GridSuiteArt, ListSuiteArt } from './librarySuiteArt';
 import { OnboardingChoiceCards, type OnboardingChoiceArt, type OnboardingChoiceCard } from './OnboardingChoiceCards';
 import {
     chooseLibrarySuite,
@@ -10,7 +10,7 @@ import {
 import type { LibrarySuiteId } from '../../../library/core/suite/suite.contract';
 
 // src/components/modal/playback-entry-view/LibrarySuiteOnboardingOptions.tsx
-// 首启引导第一页：资料库用哪套界面（网格 / bravais）。卡片与第二页「播放后进入的视图」同一份 OnboardingChoiceCards。
+// 首启引导第一页：资料库用哪套界面（网格 / bravais / 列表，默认第一个网格）。卡片与第二页「播放后进入的视图」同一份 OnboardingChoiceCards。
 // 写入走设置页「资料库界面」同一条路（chooseLibrarySuite → switchLibrarySuite → useLibrarySuiteStore 的 `library_suite`），
 // 高亮的是实际生效的 suite；点的就是正在用的那套时什么都不写（与设置页一致：没选过的人继续跟随初始选择）。
 
@@ -18,7 +18,6 @@ const ART_BY_SUITE: Readonly<Record<string, OnboardingChoiceArt>> = {
     grid: GridSuiteArt,
     bravais: BravaisSuiteArt,
     list: ListSuiteArt,
-    masonry: MasonrySuiteArt,
 };
 
 type LibrarySuiteOnboardingOptionsProps = {

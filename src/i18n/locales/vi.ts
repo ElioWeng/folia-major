@@ -599,7 +599,6 @@ export default {
     "rendererGrid": "Lưới",
     "rendererTui": "TUI",
     "rendererList": "Danh sách",
-    "rendererMasonry": "Masonry",
     "homeTitle": "thư viện",
     "homeSources": "nguồn",
     "columnName": "Tên",
@@ -5721,7 +5720,7 @@ export default {
   },
   "librarySuiteOnboarding": {
     "title": "Giao diện thư viện mong muốn?",
-    "description": "Chọn giao diện trang chủ thư viện. Grid và Bravais đổi mọi trang; Danh sách và Masonry chỉ đổi trang chủ, còn tuyển tập vẫn mở dạng lưới.",
+    "description": "Chọn giao diện trang chủ thư viện. Grid và Bravais đổi mọi trang; Danh sách chỉ đổi trang chủ, còn tuyển tập vẫn mở dạng lưới.",
     "settingsHint": "Có thể đổi bất kỳ lúc nào tại Tùy chọn → Giao diện → Giao diện thư viện.",
     "grid": {
       "title": "Grid",
@@ -5737,11 +5736,6 @@ export default {
       "title": "Danh sách",
       "tag": "Dày đặc",
       "description": "Hàng gọn gàng với bìa nhỏ, tiêu đề, nghệ sĩ, album và thời lượng — quét nhanh thư viện dài."
-    },
-    "masonry": {
-      "title": "Masonry",
-      "tag": "Trôi chảy",
-      "description": "Thẻ bìa xếp so le như thác nước: bìa cao và thấp xen kẽ khi cuộn."
     }
   },
   "userGuide": {

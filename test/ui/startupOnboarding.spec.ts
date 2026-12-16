@@ -3,8 +3,9 @@ import { installBaseState, mockNeteaseApi, openApp } from './helpers/appFixtures
 import { APP_VERSION } from '../helpers/appState';
 
 // test/ui/startupOnboarding.spec.ts
-// 首启引导的两页提问（2026-10-10）：第 1 页选资料库界面（Grid / Bravais，2026-11-12 起再加列表与瀑布流，
-// 测试构建里可用的 TUI 不出现），第 2 页是原来的「播放后进入的视图」（2026-11-12 起四项，加歌词全屏）。
+// 首启引导的两页提问（2026-10-10）：第 1 页选资料库界面（Grid / Bravais，2026-11-12 起再加列表，
+// 瀑布流 2026-12-16 起退役只剩三项、默认第一个 Grid；测试构建里可用的 TUI 不出现），
+// 第 2 页是原来的「播放后进入的视图」（2026-11-12 起四项，加歌词全屏）。
 // `playback_entry_view`）、关闭后记为已回答（关掉时把生效的界面记成选择）；新安装由启动顺序自动弹出。
 // 「资料库界面」那一页每个安装都问一次（自己的标记 `library_suite_prompt_seen`，不看版本——发版说明的版本号每版都变）：
 // 回答过旧版单页提问、这一版的启动顺序也走完了的安装，同样会被问一次，只有这一页。基础状态把它种成问过，用例按需去掉。
@@ -44,17 +45,17 @@ test('the two-page prompt moves back and forth and writes each pick as it is mad
     // 基础状态里这一版的启动顺序已经走完；只去掉「问过界面」的标记，提问照样弹出（不看版本），两页都在（播放视图也没答过）。
     await boot(page, () => localStorage.removeItem('library_suite_prompt_seen'));
 
-    // 第 1 页：资料库界面，Grid、Bravais、列表与瀑布流；测试构建的初始选择钉在 grid，所以 Grid 是选中的。
+    // 第 1 页：资料库界面只剩 Grid、Bravais、列表三项；默认第一个 Grid 是选中的。
     await expect(prompt(page)).toHaveAttribute('data-onboarding-page', 'library-suite');
     await expect(prompt(page).locator('[data-onboarding-step]')).toHaveAttribute('data-onboarding-step', '1');
-    await expect(prompt(page).locator('[data-onboarding-library-suite]')).toHaveCount(4);
+    await expect(prompt(page).locator('[data-onboarding-library-suite]')).toHaveCount(3);
+    await expect(suiteCard(page, 'masonry')).toHaveCount(0);
     await expect(suiteCard(page, 'tui')).toHaveCount(0);
     await expect(suiteCard(page, 'grid')).toHaveAttribute('aria-pressed', 'true');
     await expect(suiteCard(page, 'grid')).toContainText('Grid');
     await expect(suiteCard(page, 'grid')).toContainText('Classic');
     await expect(suiteCard(page, 'bravais')).toContainText('Infinite');
     await expect(suiteCard(page, 'list')).toContainText('Dense');
-    await expect(suiteCard(page, 'masonry')).toContainText('Flowing');
     await expect(page.getByTestId('playback-entry-view-prompt-back')).toHaveCount(0);
 
     await suiteCard(page, 'bravais').click();
