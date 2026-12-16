@@ -9,10 +9,9 @@ import { lensDisplacementChannels, supportsSvgBackdropFilter } from './liquidDro
 // 的桌面 Chromium）、文字之下的全透明底层、压在内容边缘上的细色散
 // 环与镜面高光上层。两层都 pointer-events-none，膨胀溢出底槽的部
 // 分不挡上下内容点按；内容层须由调用方排在底层之上、色散环
-// （z-20）之下。轮廓是真椭圆：三层一律 border-radius: 50%，全圆
-// 弧边、没有方角和直边段；宽明显大于高（膨胀宽由调用方按模型
-// pressPillVisualWidth 撑到宽高比不低于 1.65，静止贴字时宽也大于
-// 高），静止/滑动/膨胀全程都是横向椭圆，不成正圆。
+// （z-20）之下。轮廓是圆形水滴：三层一律 border-radius: 9999px
+// （rounded-full 等价），膨胀宽由调用方按模型 pressPillVisualWidth
+// 以静止宽 ×1.18 算，静止/滑动/膨胀全程都是原来的圆形水滴。
 //
 // 玻璃取舍：水滴静止/拖动/吸附全程全透明（底色 alpha 近 0：日光
 // 0.008、深色 0.004，不挂 backdrop blur/雾面，只留 0.5px 发丝描边、
@@ -70,10 +69,9 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
      *  一起来就快速升到明显（0.35 处 0.75）、满膨胀 1，滑动中
      *  色散看得清、停稳不抢眼。只动画既有 opacity，不新增重绘层。 */
     const rimOpacity = useTransform(inflate, [0, 0.35, 1], [0.15, 0.75, 1]);
-    /** 真椭圆轮廓：border-radius 50% 让横/纵半径各为宽/高的一半，
-     *  全程全圆弧边、无直边段；宽高比由调用方几何保证宽明显大于
-     *  高（见文件头），所以是横椭圆不是正圆。三层共用同一值。 */
-    const borderRadius = '50%';
+    /** 圆形水滴轮廓：border-radius 9999px（rounded-full 等价），
+     *  三层共用同一值，曲率一致。 */
+    const borderRadius = '9999px';
     const filterId = `folia-lens-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     /** SVG 折射的 feDisplacementMap 节点：膨胀程度直写它的 scale。 */
     const displacementRef = useRef<SVGFEDisplacementMapElement | null>(null);
@@ -97,7 +95,7 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
             {/* 真折射滤镜定义：只在检测通过（桌面 Chromium）时渲染并挂到
                 底层玻璃；不支持时这里什么都不渲染，底层走 CSS 兜底。
                 径向置换贴图让透过水滴的底层边缘向中心弯折放大，强度随
-                膨胀程度直写 scale（静止弱、按住强），只滤椭圆自身。 */}
+                膨胀程度直写 scale（静止弱、按住强），只滤水滴自身。 */}
             {refraction && (
                 <svg aria-hidden="true" className="absolute h-0 w-0" focusable="false">
                     <defs>

@@ -66,15 +66,14 @@ import {
 // 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
 //
 // 水滴透镜：按下/拖动/轻点滑动时水滴胀到屏幕上上下各溢出底槽
-// 约 12px（按祖先缩放补偿：移动端 scale-90 高约 55.7px、桌面
-// scale-100 高约 57.0px，见模型 pressPillHeightFor），上下大幅
-// 溢出底槽边框成悬浮水滴；形状是横向椭圆透镜——轮廓 border-radius
-// 50% 全圆弧边、无方角直边段，膨胀宽按模型 pressPillVisualWidth
-// 撑到宽高比不低于 1.65（二字页签约 91.9×55.7 移动端 /
-// 94.1×57.0 桌面，宽明显大于高、不成正圆），静止/滑动/膨胀全程
-// 椭圆；高度/视觉宽度直接动画、不走 scale
-// 拉伸，色散环膨胀后仍恒 0.5px 视觉厚度，膨胀峰值钳在 1.08、
-// 峰值屏幕溢出约 13.3px 不失控。
+// 约 12px（移动端高约 66px、md 起约 70px，见模型
+// pressPillHeightFor），上下大幅溢出底槽边框成悬浮水滴；形状是
+// 原来的圆形水滴——轮廓 border-radius 9999px（rounded-full
+// 等价），膨胀宽按模型 pressPillVisualWidth 为静止宽 ×1.18
+// （二字页签约 54×66 移动端 / 73×70 桌面），静止/滑动/膨胀
+// 全程圆形水滴；高度/视觉宽度直接动画、不走 scale 拉伸，色散环
+// 膨胀后仍恒 0.5px 视觉厚度，膨胀峰值钳在 1.08、峰值屏幕溢出
+// 约 13.5px 不失控。
 // （disabled 落点不膨胀、不建 session；当前页签不在滑动组时水滴只出现
 // 在按下的页签上，不在假位置冒头），轻点未选中页签时膨胀着滑过去、
 // 到位果冻吸附，松手低阻尼弹簧回弹收缩贴合。连续快速点时新滑动从
@@ -97,7 +96,7 @@ import {
 // （放大满格 1.55 倍 + 全亮色已足够区分），布局宽恒定，选中切换
 // 不再改任何页签几何。
 //
-// 坐标一律用布局坐标（offsetLeft/offsetWidth，不含祖先 scale-90 的缩放），
+// 坐标一律用布局坐标（offsetLeft/offsetWidth，不含祖先缩放），
 // 手指屏幕坐标按容器 rect 与实测缩放比（rect 宽 / offsetWidth）换算回来。
 // 胶囊位置/宽度/缩放走 MotionValue、标签颜色直写 DOM，拖动逐帧不进 React state。
 //
@@ -112,8 +111,8 @@ import {
 // 吸附、SCALE_SPRING 膨胀/拉伸、DEFLATE_SPRING 松手慢收缩、
 // TAP_DEFLATE_SPRING 轻点滑动途中慢收缩、PILL_INSET_X_PX 内缩、
 // PILL_EDGE_GAP_PX 泡边离字距离），不在这里再抄一份。泡内文字放大
-// 1.55 倍后二字标签单侧多出移动端约 6.6px、桌面约 7.7px，仍留在泡内
-// 离泡边约 3–4px；四字与更长的标签按实测字宽封顶（PILL_EDGE_GAP_PX），
+// 1.55 倍后二字标签单侧多出移动端约 7.7px、桌面约 8.8px，仍留在泡内
+// 离泡边移动端约 1.3px、桌面约 6.2px；四字与更长的标签按实测字宽封顶（PILL_EDGE_GAP_PX），
 // 字边贴泡边但不越出。transform 放大不改布局、不挤邻字。
 
 type SlidingHomeTabsProps = {
@@ -131,7 +130,7 @@ type DragSession = {
     startClientY: number;
     /** 容器 rect 左缘（屏幕坐标），手指绝对位置换布局坐标的原点；每次 move 刷新。 */
     containerLeft: number;
-    /** 祖先缩放比（横屏 scale-90 时约 0.9），屏幕坐标除以它换布局坐标；每次 move 刷新。 */
+    /** 祖先缩放比（顶部底槽自适应缩放兜底时小于 1、平时为 1），屏幕坐标除以它换布局坐标；每次 move 刷新。 */
     scaleRatio: number;
     dragging: boolean;
     /** 按下的页签下标（可用页签才建 session）：水滴落点与松手处置都看它。 */
@@ -217,8 +216,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const pillStretchX = useMotionValue(1);
     /** 水滴静止高与膨胀目标高（measure 按页签条真实高度与祖先缩放
      *  刷新：静止页签条高-4、膨胀到屏幕溢出约 12px）；初值移动端。 */
-    const pillBaseHeight = useMotionValue(20);
-    const pillPressHeight = useMotionValue(55.7);
+    const pillBaseHeight = useMotionValue(28);
+    const pillPressHeight = useMotionValue(66);
     /** 水滴膨胀程度 0（静止贴合）–1（按住饱满溢出）：驱动水滴高度
      *  （静止高→膨胀高直接插值几何）、色散环/高光不透明度与折射
      *  强度。高度/宽度都不走 scale，0.5px 描边膨胀后不变厚。 */
@@ -227,13 +226,13 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         [pillInflate, pillBaseHeight, pillPressHeight],
         ([inflate, base, press]: number[]) => base + (press - base) * clampPillInflateForHeight(inflate),
     );
-    /** 视觉宽度/左缘：膨胀宽按模型 pressPillVisualWidth 算（横向
-     *  胶囊，宽高比不低于 1.65，窄标签由膨胀高撑宽、宽标签按
-     *  1.18 倍，速度拉伸只多加静止宽的至多 6%），以胶囊中心为轴
-     *  加宽、中心不动；覆盖/吸附仍按 pillLeft/pillWidth 原几何。 */
+    /** 视觉宽度/左缘：膨胀宽按模型 pressPillVisualWidth 算（圆形
+     *  水滴，静止宽 ×1.18，速度拉伸只多加静止宽的至多 6%），以
+     *  胶囊中心为轴加宽、中心不动；覆盖/吸附仍按 pillLeft/
+     *  pillWidth 原几何。 */
     const pillVisualWidth = useTransform(
-        [pillWidth, pillStretchX, pillPressHeight, pillInflate],
-        ([width, stretch, pressHeight, inflate]: number[]) => pressPillVisualWidth(width, pressHeight, inflate, stretch),
+        [pillWidth, pillStretchX, pillInflate],
+        ([width, stretch, inflate]: number[]) => pressPillVisualWidth(width, inflate, stretch),
     );
     const pillVisualLeft = useTransform(
         [pillLeft, pillWidth, pillVisualWidth],
@@ -254,7 +253,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         });
         geometriesRef.current = geometries;
         // 水滴静止/膨胀高度随页签条真实高度与祖先缩放刷新（旋转跨
-        // 断点、字体加载改高、lg 跨界 scale-90↔100 时膨胀目标跟着
+        // 断点、字体加载改高时膨胀目标跟着
         // 走；每次按下都 measure，跨界后第一次按下即按新缩放补偿）；
         // 测不到容器时保留上一组。rect 只在 measure 读（按下/停稳/
         // 尺寸变化），不进逐帧路径，不新增重绘。
@@ -326,7 +325,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
      *  startPositionAnimation 完成回调），不能先清 inline 再等
      *  setPillMoving(false) 的重渲染恢复——清掉的 DOM 会先被浏览器
      *  画一帧，选中字一帧变小变暗（真机逐帧实测的停稳闪字）。旋转跨
-     *  md 断点字号 12→14、字体加载都会改字宽，静止 effect 不重跑，
+     *  md 断点字号 14→16、字体加载都会改字宽，静止 effect 不重跑，
      *  只对齐胶囊不重刷倍率的话，旧封顶倍率配新字宽会让长标签越过泡边。 */
     const paintRestingLabelHighlight = useCallback((currentIndex: number) => {
         labelFadingRef.current = false;
@@ -712,7 +711,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             if (!geometry) return;
             pillLeft.set(geometry.left);
             pillWidth.set(geometry.width);
-            // 尺寸变化可能来自字宽变化（旋转跨 md 断点字号 12→14、
+            // 尺寸变化可能来自字宽变化（旋转跨 md 断点字号 14→16、
             // 字体加载）：对齐胶囊后按静止逻辑重刷当前标签倍率，封顶
             // 按新字宽重算，不让旧倍率把长标签撑出泡边。
             paintRestingLabelHighlight(holdIndex);
@@ -1166,7 +1165,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                                 if (shouldSuppressClick(suppressClickRef.current, performance.now(), event.clientX, event.clientY, event.detail)) return;
                                 onSelect(tab.key, 'pointer');
                             }}
-                            className={`relative z-10 inline-flex items-center justify-center px-3 py-1 rounded-full text-xs md:text-sm font-medium whitespace-nowrap before:absolute before:-inset-y-2 before:inset-x-0 before:content-[''] disabled:cursor-not-allowed disabled:opacity-35 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${inactiveText}`}
+                            className={`relative z-10 inline-flex items-center justify-center px-2.5 md:px-4 py-1.5 rounded-full text-sm md:text-base font-medium whitespace-nowrap before:absolute before:-inset-y-2 before:inset-x-0 before:content-[''] disabled:cursor-not-allowed disabled:opacity-35 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${inactiveText}`}
                         >
                             <span
                                 ref={element => {

@@ -42,7 +42,7 @@ export const PlaybackHistoryHomeButton: React.FC<{ className?: string }> = ({ cl
             onClick={openPlaybackHistory}
             className={className}
         >
-            <History size={14} className="shrink-0" />
+            <History size={16} className="shrink-0" />
             <span>{t('playbackHistory.title')}</span>
         </button>
     );

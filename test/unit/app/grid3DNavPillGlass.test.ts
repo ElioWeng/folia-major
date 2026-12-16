@@ -5,9 +5,11 @@ import { describe, expect, it } from 'vitest';
 // test/unit/app/grid3DNavPillGlass.test.ts
 // 首页顶部标签栏的全透明玻璃：水滴/底槽/「最近播放」底色 alpha 近 0、
 // 无 backdrop 雾面，只留恒 0.5px 极细发丝边与色散环；水滴滑动中胀到
-// 屏幕溢出约 12px 上下大幅溢出（按祖先缩放补偿、几何直接动画、
-// 不走 scale 拉厚描边，峰值钳 1.08），
-// 溢出层 pointer-events-none 不挡上下内容。胶囊贴紧文字、热区靠伪元素。
+// 屏幕溢出约 12px 上下大幅溢出（几何直接动画、不走 scale 拉厚
+// 描边，峰值钳 1.08），溢出层 pointer-events-none 不挡上下内容。
+// 顶部列表整体放大（底槽 p-1、按钮 text-sm/md:text-base
+// py-1.5），圆形水滴轮廓，热区靠伪元素纵向扩；整排自然宽超
+// 可用宽时自适应缩放兜底入屏（不超不缩）。
 
 const readSource = (relative: string): string =>
     readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
@@ -45,13 +47,83 @@ describe('顶部标签栏透明玻璃', () => {
         expect(GRID3D).toContain("textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.55)' : '0 1px 3px rgba(0, 0, 0, 0.5)'");
     });
 
-    it('胶囊贴紧文字：内边距与底槽收紧，热区靠伪元素纵向扩', () => {
-        expect(SLIDING_TABS).toContain('px-3 py-1 rounded-full');
-        expect(GRID3D).toContain('p-0.5 rounded-full');
-        expect(GRID3D).not.toContain('px-4 py-1.5');
-        expect(SLIDING_TABS).not.toContain('px-4 py-1.5');
+    it('顶部列表整体放大：底槽去缩放 p-1，按钮字号内边距放大，热区靠伪元素纵向扩', () => {
+        // 页签 / extraTabs / Stage / 最近播放同一套放大尺寸；
+        // 移动端 px-2.5（390px 屏估算基线约 348px、加 Lattice
+        // 约 32px 合约 380px，可用宽约 382px 都不缩；px-3 加
+        // Lattice 约 408px、px-3.5 基线约 396px 都更宽，估算见
+        // Grid3D 底槽注释），md 起 px-4。超可用宽的组合由自适应
+        // 缩放兜底（下一条）。
+        expect(SLIDING_TABS).toContain('px-2.5 md:px-4 py-1.5 rounded-full text-sm md:text-base');
+        expect(GRID3D).toContain('p-1 rounded-full');
+        expect(GRID3D).not.toContain('scale-90');
+        expect(GRID3D).not.toContain('p-0.5 rounded-full');
+        expect(GRID3D.match(/px-2\.5 md:px-4 py-1\.5 rounded-full text-sm md:text-base/g) ?? []).toHaveLength(3);
+        // Lattice 图标放大到 16、内边距同步（比文字按钮窄一档）。
+        expect(GRID3D).toContain('px-2 md:px-3.5 py-1.5 rounded-full text-sm md:text-base');
+        expect(GRID3D).toContain('<PanelsTopLeft size={16}');
+        expect(GRID3D).not.toContain('text-xs md:text-sm');
+        expect(SLIDING_TABS).not.toContain('text-xs md:text-sm');
         expect(GRID3D).toContain("before:-inset-y-2 before:inset-x-0 before:content-['']");
         expect(SLIDING_TABS).toContain("before:-inset-y-2 before:inset-x-0 before:content-['']");
+    });
+
+    it('整排自适应缩放兜底：不超可用宽不缩，超出等比缩小居中入屏', () => {
+        // 倍率公式在模型（数值断言在 slidingHomeTabs 单测：
+        // 390px 屏基线 348 与加 Lattice 380/可用约 382 都不缩，
+        // Stage/Navidrome 组合与 375px 屏加 Lattice（可用约
+        // 367、约缩 0.966）缩小到刚好入屏，桌面 448 不误缩）。
+        expect(MODEL).toContain('export const fitScaleForAvailableWidth');
+        expect(GRID3D).toContain('fitScaleForAvailableWidth(naturalWidth, availableWidth)');
+        // 自然宽 offsetWidth（不受 transform 影响、shrink-0 防
+        // flex 压窄），可用宽父容器 clientWidth 两侧各留 4px。
+        expect(GRID3D).toContain('const naturalWidth = tray.offsetWidth;');
+        expect(GRID3D).toContain('const availableWidth = wrap.clientWidth - 8;');
+        expect(GRID3D).toContain('shrink-0 pointer-events-auto');
+        // 只观察父容器 wrap 的 ResizeObserver（窗口/断点变化改
+        // 可用宽）；底槽本身不进 RO：Lattice 标签悬停/聚焦展开
+        // 是纯 CSS，展开瞬时宽若触发测量会被算成溢出、整排先
+        // 缩小。按钮增减改自然宽经 React 渲染，由每次渲染后的
+        // layout effect 测量（无依赖数组），首帧也不闪溢出；
+        // 纯 CSS 悬停展开不触发渲染、也就不触发测量，展开略超
+        // 可用宽可接受，展开上限收至 max-w-24 减小展开量
+        // （中文四字约 64px 完整显示）。
+        expect(GRID3D).toContain('new ResizeObserver(measureNavTrayScale)');
+        expect(GRID3D).toContain('observer.observe(navTrayWrapRef.current)');
+        expect(GRID3D).not.toContain('observer.observe(navTrayRef.current)');
+        expect(GRID3D).toContain('return () => observer.disconnect();');
+        expect(GRID3D).toContain('useLayoutEffect(() => {\n        measureNavTrayScale();\n    });');
+        expect(GRID3D).toContain('group-hover:max-w-24');
+        expect(GRID3D).toContain('group-focus-visible:max-w-24');
+        expect(GRID3D).not.toContain('max-w-28');
+        // 倍率不走 useState（RO 窗口拖动逐帧触发会让整个
+        // Grid3D 逐帧重渲染）：ref 记上次倍率、变化 >0.001 才
+        // 直写底槽 DOM style.transform，倍率为 1 时清掉；
+        // React style 只留 transformOrigin，不覆盖直写值。
+        expect(GRID3D).not.toContain('useState(1)');
+        expect(GRID3D).not.toContain('setNavTrayScale');
+        expect(GRID3D).toContain('const navTrayScaleRef = useRef(1);');
+        expect(GRID3D).toContain('Math.abs(nextScale - navTrayScaleRef.current) > 0.001');
+        expect(GRID3D).toContain("tray.style.transform = nextScale < 1 ? `scale(${nextScale})` : '';");
+        expect(GRID3D).not.toContain('transform: navTrayScale');
+        expect(GRID3D).toContain("transformOrigin: 'center'");
+        // 搜索聚焦展开宽分档：lg 窄段（1024px 时底槽右缘约
+        // 736px、缩放封顶约 748px）只展开 w-60，左缘 752px 在
+        // 底槽右缘之外，不被盖左段；xl 起才展开 w-72。
+        expect(GRID3D).toContain('lg:w-56 transition-all focus-within:lg:w-60 focus-within:xl:w-72');
+        expect(GRID3D).not.toContain('focus-within:lg:w-72');
+        // 测量父容器对称负边距扩宽：移动端 -mx-4 扩进头部 p-4、
+        // 父宽约等于屏宽（可用宽约屏宽-8，390px 屏约 382px，
+        // 加 Lattice 不再整排缩约 0.921 抵消放大）；lg 中心列
+        // 封顶约 405px 窄于桌面自然宽 448，lg:-mx-20 在 lg 起
+        // 覆盖 -mx-4（替换、不是相加成 -mx-24）扩进两侧空档，
+        // 常见桌面宽不误缩。扩出的透明父容器不挡两侧点按，
+        // 底槽自己接（上一条 shrink-0 pointer-events-auto）。
+        expect(GRID3D).toContain('-mx-4 lg:-mx-20 pointer-events-none');
+        expect(GRID3D).not.toContain('lg:-mx-24');
+        // 水滴坐标仍按实测祖先缩放比换算，缩小后落点/溢出不变。
+        expect(SLIDING_TABS).toContain('const ancestorScale = rectHeight > 0 ? rectHeight / containerHeight : 1;');
+        expect(SLIDING_TABS).toContain('pointerLayoutX(event.clientX, session.containerLeft, session.scaleRatio)');
     });
 
     it('玻璃泡几何在 measure 处内缩，吸附与覆盖按内缩几何走', () => {
@@ -72,13 +144,13 @@ describe('顶部标签栏透明玻璃', () => {
     });
 
     it('水滴胀到屏幕溢出约 12px 大幅溢出，几何直动不走 scale，溢出不挡点按', () => {
-        // 目标高按页签条真实高度与祖先缩放算（移动端 scale-90 高
-        // 约 55.7、桌面 scale-100 高 57.0，屏幕溢出同约 12px，几何
-        // 断言在 slidingHomeTabs 模型测试里）；measure 刷新膨胀目标。
+        // 目标高按页签条真实高度与祖先缩放算（放大后移动端高
+        // 66、md 起 70，屏幕溢出同约 12px，几何断言在
+        // slidingHomeTabs 模型测试里）；measure 刷新膨胀目标。
         expect(SLIDING_TABS).toContain('pillPressHeight.set(pressPillHeightFor(containerHeight, ancestorScale));');
         expect(SLIDING_TABS).toContain('const ancestorScale = rectHeight > 0 ? rectHeight / containerHeight : 1;');
         // 膨胀峰值钳 1.08（阻尼 21 过冲约 9% 再兜底），峰值屏幕
-        // 溢出约 13.3px，不再冲到旧桌面约 14.3px。
+        // 溢出约 13.5px。
         expect(SLIDING_TABS).toContain('clampPillInflateForHeight(inflate)');
         expect(MODEL).toContain('damping: 21');
         expect(MODEL).toContain('export const PRESS_SCALE_X = 1.18;');
@@ -95,14 +167,15 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET.match(/^\s+width,$/gm) ?? []).toHaveLength(2);
         // 两层都 pointer-events-none：上下溢出部分不挡内容点击。
         expect(DROPLET.match(/top-1\/2 (?:z-20 )?pointer-events-none/g) ?? []).toHaveLength(2);
-        // 横椭圆形状：膨胀宽走模型 pressPillVisualWidth（宽高比
-        // 不低于 1.65，几何断言在 slidingHomeTabs 模型测试里），
-        // 轮廓 border-radius 50% 真椭圆、全圆弧边无直边段（不再
-        // 按高乘比例算小圆角、太方）；两层与色散环/高光共用同一
-        // borderRadius，曲率一致。
-        expect(SLIDING_TABS).toContain('pressPillVisualWidth(width, pressHeight, inflate, stretch)');
-        expect(MODEL).toContain('export const PRESS_PILL_MIN_ASPECT = 1.65;');
-        expect(DROPLET).toContain("const borderRadius = '50%';");
+        // 圆形水滴形状：膨胀宽走模型 pressPillVisualWidth（静止
+        // 宽 ×1.18 + 速度拉伸封顶，几何断言在 slidingHomeTabs
+        // 模型测试里），不再按宽高比撑宽；轮廓 border-radius
+        // 9999px（rounded-full 等价）；两层与色散环/高光共用同
+        // 一 borderRadius，曲率一致。
+        expect(SLIDING_TABS).toContain('pressPillVisualWidth(width, inflate, stretch)');
+        expect(MODEL).not.toContain('PRESS_PILL_MIN_ASPECT');
+        expect(DROPLET).toContain("const borderRadius = '9999px';");
+        expect(DROPLET).not.toContain("const borderRadius = '50%';");
         expect(DROPLET).not.toContain('dropletBorderRadius');
         expect(DROPLET.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(4);
         expect(SLIDING_TABS).toContain('overflow-visible');
@@ -211,10 +284,11 @@ describe('顶部标签栏透明玻璃', () => {
     });
 
     it('长标签选中倍率按实测字宽封顶：拖动与静止两处都走封顶公式，无裸调用绕过', () => {
-        // 泡边离字 = px-3 的 12px 减胶囊内缩 1px；改内边距/内缩时
-        // 这条与组件常量一起改，免得封顶几何悄悄漂移。
-        expect(MODEL).toContain('export const PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;');
-        expect(SLIDING_TABS).toContain('px-3 py-1 rounded-full');
+        // 泡边离字（移动端）= px-2.5 的 10px 减胶囊内缩 1px，
+        // md 起 px-4 实际 15px、常量取小更保守；改内边距/内缩
+        // 时这条与组件常量一起改，免得封顶几何悄悄漂移。
+        expect(MODEL).toContain('export const PILL_EDGE_GAP_PX = 10 - PILL_INSET_X_PX;');
+        expect(SLIDING_TABS).toContain('px-2.5 md:px-4 py-1.5 rounded-full');
         // 拖动直写与静止共用函数两处都传实测字宽 + 泡边距离。
         const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), label\.offsetWidth, PILL_EDGE_GAP_PX\)/g) ?? [];
         expect(capped).toHaveLength(2);
@@ -224,7 +298,7 @@ describe('顶部标签栏透明玻璃', () => {
     });
 
     it('静止倍率随尺寸重测：ResizeObserver 非拖动/非动画分支对齐胶囊后重刷', () => {
-        // 旋转跨 md 断点字号 12→14、字体加载都会改字宽，静止 layout
+        // 旋转跨 md 断点字号 14→16、字体加载都会改字宽，静止 layout
         // effect 不重跑；RO 只对齐胶囊不重刷倍率的话，旧封顶倍率配新
         // 字宽会让长标签越过泡边（审查实测约 1.83px）。
         const roStart = SLIDING_TABS.indexOf('new ResizeObserver');
