@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { motion, useMotionValueEvent, useTransform, type MotionValue } from 'framer-motion';
-import { lensDisplacementChannels, supportsSvgBackdropFilter } from './liquidDropletModel';
+import { dropletBorderRadius, lensDisplacementChannels, supportsSvgBackdropFilter } from './liquidDropletModel';
 
 // src/components/shared/LiquidDroplet.tsx
 // 液态玻璃水滴的视觉层，首页顶部页签与登录窗口横排平台行共用：调用方
@@ -9,7 +9,13 @@ import { lensDisplacementChannels, supportsSvgBackdropFilter } from './liquidDro
 // SVG 折射定义（仅检测通过的桌面 Chromium）、文字之下的全透明底层、
 // 压在内容边缘上的细色散环与镜面高光上层。两层都 pointer-events-none，
 // 膨胀溢出底槽的部分不挡上下内容点按；内容层须由调用方排在底层之上、
-// 色散环（z-20）之下。
+// 色散环（z-20）之下。形状是横向胶囊透镜：膨胀宽由调用方按模型
+// pressPillVisualWidth 撑到宽高比不低于 1.65（平台行另由
+// platformDropletVisualWidth/Height 给放大后内容留一圈边距、
+// 不贴字体，顶部保持贴字），圆角按模型
+// dropletBorderRadius 随高与膨胀程度算（静止 0.36 高、膨胀 0.30
+// 高，都明显小于半高），不用全圆角——膨胀时不再是一颗正圆，
+// 静止贴字时也是平缓端部的胶囊。
 //
 // 玻璃取舍：水滴静止/拖动/吸附全程全透明（底色 alpha 近 0：日光
 // 0.008、深色 0.004，不挂 backdrop blur/雾面，只留 0.5px 发丝描边、
@@ -67,6 +73,13 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
      *  一起来就快速升到明显（0.35 处 0.75）、满膨胀 1，滑动中
      *  色散看得清、停稳不抢眼。只动画既有 opacity，不新增重绘层。 */
     const rimOpacity = useTransform(inflate, [0, 0.35, 1], [0.15, 0.75, 1]);
+    /** 圆角半径随高与膨胀程度连续变（见模型 dropletBorderRadius）：
+     *  两层与上层内的色散环/高光共用同一值，端部曲率始终一致，
+     *  膨胀成横胶囊、静止贴字都不用全圆角。 */
+    const borderRadius = useTransform(
+        [height, inflate],
+        ([currentHeight, currentInflate]: number[]) => dropletBorderRadius(currentHeight, currentInflate),
+    );
     const filterId = `folia-lens-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     /** SVG 折射的 feDisplacementMap 节点：膨胀程度直写它的 scale。 */
     const displacementRef = useRef<SVGFEDisplacementMapElement | null>(null);
@@ -111,12 +124,13 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
                 上下溢出部分不挡内容点按。 */}
             <motion.span
                 aria-hidden="true"
-                className="absolute left-0 top-1/2 rounded-full pointer-events-none"
+                className="absolute left-0 top-1/2 pointer-events-none"
                 style={{
                     x: left,
                     y: '-50%',
                     width,
                     height,
+                    borderRadius,
                     opacity: visible ? 1 : 0,
                     backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.008)' : 'rgba(255, 255, 255, 0.004)',
                     // 边缘合并：只留一圈与色散环同几何的 0.5px 发丝
@@ -136,18 +150,20 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
                 时环淡到 0.15、滑动中升到明显。 */}
             <motion.span
                 aria-hidden="true"
-                className="absolute left-0 top-1/2 z-20 rounded-full pointer-events-none"
+                className="absolute left-0 top-1/2 z-20 pointer-events-none"
                 style={{
                     x: left,
                     y: '-50%',
                     width,
                     height,
+                    borderRadius,
                     opacity: visible ? rimOpacity : 0,
                 }}
             >
-                <span
-                    className="absolute inset-0 rounded-full"
+                <motion.span
+                    className="absolute inset-0"
                     style={{
+                        borderRadius,
                         // 恒 0.5px 极细环：水滴几何直接动画、不走 scale，
                         // 膨胀后环厚仍 0.5px；色散只加颜色浓度（彩虹
                         // 更明显），线条不加粗。
@@ -161,9 +177,10 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
                         maskComposite: 'exclude',
                     }}
                 />
-                <span
-                    className="absolute inset-0 rounded-full"
+                <motion.span
+                    className="absolute inset-0"
                     style={{
+                        borderRadius,
                         // 镜面高光压低 alpha：只在泡顶留一层薄亮，不在
                         // 文字上蒙雾面。
                         background: isDaylight

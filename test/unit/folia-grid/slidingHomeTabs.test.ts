@@ -3,7 +3,9 @@ import {
     clampPillCenter,
     clampPillInflateForHeight,
     DEFLATE_SPRING,
+    dropletBorderRadius,
     dropletVisible,
+    dropletVisualLeft,
     fadedLabelWeight,
     isClickBlockedBySession,
     isHoverSuppressedAfterTouch,
@@ -20,8 +22,12 @@ import {
     pressDisposition,
     pressedTabIndexAt,
     MAX_PILL_INFLATE,
+    PRESS_DROPLET_RADIUS_RATIO,
+    PRESS_PILL_MIN_ASPECT,
     PRESS_PILL_SCREEN_OVERFLOW_PX,
     pressPillHeightFor,
+    pressPillVisualWidth,
+    RESTING_DROPLET_RADIUS_RATIO,
     restingHoldIndex,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
@@ -521,6 +527,135 @@ describe('pressPillHeightFor', () => {
         expect(pressPillHeightFor(28, Number.NaN)).toBeCloseTo(57.0);
         expect(pressPillHeightFor(28, 0)).toBeCloseTo(57.0);
         expect(pressPillHeightFor(28, 0.1)).toBeCloseTo(33 + 48);
+    });
+});
+
+describe('pressPillVisualWidth / dropletBorderRadius（横胶囊水滴）', () => {
+    it('膨胀宽高比不低于 1.6：顶部二字页签不再宽高相等成正圆', () => {
+        expect(PRESS_PILL_MIN_ASPECT).toBeGreaterThanOrEqual(1.6);
+        // 移动端二字页签静止宽 46（字 24 + px-3 内边距 24 - 内缩 2）、
+        // 膨胀高约 55.7；桌面静止宽 50、膨胀高 57.0。旧 1.18 倍只有
+        // 约 54/59 宽、与高几乎相等；新膨胀宽约 91.9/94.1。
+        for (const [baseWidth, container, scale] of [[46, 24, 0.9], [50, 28, 1]] as const) {
+            const pressHeight = pressPillHeightFor(container, scale);
+            const width = pressPillVisualWidth(baseWidth, pressHeight, 1, 1.18);
+            expect(width / pressHeight).toBeGreaterThanOrEqual(1.6);
+            expect(width).toBeCloseTo(pressHeight * PRESS_PILL_MIN_ASPECT);
+            // 上下溢出仍约 12px（高度公式未动）：宽只横向撑。
+            expect(((pressHeight - (container + 5)) / 2) * scale).toBeCloseTo(12);
+        }
+        expect(pressPillVisualWidth(46, pressPillHeightFor(24, 0.9), 1, 1.18)).toBeCloseTo(91.9, 0);
+        expect(pressPillVisualWidth(50, pressPillHeightFor(28, 1), 1, 1.18)).toBeCloseTo(94.1, 0);
+    });
+
+    it('平台行：典型宽按 1.18 倍、短名由宽高比撑宽、长名不额外撑', () => {
+        // 平台行高 36、膨胀高 65。典型静止宽约 91：1.18 倍约 107.4，
+        // 已达宽高比约 1.65，不被宽高比再撑宽。
+        const pressHeight = pressPillHeightFor(36, 1);
+        expect(pressHeight).toBeCloseTo(65);
+        expect(pressPillVisualWidth(91, pressHeight, 1, 1.18)).toBeCloseTo(91 * 1.18);
+        expect(pressPillVisualWidth(91, pressHeight, 1, 1.18) / pressHeight).toBeGreaterThanOrEqual(1.6);
+        // 短名静止宽约 70：1.18 倍只有 82.6（比约 1.27、偏圆），
+        // 由宽高比撑到约 107.3。
+        expect(pressPillVisualWidth(70, pressHeight, 1, 1.18)).toBeCloseTo(65 * PRESS_PILL_MIN_ASPECT);
+        // 长名静止宽 166（上限 168 - 内缩 2）：仍是 1.18 倍约 195.9，
+        // 与旧几何同量，横滚左裁切留白的旧账不被撑破。
+        expect(pressPillVisualWidth(166, pressHeight, 1, 1.18)).toBeCloseTo(166 * 1.18);
+    });
+
+    it('静止恰贴字宽、中间连续插值、峰值过冲宽高比仍不低于 1.6', () => {
+        const pressHeight = pressPillHeightFor(24, 0.9);
+        // 静止（inflate 0、stretch 1）宽度原样，不撑宽盖邻字。
+        expect(pressPillVisualWidth(46, pressHeight, 0, 1)).toBe(46);
+        const mid = pressPillVisualWidth(46, pressHeight, 0.5, 1.09);
+        expect(mid).toBeGreaterThan(46);
+        expect(mid).toBeLessThan(pressPillVisualWidth(46, pressHeight, 1, 1.18));
+        // 膨胀弹簧过冲（inflate 冲到 1.17）与高度同钳 1.08：峰值宽
+        // 约 95.6、峰值高约 58.6，比仍约 1.63，不回正圆。
+        const peakWidth = pressPillVisualWidth(46, pressHeight, 1.17, 1.18);
+        const peakHeight = 20 + (pressHeight - 20) * clampPillInflateForHeight(1.17);
+        expect(peakWidth / peakHeight).toBeGreaterThanOrEqual(1.6);
+        // 收缩下冲宽度同步略小于静止宽（果冻贴合），不塌没。
+        const undershoot = pressPillVisualWidth(46, pressHeight, -0.03, 1);
+        expect(undershoot).toBeLessThan(46);
+        expect(undershoot).toBeGreaterThan(43);
+    });
+
+    it('拖动速度拉伸只多加静止宽的至多 6%，不按膨胀增量放大盖邻字', () => {
+        const pressHeight = pressPillHeightFor(24, 0.9);
+        const steady = pressPillVisualWidth(46, pressHeight, 1, 1.18);
+        // 速度封顶 stretch 1.24：多加 46*0.06=2.76，与旧几何同量。
+        expect(pressPillVisualWidth(46, pressHeight, 1, 1.24)).toBeCloseTo(steady + 46 * 0.06);
+        // 异常大 stretch 也封顶在 6%。
+        expect(pressPillVisualWidth(46, pressHeight, 1, 2)).toBeCloseTo(steady + 46 * 0.06);
+        // 膨胀高非法时回落 1.18 倍；静止宽非法/不为正返回 0
+        // （不按膨胀高凭空撑出一颗），与左缘回落契约一致。
+        expect(pressPillVisualWidth(46, Number.NaN, 1, 1.18)).toBeCloseTo(46 * 1.18);
+        expect(pressPillVisualWidth(Number.NaN, pressHeight, 1, 1.18)).toBe(0);
+        expect(pressPillVisualWidth(0, pressHeight, 1, 1.18)).toBe(0);
+        expect(pressPillVisualWidth(-10, pressHeight, 1, 1.18)).toBe(0);
+    });
+
+    it('顶部中心不变式：视觉加宽左右各分一半，中心与覆盖几何同心', () => {
+        // 移动端二字页签静止 left 10、宽 46，膨胀视觉宽约 91.9：
+        // 左缘左移 (91.9-46)/2，视觉中心恒为 10+23=33。
+        const pressHeight = pressPillHeightFor(24, 0.9);
+        for (const inflate of [0, 0.25, 0.5, 1, 1.08]) {
+            const visualWidth = pressPillVisualWidth(46, pressHeight, inflate, 1.18);
+            const visualLeft = dropletVisualLeft(10, 46, visualWidth);
+            expect(visualLeft + visualWidth / 2).toBeCloseTo(33);
+        }
+        // 桌面宽标签、平台长名同理；静止视觉宽=静止宽时左缘原样。
+        expect(dropletVisualLeft(100, 50, pressPillVisualWidth(50, 57, 1, 1.18))
+            + pressPillVisualWidth(50, 57, 1, 1.18) / 2).toBeCloseTo(125);
+        expect(dropletVisualLeft(10, 46, 46)).toBe(10);
+        // 非法输入回落有限左缘，不产出 NaN 把水滴画没。
+        expect(dropletVisualLeft(10, Number.NaN, 0)).toBe(10);
+        expect(dropletVisualLeft(10, 46, Number.NaN)).toBe(10);
+        expect(dropletVisualLeft(Number.NaN, 46, 91.9)).toBe(0);
+    });
+
+    it('中间膨胀宽高比仍横向：inflate 0.5 时宽高同步插值、不回近圆', () => {
+        // 移动端二字：高 20→55.7、宽 46→91.9 同按 inflate 插值，
+        // 中间态约 68.9×37.8、宽高比约 1.82；桌面约 72.0×40.5、
+        // 比约 1.78。全程（0.25/0.5/0.75）都不低于 1.6。
+        for (const [baseWidth, baseHeight, container, scale] of [[46, 20, 24, 0.9], [50, 24, 28, 1]] as const) {
+            const pressHeight = pressPillHeightFor(container, scale);
+            for (const inflate of [0.25, 0.5, 0.75, 1]) {
+                const width = pressPillVisualWidth(baseWidth, pressHeight, inflate, 1.18);
+                const height = baseHeight + (pressHeight - baseHeight) * inflate;
+                expect(width / height).toBeGreaterThanOrEqual(1.6);
+            }
+        }
+        const midWidth = pressPillVisualWidth(46, pressPillHeightFor(24, 0.9), 0.5, 1.18);
+        const midHeight = 20 + (pressPillHeightFor(24, 0.9) - 20) * 0.5;
+        expect(midWidth).toBeCloseTo(68.9, 0);
+        expect(midHeight).toBeCloseTo(37.8, 0);
+        expect(midWidth / midHeight).toBeCloseTo(1.82, 1);
+    });
+
+    it('圆角明显小于半高：静止 0.36 高、膨胀 0.30 高，不用全圆角', () => {
+        expect(RESTING_DROPLET_RADIUS_RATIO).toBeLessThan(0.5);
+        expect(PRESS_DROPLET_RADIUS_RATIO).toBeLessThan(RESTING_DROPLET_RADIUS_RATIO);
+        expect(PRESS_DROPLET_RADIUS_RATIO).toBeLessThanOrEqual(0.32);
+        // 顶部静止高 20/24 圆角约 7.2/8.6，膨胀高约 55.7/57.0
+        // 圆角约 16.7/17.1（半高约 27.9/28.5）；平台行静止高 32
+        // 圆角约 11.5，膨胀高 65 圆角 19.5（半高 32.5）。
+        expect(dropletBorderRadius(20, 0)).toBeCloseTo(7.2);
+        expect(dropletBorderRadius(24, 0)).toBeCloseTo(8.64);
+        expect(dropletBorderRadius(pressPillHeightFor(24, 0.9), 1)).toBeCloseTo(16.7, 0);
+        expect(dropletBorderRadius(57, 1)).toBeCloseTo(17.1);
+        expect(dropletBorderRadius(32, 0)).toBeCloseTo(11.52);
+        expect(dropletBorderRadius(65, 1)).toBeCloseTo(19.5);
+        for (const [height, inflate] of [[20, 0], [55.7, 1], [32, 0], [65, 1]] as const) {
+            expect(dropletBorderRadius(height, inflate)).toBeLessThan(height / 2);
+            expect(dropletBorderRadius(height, inflate)).toBeLessThanOrEqual(height * 0.36);
+        }
+        // 同高下膨胀越满比例越小；inflate 越界钳端点；非法高回 0。
+        expect(dropletBorderRadius(56, 1)).toBeLessThan(dropletBorderRadius(56, 0));
+        expect(dropletBorderRadius(56, 2)).toBeCloseTo(dropletBorderRadius(56, 1));
+        expect(dropletBorderRadius(56, -1)).toBeCloseTo(dropletBorderRadius(56, 0));
+        expect(dropletBorderRadius(Number.NaN, 1)).toBe(0);
     });
 });
 

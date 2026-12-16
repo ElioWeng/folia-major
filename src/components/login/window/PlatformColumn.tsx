@@ -308,19 +308,30 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
                     droplet.noteLitCause('hover');
                     setPointed(null);
                 }}
-                // 横排留白给水滴膨胀溢出（溢出底槽约 12px、峰值约
-                // 13.3px）：上下 py-5 让横滚容器不裁峰值，负 margin
-                // 抵消布局高度、不撑高窗口——上 -mt-4 下 -mb-6 把底槽
-                // 整体下移 4px，峰值顶端离 Sheet body 滚动口上缘还有
-                // 约 2.7px（body pt-3 的 12px + 下移 4px - 峰值 13.3px，
-                // 原来 -my-4 时顶端被裁约 1.3px）；左侧 pl-5 配 -ml-3
-                // 把横滚容器左裁切边左移 12px、底槽位置不变，首项
-                // 最宽 168px 拉伸 1.24 倍时左缘溢出底槽约 17.4px，
-                // 离裁切边还剩约 2.6px。容器 pointer-events-none，
-                // 留白带不挡上下内容点按，只有底槽接指针。
+                // 横排留白给水滴溢出：膨胀上下各溢出底槽约 12px、
+                // 峰值约 13.0px（静止高按放大后内容 + 上下各 7px
+                // 边距派生，峰值账见模型 platformDropletVisualHeight，
+                // 不超过旧账 13.3px）；上下 py-5 让横滚容器不裁峰
+                // 值，负 margin 抵消布局高度、不撑高窗口——上 -mt-4
+                // 下 -mb-6 把底槽整体下移 4px，峰值顶端离 Sheet
+                // body 滚动口上缘还有约 3.0px（body pt-3 的 12px +
+                // 下移 4px - 峰值 13.0px）。左右按新几何重算：水滴
+                // 比放大后内容宽松一圈（静止左右各 12px 边距、膨
+                // 胀至少 14px），首/末项视觉边溢出底槽最多的是短
+                // 名膨胀加速度拉伸（胶囊宽约 70、视觉宽约 111.5，
+                // 溢出底槽约 17.2px）与长名同态（胶囊宽约 166、
+                // 视觉宽约 205.8，溢出约 16.4px）；左侧 pl-6 配
+                // -ml-4 把左裁切边放到离底槽 24px、底槽位置不变
+                // （净偏移与旧 pl-5/-ml-3 同为 8px），首项余量约
+                // 6.8px（短名）/7.6px（长名）；右侧底槽 mr-6 在
+                // 滚动内容里留 24px（pr-2 不算账，右 padding 在
+                // 部分浏览器不进 scrollWidth），末项余量同左。
+                // 容器 pointer-events-none，留白带不挡上下内容点
+                // 按，只有底槽接指针；水滴两层同样 pointer-events
+                // -none，宽松一圈不挡相邻平台点击。
                 // 横向手势归水滴拖动（底槽/行 touch-action: pan-y），
                 // 溢出平台靠拖到边缘自动滚动、滚轮与键盘/选中滚入到达。
-                className={`relative min-h-0 rounded-lg outline-none ${lie === 'column' ? 'st-scroll flex flex-1 flex-col overflow-y-auto overscroll-contain' : 'login-row-scroll pointer-events-none z-10 -mb-6 -ml-3 -mt-4 overflow-x-auto overscroll-x-contain py-5 pl-5 pr-2'}`}
+                className={`relative min-h-0 rounded-lg outline-none ${lie === 'column' ? 'st-scroll flex flex-1 flex-col overflow-y-auto overscroll-contain' : 'login-row-scroll pointer-events-none z-10 -mb-6 -ml-4 -mt-4 overflow-x-auto overscroll-x-contain py-5 pl-6 pr-2'}`}
                 style={fade ? { WebkitMaskImage: fade, maskImage: fade } : undefined}
             >
                 {lie === 'column' ? (
@@ -337,7 +348,7 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
                         ref={troughRef}
                         role="presentation"
                         {...droplet.troughHandlers}
-                        className={`pointer-events-auto relative mr-2 flex w-max select-none items-center gap-1 rounded-full p-0.5 [-webkit-touch-callout:none] ${troughBg}`}
+                        className={`pointer-events-auto relative mr-6 flex w-max select-none items-center gap-1 rounded-full p-0.5 [-webkit-touch-callout:none] ${troughBg}`}
                         style={{ touchAction: 'pan-y' }}
                     >
                         <LiquidDroplet isDaylight={isDaylight} {...droplet.droplet} />

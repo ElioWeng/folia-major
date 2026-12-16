@@ -96,7 +96,17 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET.match(/^\s+height,$/gm) ?? []).toHaveLength(2);
         expect(DROPLET.match(/^\s+width,$/gm) ?? []).toHaveLength(2);
         // 两层都 pointer-events-none：上下溢出部分不挡内容点击。
-        expect(DROPLET.match(/rounded-full pointer-events-none/g) ?? []).toHaveLength(2);
+        expect(DROPLET.match(/top-1\/2 (?:z-20 )?pointer-events-none/g) ?? []).toHaveLength(2);
+        // 横胶囊形状：膨胀宽走模型 pressPillVisualWidth（宽高比
+        // 不低于 1.65，几何断言在 slidingHomeTabs 模型测试里），
+        // 圆角走 dropletBorderRadius（静止 0.36 高、膨胀 0.30 高、
+        // 明显小于半高），水滴层不再用 rounded-full 全圆角；两层
+        // 与色散环/高光共用同一 borderRadius，端部曲率一致。
+        expect(SLIDING_TABS).toContain('pressPillVisualWidth(width, pressHeight, inflate, stretch)');
+        expect(MODEL).toContain('export const PRESS_PILL_MIN_ASPECT = 1.65;');
+        expect(DROPLET).toContain('dropletBorderRadius(currentHeight, currentInflate)');
+        expect(DROPLET).not.toContain('rounded-full');
+        expect(DROPLET.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(4);
         expect(SLIDING_TABS).toContain('overflow-visible');
         expect(GRID3D).toContain('relative z-20 overflow-visible');
     });

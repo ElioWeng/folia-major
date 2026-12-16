@@ -2,12 +2,23 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+    dropletBorderRadius,
+    dropletVisualLeft,
     edgeAutoScrollVelocity,
+    maxSlidingTabLabelScale,
+    PILL_EDGE_GAP_PX,
+    platformDropletVisualHeight,
+    platformDropletVisualWidth,
+    PLATFORM_DROPLET_PAD_X_PX,
+    PLATFORM_DROPLET_PAD_Y_PX,
+    PLATFORM_DROPLET_PRESS_PAD_X_PX,
+    PLATFORM_ROW_CONTENT_HEIGHT_PX,
     platformRowChosenFloorAt,
     platformRowColorWeight,
     platformRowDepartingColorWeight,
     PLATFORM_ROW_CHOSEN_COLOR_FLOOR,
     PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
+    pressPillHeightFor,
 } from '@/components/shared/liquidDropletModel';
 
 // test/unit/login/platformRowDroplet.test.ts
@@ -162,6 +173,121 @@ describe('chosen 颜色下限', () => {
     });
 });
 
+describe('平台行水滴不贴字边距（数值）', () => {
+    // 行高 36、底槽高 41（行 + p-0.5 上下 4 + 边框 1）、膨胀高 65
+    // （上下各溢出底槽 12）。胶囊宽 = 行宽 - 2：短名约 70、典型
+    // 约 91、长名约 166（行 max-w 168）。内容未放大宽 = 胶囊宽
+    // - 22，放大倍率按 maxSlidingTabLabelScale 封顶，放大后内容
+    // 宽恰为胶囊宽——旧水滴正贴着放大后的图标/名字。
+    const pressHeight = pressPillHeightFor(36, 1);
+    const scaledContent = (pillWidth: number) => {
+        const contentWidth = pillWidth - PILL_EDGE_GAP_PX * 2;
+        const scale = maxSlidingTabLabelScale(contentWidth, PILL_EDGE_GAP_PX);
+        return { width: contentWidth * scale, height: PLATFORM_ROW_CONTENT_HEIGHT_PX * scale, scale };
+    };
+
+    it('边距取值：静止左右 12/上下 7，膨胀左右至少 14', () => {
+        expect(PLATFORM_DROPLET_PAD_X_PX).toBeGreaterThanOrEqual(10);
+        expect(PLATFORM_DROPLET_PAD_X_PX).toBeLessThanOrEqual(14);
+        expect(PLATFORM_DROPLET_PAD_Y_PX).toBeGreaterThanOrEqual(6);
+        expect(PLATFORM_DROPLET_PAD_Y_PX).toBeLessThanOrEqual(8);
+        expect(PLATFORM_DROPLET_PRESS_PAD_X_PX).toBeGreaterThanOrEqual(PLATFORM_DROPLET_PAD_X_PX);
+        expect(pressHeight).toBeCloseTo(65);
+    });
+
+    it('典型/短名/长名静止与膨胀：宽高、边距、宽高比、圆角、溢出', () => {
+        // [胶囊宽, 静止宽, 静止高, 膨胀宽, 膨胀左右边距]
+        const cases = [
+            [70, 94, 46.08, 107.25, 18.62],
+            [91, 115, 43.01, 119, 14],
+            [166, 190, 39.36, 195.88, 14.94],
+        ] as const;
+        for (const [pillWidth, restWidth, restHeight, pressWidth, pressPadX] of cases) {
+            const content = scaledContent(pillWidth);
+            expect(content.width).toBeCloseTo(pillWidth);
+            const width0 = platformDropletVisualWidth(pillWidth, pressHeight, 0, 1);
+            const height0 = platformDropletVisualHeight(pillWidth, pressHeight, 0);
+            const width1 = platformDropletVisualWidth(pillWidth, pressHeight, 1, 1.18);
+            const height1 = platformDropletVisualHeight(pillWidth, pressHeight, 1);
+            expect(width0).toBeCloseTo(restWidth);
+            expect(height0).toBeCloseTo(restHeight, 1);
+            expect(width1).toBeCloseTo(pressWidth, 1);
+            expect(height1).toBeCloseTo(65);
+            // 边距按放大后的视觉内容算：静止左右恰 12、上下恰 7，
+            // 膨胀左右不小于静止、上下更宽松（约 16.5-19.8）。
+            expect((width0 - content.width) / 2).toBeCloseTo(12);
+            expect((height0 - content.height) / 2).toBeCloseTo(7);
+            expect((width1 - content.width) / 2).toBeCloseTo(pressPadX, 1);
+            expect((width1 - content.width) / 2).toBeGreaterThanOrEqual(14);
+            expect((height1 - content.height) / 2).toBeGreaterThan(16);
+            // 横向胶囊、圆角明显小于半高、膨胀上下溢出底槽 12。
+            expect(width0 / height0).toBeGreaterThan(1.65);
+            expect(width1 / height1).toBeGreaterThanOrEqual(1.65);
+            expect(dropletBorderRadius(height0, 0)).toBeLessThan(height0 / 2);
+            expect(dropletBorderRadius(height1, 1)).toBeCloseTo(19.5);
+            expect(dropletBorderRadius(height1, 1)).toBeLessThan(height1 / 2);
+            expect((height1 - 41) / 2).toBeCloseTo(12);
+            // 峰值过冲（inflate 钳 1.08）溢出不超过旧账 13.3。
+            const peakHeight = platformDropletVisualHeight(pillWidth, pressHeight, 1.17);
+            expect((peakHeight - 41) / 2).toBeLessThanOrEqual(13.1);
+            expect(platformDropletVisualWidth(pillWidth, pressHeight, 1.17, 1.18) / peakHeight)
+                .toBeGreaterThanOrEqual(1.6);
+        }
+    });
+
+    it('中间膨胀边距同步保留、中心不变、速度拉伸封顶、非法回 0', () => {
+        for (const pillWidth of [70, 91, 166]) {
+            const content = scaledContent(pillWidth);
+            for (const inflate of [0.25, 0.5, 0.75]) {
+                const width = platformDropletVisualWidth(pillWidth, pressHeight, inflate, 1.18);
+                const height = platformDropletVisualHeight(pillWidth, pressHeight, inflate);
+                expect((width - content.width) / 2).toBeGreaterThanOrEqual(12);
+                expect((height - content.height) / 2).toBeGreaterThanOrEqual(7);
+                expect(width / height).toBeGreaterThanOrEqual(1.65);
+                // 左缘以原胶囊中心为轴：视觉中心恒为胶囊中心。
+                const left = 3.5;
+                expect(dropletVisualLeft(left, pillWidth, width) + width / 2)
+                    .toBeCloseTo(left + pillWidth / 2);
+            }
+            // 速度拉伸只多加胶囊宽的至多 6%，与横胶囊同账。
+            const steady = platformDropletVisualWidth(pillWidth, pressHeight, 1, 1.18);
+            expect(platformDropletVisualWidth(pillWidth, pressHeight, 1, 1.24))
+                .toBeCloseTo(steady + pillWidth * 0.06);
+            expect(platformDropletVisualWidth(pillWidth, pressHeight, 1, 2))
+                .toBeCloseTo(steady + pillWidth * 0.06);
+        }
+        expect(platformDropletVisualWidth(Number.NaN, pressHeight, 1, 1.18)).toBe(0);
+        expect(platformDropletVisualHeight(Number.NaN, pressHeight, 1)).toBe(0);
+        expect(platformDropletVisualWidth(0, pressHeight, 1, 1.18)).toBe(0);
+        expect(platformDropletVisualHeight(91, Number.NaN, 1))
+            .toBeCloseTo(platformDropletVisualHeight(91, pressHeight, 0));
+    });
+
+    it('首/末项横滚裁切余量：短名膨胀加拉伸最吃紧，左右各剩约 6.8', () => {
+        // 首项胶囊 left 相对底槽左缘 3.5（边框 0.5 + p-0.5 的 2 +
+        // 内缩 1）；左裁切边离底槽 24（pl-6），右滚动留白 24
+        // （底槽 mr-6，pr-2 不算账）。末项由对称性同账：视觉边
+        // 溢出底槽的量左右相等，余量 = 24 - 溢出量。
+        const room = 24;
+        const cases = [
+            // [胶囊宽, 静止余量, 膨胀余量, 膨胀+速度拉伸余量]
+            [70, 15.5, 8.88, 6.77],
+            [91, 15.5, 13.5, 10.77],
+            [166, 15.5, 12.56, 7.58],
+        ] as const;
+        for (const [pillWidth, restRoom, pressRoom, velocityRoom] of cases) {
+            const leftRoom = (visualWidth: number) => dropletVisualLeft(3.5, pillWidth, visualWidth) + room;
+            expect(leftRoom(platformDropletVisualWidth(pillWidth, pressHeight, 0, 1)))
+                .toBeCloseTo(restRoom, 1);
+            expect(leftRoom(platformDropletVisualWidth(pillWidth, pressHeight, 1, 1.18)))
+                .toBeCloseTo(pressRoom, 1);
+            expect(leftRoom(platformDropletVisualWidth(pillWidth, pressHeight, 1, 1.24)))
+                .toBeCloseTo(velocityRoom, 1);
+            expect(velocityRoom).toBeGreaterThan(6);
+        }
+    });
+});
+
 describe('横排平台行液态玻璃', () => {
     it('底槽与顶部同款透明玻璃：alpha 近 0、0.5px 发丝描边、无黑底雾面', () => {
         expect(COLUMN).toContain('bg-white/[0.01] border-[0.5px] border-white/[0.14]');
@@ -173,14 +299,30 @@ describe('横排平台行液态玻璃', () => {
         expect(COLUMN).toContain("from '../../shared/LiquidDroplet'");
     });
 
-    it('溢出留白：上下/左 padding + 负 margin 抵消，峰值不被 Sheet/横滚裁、容器不挡点击', () => {
-        // py-5 + 上 -mt-4 下 -mb-6：底槽下移 4px，峰值顶端离 Sheet
-        // body 滚动口上缘约 2.7px（原 -my-4 裁约 1.3px）；pl-5 + -ml-3
-        // 左裁切边左移 12px、底槽不动，首项拉伸左缘不被裁。布局高度
-        // 仍被负 margin 抵消、不撑高弹窗。
-        expect(COLUMN).toContain('-mb-6 -ml-3 -mt-4 overflow-x-auto overscroll-x-contain py-5 pl-5 pr-2');
+    it('横胶囊 + 不贴字边距走共用模型，顶部贴字规格不进平台行', () => {
+        // 平台视觉宽/高由 platformDropletVisualWidth/Height 算
+        // （横胶囊宽高比不低于 1.65 + 放大后内容外一圈边距，数值
+        // 断言在下面 describe）；左缘走 dropletVisualLeft 以原
+        // 胶囊中心为轴；圆角在共用 LiquidDroplet 里按
+        // dropletBorderRadius 算，不在登录窗另抄一份。覆盖/吸附/
+        // 内容放大仍按 pillLeft/pillWidth 原几何（见控制器注释），
+        // 视觉尺寸不回写几何。
+        expect(DROPLET_HOOK).toContain('platformDropletVisualWidth(width, pressHeight, inflate, stretch)');
+        expect(DROPLET_HOOK).toContain('platformDropletVisualHeight(width, pressHeight, inflate)');
+        expect(DROPLET_HOOK).toContain('dropletVisualLeft(left, width, visualWidth)');
+        expect(DROPLET_HOOK).not.toContain('pillBaseHeight');
+    });
+
+    it('溢出留白：上下/左右 padding + 负 margin 抵消，峰值不被 Sheet/横滚裁、容器不挡点击', () => {
+        // py-5 + 上 -mt-4 下 -mb-6：底槽下移 4px，峰值溢出约
+        // 13.0px、顶端离 Sheet body 滚动口上缘约 3.0px；pl-6 +
+        // -ml-4 左裁切边离底槽 24px、底槽不动（净偏移仍 8px），
+        // 底槽 mr-6 右留白 24px，首/末项短名膨胀加拉伸余量约
+        // 6.8px（数值断言在上面 describe）。布局高度仍被负
+        // margin 抵消、不撑高弹窗。
+        expect(COLUMN).toContain('-mb-6 -ml-4 -mt-4 overflow-x-auto overscroll-x-contain py-5 pl-6 pr-2');
         expect(COLUMN).toContain('login-row-scroll pointer-events-none z-10');
-        expect(COLUMN).toContain('pointer-events-auto relative mr-2 flex w-max');
+        expect(COLUMN).toContain('pointer-events-auto relative mr-6 flex w-max');
     });
 
     it('横向手势归拖动、竖滑滚窗口：底槽与行都是 touch-action pan-y', () => {

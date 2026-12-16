@@ -459,8 +459,10 @@ export const TAP_DEFLATE_SPRING = { type: 'spring', stiffness: 110, damping: 14,
 /** 位移小于它算轻点（click 直接选中），超过才进入拖动。 */
 export const DRAG_THRESHOLD_PX = 6;
 
-/** 按住/拖动/轻点滑动时水滴的横向膨胀（视觉宽度倍率）：基础 1.18
- *  倍适度加宽，拖动中再按速度多拉伸一点（最高约 1.24 倍）。 */
+/** 按住/拖动/轻点滑动时水滴的横向膨胀（视觉宽度倍率下限）：宽
+ *  标签膨胀宽至少是静止宽的 1.18 倍，拖动中再按速度多拉伸一点
+ *  （最高约 1.24 倍）；窄标签改由 PRESS_PILL_MIN_ASPECT 按膨胀高
+ *  撑宽，见 pressPillVisualWidth。 */
 export const PRESS_SCALE_X = 1.18;
 
 /** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
@@ -552,6 +554,195 @@ export const pressPillHeightFor = (containerHeight: number, ancestorScale = 1): 
  */
 export const MAX_PILL_INFLATE = 1.08;
 export const clampPillInflateForHeight = (inflate: number): number => Math.min(inflate, MAX_PILL_INFLATE);
+
+/**
+ * 膨胀态水滴的最小宽高比：横向胶囊透镜，宽明显大于高。顶部二字
+ * 页签静止宽约 46（移动端）/50（桌面）、膨胀高约 55.7/57.0，只按
+ * PRESS_SCALE_X 加宽只有约 54/59 宽，与高几乎相等、配全圆角就是
+ * 一颗正圆。膨胀宽取 max(静止宽 × 1.18, 膨胀高 × 1.65)：二字页签
+ * 膨胀约 91.9×55.7（移动端）/94.1×57.0（桌面），宽高比 1.65；
+ * 平台行在此之上另加不贴字边距（platformDropletVisualWidth：
+ * 典型宽约 91 膨胀约 119、短名约 70 由宽高比撑到约 107.3），
+ * 不再近圆。
+ * 再宽会更多盖住相邻字（顶部二字页签半宽约 46、相邻字内缘离
+ * 中心约 36，泡边已压进相邻字约 10px，靠全透明 + pointer-events
+ * -none 不挡读与点），1.65 是横胶囊感与盖邻字之间的取值。
+ */
+export const PRESS_PILL_MIN_ASPECT = 1.65;
+
+/**
+ * 水滴当前视觉宽度：静止（inflate 0、stretchX 1）恰为静止宽；
+ * 膨胀稳态（inflate 1）为 max(静止宽 × PRESS_SCALE_X, 膨胀高 ×
+ * PRESS_PILL_MIN_ASPECT)，宽高比不低于 1.65；中间按 inflate 线性
+ * 插值，与高度同一膨胀量、同一弹簧，宽高同步胀缩。inflate 过冲
+ * 与高度同钳 1.08（峰值宽高比仍约 1.64），收缩下冲为负时宽度
+ * 同步略小于静止宽、与高度下冲一起果冻贴合，下限钳 -0.1 防异常
+ * 值把宽度推没。拖动速度拉伸（stretchX 超过 PRESS_SCALE_X 的
+ * 部分）只按静止宽的比例多加、封顶静止宽的 6%（与旧 1.24 倍
+ * 封顶同量）：窄标签的膨胀增量已很大，速度项再按增量放大就会
+ * 一拖盖满相邻字。膨胀高测不到/非法时只按 1.18 倍加宽回落。
+ * 静止宽测不到（NaN/非有限）或不为正（未量测的初值 0）时返回
+ * 0——没有真实标签就没有水滴，不按膨胀高凭空撑出一颗；调用方
+ * 左缘 dropletVisualLeft 对同一非法输入也回落有限值，两边契约
+ * 一致，不产出 NaN 左缘。
+ */
+export const pressPillVisualWidth = (
+    baseWidth: number,
+    pressHeight: number,
+    inflate: number,
+    stretchX: number,
+): number => {
+    if (!Number.isFinite(baseWidth) || baseWidth <= 0) return 0;
+    const base = baseWidth;
+    const byScale = base * PRESS_SCALE_X;
+    const byAspect = Number.isFinite(pressHeight) && pressHeight > 0
+        ? pressHeight * PRESS_PILL_MIN_ASPECT
+        : 0;
+    const target = Math.max(byScale, byAspect);
+    const blend = Number.isFinite(inflate) ? clamp(inflate, -0.1, MAX_PILL_INFLATE) : 0;
+    const velocityExtra = Number.isFinite(stretchX)
+        ? base * clamp(stretchX - PRESS_SCALE_X, 0, 0.06)
+        : 0;
+    return Math.max(base + (target - base) * blend + velocityExtra, 0);
+};
+
+/** 静止态圆角占水滴高的比例：贴字胶囊但不用全圆角（0.5）。 */
+export const RESTING_DROPLET_RADIUS_RATIO = 0.36;
+
+/** 膨胀态圆角占水滴高的比例：明显小于高的一半，横胶囊透镜的
+ *  平缓端部，不再是正圆/半圆端。 */
+export const PRESS_DROPLET_RADIUS_RATIO = 0.3;
+
+/**
+ * 水滴圆角半径：按当前高乘比例，比例随膨胀程度从静止 0.36 高
+ * 平滑降到膨胀 0.30 高——顶部静止约 7.2/8.6（高 20/24）、膨胀
+ * 约 16.7/17.1（高约 55.7/57.0，半高约 27.9/28.5）；平台行静止
+ * 约 14.2–16.6（高约 39.4–46.1，随名字长短）、膨胀约 19.5
+ * （高 65，半高 32.5）。两态都明显
+ * 小于半高，不用 rounded-full 的全圆角；高与膨胀同弹簧变化，
+ * 圆角连续跟随、不跳档。inflate 越界钳在 0–1（过冲/下冲时比例
+ * 停在端点，只由高本身带果冻量）。
+ */
+export const dropletBorderRadius = (height: number, inflate: number): number => {
+    const safeHeight = Number.isFinite(height) ? Math.max(height, 0) : 0;
+    const ratio = RESTING_DROPLET_RADIUS_RATIO
+        + (PRESS_DROPLET_RADIUS_RATIO - RESTING_DROPLET_RADIUS_RATIO)
+        * (Number.isFinite(inflate) ? clamp(inflate, 0, 1) : 0);
+    return safeHeight * ratio;
+};
+
+/**
+ * 水滴视觉左缘：以覆盖/吸附几何（left/width）的中心为轴，视觉
+ * 宽加宽多少左右各分一半，中心恒不变——覆盖比例、吸附中心、
+ * 内容放大都继续按原几何走，视觉尺寸不污染它们。width 或视觉
+ * 宽非法（NaN/非有限）时回落 left 本身（left 也非法时回 0），
+ * 与 pressPillVisualWidth 对非法静止宽返回 0 的契约一致：不
+ * 产出 NaN 左缘把水滴画没。顶部页签与平台行共用这一条。
+ */
+export const dropletVisualLeft = (left: number, width: number, visualWidth: number): number => {
+    if (!Number.isFinite(left)) return 0;
+    if (!Number.isFinite(width) || !Number.isFinite(visualWidth)) return left;
+    return left - (visualWidth - width) / 2;
+};
+
+/** 平台行水滴静止态左右边距：放大后的图标+名字（视觉内容）每侧
+ *  再留这么多，水滴比内容宽松一圈、不贴字体。顶部页签不吃这
+ *  个边距，保持贴字规格。 */
+export const PLATFORM_DROPLET_PAD_X_PX = 12;
+
+/** 平台行水滴膨胀态左右边距下限：比静止再宽松一点；短名平台
+ *  膨胀宽由宽高比撑宽，实际边距比这更大（见下表）。 */
+export const PLATFORM_DROPLET_PRESS_PAD_X_PX = 14;
+
+/** 平台行水滴静止态上下边距：放大后的内容（图标高 × 放大倍率）
+ *  上下每侧再留这么多。膨胀高仍由 pressPillHeightFor 定（上下
+ *  各溢出底槽约 12px），膨胀态上下边距自然更宽松。 */
+export const PLATFORM_DROPLET_PAD_Y_PX = 7;
+
+/** 平台行内容（图标+名字）未放大时的高：图标 22px 是最高的一
+ *  件（PlatformColumn 横排 PlatformMark size 22，改图标大小时
+ *  同步这里），名字 13px、头像 18px 都矮于它。 */
+export const PLATFORM_ROW_CONTENT_HEIGHT_PX = 22;
+
+/**
+ * 平台行内容放大后的视觉宽/倍率：内容未放大宽 = 静止胶囊宽 −
+ * 2 × PILL_EDGE_GAP_PX（行 px-3 内边距 24px − 胶囊内缩 2px，
+ * 内容宽 = 行宽 − 24、胶囊宽 = 行宽 − 2）；放大倍率与控制器
+ * 直写内容 transform 的 slidingTabLabelScale 满覆盖同值（封顶
+ * 规则见 maxSlidingTabLabelScale）。内容宽不小于 40 时封顶恰
+ * 让放大后内容宽 = 胶囊宽——旧水滴边正贴着放大后的图标/名字，
+ * 这就是平台行要另加边距的原因；更窄的内容放大封顶 1.55 倍、
+ * 放大后仍窄于胶囊宽，边距只会更大。边距一律按这个视觉内容
+ * 算，不按未放大内容算，免得放大后又贴边。
+ */
+const platformScaledContent = (pillWidth: number): { width: number; scale: number } => {
+    const contentWidth = Math.max(pillWidth - PILL_EDGE_GAP_PX * 2, 0);
+    const scale = maxSlidingTabLabelScale(contentWidth, PILL_EDGE_GAP_PX);
+    return { width: contentWidth * scale, scale };
+};
+
+/**
+ * 平台行水滴当前视觉宽度：静止 = 放大后内容宽 + 左右各
+ * PLATFORM_DROPLET_PAD_X_PX（12px）；膨胀稳态 = max(横胶囊宽
+ * pressPillVisualWidth、放大后内容宽 + 左右各 14px)，宽高比
+ * 仍不低于 1.65、边距同步保留且更宽松。典型平台（胶囊宽约
+ * 91）静止约 115、膨胀约 119（边距项胜出，宽高比约 1.83）；
+ * 短名（约 70）静止约 94、膨胀约 107.3（宽高比项胜出，边距
+ * 约 18.6）；长名（约 166）静止约 190、膨胀约 195.9（1.18 倍
+ * 项胜出，边距约 14.9）。中间按 inflate 与高度同一膨胀量插
+ * 值（过冲同钳 1.08、收缩下冲边距同步略收的果冻量），拖动
+ * 速度拉伸与 pressPillVisualWidth 同账：只多加胶囊宽的至多
+ * 6%。只派生视觉宽：覆盖/吸附/内容放大仍按原胶囊几何，左缘
+ * 由 dropletVisualLeft 以原中心为轴。胶囊宽非法/不为正返回
+ * 0，与 pressPillVisualWidth 同契约。顶部页签不走这里。
+ */
+export const platformDropletVisualWidth = (
+    pillWidth: number,
+    pressHeight: number,
+    inflate: number,
+    stretchX: number,
+): number => {
+    if (!Number.isFinite(pillWidth) || pillWidth <= 0) return 0;
+    const scaledWidth = platformScaledContent(pillWidth).width;
+    const resting = scaledWidth + PLATFORM_DROPLET_PAD_X_PX * 2;
+    const pressed = Math.max(
+        pressPillVisualWidth(pillWidth, pressHeight, 1, PRESS_SCALE_X),
+        scaledWidth + PLATFORM_DROPLET_PRESS_PAD_X_PX * 2,
+    );
+    const blend = Number.isFinite(inflate) ? clamp(inflate, -0.1, MAX_PILL_INFLATE) : 0;
+    const velocityExtra = Number.isFinite(stretchX)
+        ? pillWidth * clamp(stretchX - PRESS_SCALE_X, 0, 0.06)
+        : 0;
+    return Math.max(resting + (pressed - resting) * blend + velocityExtra, 0);
+};
+
+/**
+ * 平台行水滴当前视觉高度：静止 = 放大后内容高（图标 22 × 放
+ * 大倍率）+ 上下各 PLATFORM_DROPLET_PAD_Y_PX（7px）——典型
+ * 平台倍率约 1.32、静止高约 43.0，短名倍率约 1.46、高约
+ * 46.1，长名倍率约 1.15、高约 39.4（旧静止高恒 32，放大后
+ * 内容上下边距只有约 1.5/0/3.3px，短名几乎贴边）；膨胀稳态
+ * 仍是 pressHeight（行高 36 时 65，上下各溢出底槽约 12px 不
+ * 变，膨胀态上下边距约 16.5–19.8px）。中间按 inflate 插值，
+ * 过冲同钳 1.08：峰值高约 66.5–67.1、峰值溢出约 12.8–13.0px，
+ * 不超过旧账 13.3px。静止高随胶囊宽连续变（滑动换平台时宽
+ * 本就在动画），不跳档；典型/短名静止高略超底槽高 41（上下
+ * 各溢出约 1.0/2.5px），横滚容器 py-5 留白足够不裁。胶囊宽
+ * 非法/不为正返回 0；膨胀高非法时停在静止高不胀飞。顶部页
+ * 签不走这里，静止高保持页签条高 −4 的贴字规格。
+ */
+export const platformDropletVisualHeight = (
+    pillWidth: number,
+    pressHeight: number,
+    inflate: number,
+): number => {
+    if (!Number.isFinite(pillWidth) || pillWidth <= 0) return 0;
+    const resting = PLATFORM_ROW_CONTENT_HEIGHT_PX * platformScaledContent(pillWidth).scale
+        + PLATFORM_DROPLET_PAD_Y_PX * 2;
+    const pressed = Number.isFinite(pressHeight) && pressHeight > 0 ? pressHeight : resting;
+    const blend = Number.isFinite(inflate) ? clamp(inflate, -0.1, MAX_PILL_INFLATE) : 0;
+    return Math.max(resting + (pressed - resting) * blend, 0);
+};
 
 /**
  * 吸附动画的完成只等位置/宽度，不等缩放：按下膨胀会 stop 掉吸附的

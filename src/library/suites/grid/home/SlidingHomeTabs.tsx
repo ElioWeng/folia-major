@@ -9,6 +9,7 @@ import {
     DEFLATE_SPRING,
     DRAG_THRESHOLD_PX,
     dropletVisible,
+    dropletVisualLeft,
     fadedLabelWeight,
     isClickBlockedBySession,
     isPointerReleased,
@@ -26,6 +27,7 @@ import {
     pressDisposition,
     pressedTabIndexAt,
     pressPillHeightFor,
+    pressPillVisualWidth,
     SCALE_DECAY_DELAY_MS,
     SCALE_SPRING,
     shouldCapturePointerOnDrag,
@@ -66,7 +68,11 @@ import {
 // 水滴透镜：按下/拖动/轻点滑动时水滴胀到屏幕上上下各溢出底槽
 // 约 12px（按祖先缩放补偿：移动端 scale-90 高约 55.7px、桌面
 // scale-100 高约 57.0px，见模型 pressPillHeightFor），上下大幅
-// 溢出底槽边框成悬浮水滴；高度/视觉宽度直接动画、不走 scale
+// 溢出底槽边框成悬浮水滴；形状是横向胶囊透镜——膨胀宽按模型
+// pressPillVisualWidth 撑到宽高比不低于 1.65（二字页签约
+// 91.9×55.7 移动端 / 94.1×57.0 桌面，不再宽高相等成正圆），圆角
+// 按 dropletBorderRadius 为静止 0.36 高、膨胀 0.30 高（明显小于
+// 半高，不用全圆角）；高度/视觉宽度直接动画、不走 scale
 // 拉伸，色散环膨胀后仍恒 0.5px 视觉厚度，膨胀峰值钳在 1.08、
 // 峰值屏幕溢出约 13.3px 不失控。
 // （disabled 落点不膨胀、不建 session；当前页签不在滑动组时水滴只出现
@@ -205,8 +211,9 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
 
     const pillLeft = useMotionValue(0);
     const pillWidth = useMotionValue(0);
-    /** 横向视觉宽度倍率（静止 1、按住 1.18、拖动速度拉伸更高）：只
-     *  派生视觉 left/width，不改覆盖/吸附用的 pillLeft/pillWidth。 */
+    /** 横向拉伸量（静止 1、按住 1.18、拖动速度拉伸更高）：与膨胀
+     *  程度一起经模型 pressPillVisualWidth 派生视觉 left/width，
+     *  不改覆盖/吸附用的 pillLeft/pillWidth。 */
     const pillStretchX = useMotionValue(1);
     /** 水滴静止高与膨胀目标高（measure 按页签条真实高度与祖先缩放
      *  刷新：静止页签条高-4、膨胀到屏幕溢出约 12px）；初值移动端。 */
@@ -220,14 +227,17 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         [pillInflate, pillBaseHeight, pillPressHeight],
         ([inflate, base, press]: number[]) => base + (press - base) * clampPillInflateForHeight(inflate),
     );
-    /** 视觉宽度/左缘：以胶囊中心为轴按 pillStretchX 加宽，中心不动。 */
+    /** 视觉宽度/左缘：膨胀宽按模型 pressPillVisualWidth 算（横向
+     *  胶囊，宽高比不低于 1.65，窄标签由膨胀高撑宽、宽标签按
+     *  1.18 倍，速度拉伸只多加静止宽的至多 6%），以胶囊中心为轴
+     *  加宽、中心不动；覆盖/吸附仍按 pillLeft/pillWidth 原几何。 */
     const pillVisualWidth = useTransform(
-        [pillWidth, pillStretchX],
-        ([width, stretch]: number[]) => width * stretch,
+        [pillWidth, pillStretchX, pillPressHeight, pillInflate],
+        ([width, stretch, pressHeight, inflate]: number[]) => pressPillVisualWidth(width, pressHeight, inflate, stretch),
     );
     const pillVisualLeft = useTransform(
-        [pillLeft, pillWidth, pillStretchX],
-        ([left, width, stretch]: number[]) => left - (width * (stretch - 1)) / 2,
+        [pillLeft, pillWidth, pillVisualWidth],
+        ([left, width, visualWidth]: number[]) => dropletVisualLeft(left, width, visualWidth),
     );
     const activeIndex = tabs.findIndex(tab => tab.key === activeKey);
     const firstEnabledIndex = tabs.findIndex(tab => !tab.disabledReason);

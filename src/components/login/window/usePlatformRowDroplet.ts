@@ -3,10 +3,10 @@ import { animate, useMotionValue, useTransform, type AnimationPlaybackControls }
 import { useKitReducedMotion } from '../../modal/settings/kit/motion';
 import {
     clampPillCenter,
-    clampPillInflateForHeight,
     DEFLATE_SPRING,
     DRAG_THRESHOLD_PX,
     dropletVisible,
+    dropletVisualLeft,
     edgeAutoScrollVelocity,
     isClickBlockedBySession,
     isHoverSuppressedAfterTouch,
@@ -17,6 +17,8 @@ import {
     platformRowChosenFloorAt,
     platformRowColorWeight,
     platformRowDepartingColorWeight,
+    platformDropletVisualHeight,
+    platformDropletVisualWidth,
     platformRowLabelColor,
     PLATFORM_ROW_CHOSEN_COLOR_FLOOR,
     PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
@@ -207,22 +209,29 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
     const pillLeft = useMotionValue(0);
     const pillWidth = useMotionValue(0);
     const pillStretchX = useMotionValue(1);
-    /** 水滴静止高与膨胀目标高（measure 按行高与祖先缩放刷新：静止
-     *  行高-4、膨胀到上下各溢出底槽约 12px）；初值行高 36 时的数。 */
-    const pillBaseHeight = useMotionValue(32);
+    /** 水滴膨胀目标高（measure 按行高与祖先缩放刷新：膨胀到上下
+     *  各溢出底槽约 12px）；初值行高 36 时的数。静止高不再恒为
+     *  行高-4，按模型 platformDropletVisualHeight 由胶囊宽派生
+     *  （放大后内容高 + 上下各 7px 边距，不贴图标/名字）。 */
     const pillPressHeight = useMotionValue(65);
     const pillInflate = useMotionValue(0);
+    /** 视觉高/宽/左缘：平台行水滴比放大后的图标+名字宽松一圈
+     *  （静止左右各留 12px、上下各留 7px，膨胀左右至少 14px 且
+     *  宽高比仍不低于 1.65，见模型 platformDropletVisualWidth/
+     *  Height，边距按放大后的视觉内容算）；以胶囊中心为轴加宽、
+     *  中心不动，覆盖/吸附/内容放大仍按 pillLeft/pillWidth 原
+     *  几何，不被视觉尺寸污染。顶部页签保持贴字、不吃这圈边距。 */
     const pillHeight = useTransform(
-        [pillInflate, pillBaseHeight, pillPressHeight],
-        ([inflate, base, press]: number[]) => base + (press - base) * clampPillInflateForHeight(inflate),
+        [pillWidth, pillPressHeight, pillInflate],
+        ([width, pressHeight, inflate]: number[]) => platformDropletVisualHeight(width, pressHeight, inflate),
     );
     const pillVisualWidth = useTransform(
-        [pillWidth, pillStretchX],
-        ([width, stretch]: number[]) => width * stretch,
+        [pillWidth, pillStretchX, pillPressHeight, pillInflate],
+        ([width, stretch, pressHeight, inflate]: number[]) => platformDropletVisualWidth(width, pressHeight, inflate, stretch),
     );
     const pillVisualLeft = useTransform(
-        [pillLeft, pillWidth, pillStretchX],
-        ([left, width, stretch]: number[]) => left - (width * (stretch - 1)) / 2,
+        [pillLeft, pillWidth, pillVisualWidth],
+        ([left, width, visualWidth]: number[]) => dropletVisualLeft(left, width, visualWidth),
     );
 
     const activeRef = useRef(active);
@@ -262,11 +271,10 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         if (trough && itemHeight > 4) {
             const rectHeight = trough.getBoundingClientRect().height;
             const ancestorScale = trough.offsetHeight > 0 && rectHeight > 0 ? rectHeight / trough.offsetHeight : 1;
-            pillBaseHeight.set(itemHeight - 4);
             pillPressHeight.set(pressPillHeightFor(itemHeight, ancestorScale));
         }
         return geometries;
-    }, [pillBaseHeight, pillPressHeight, troughRef]);
+    }, [pillPressHeight, troughRef]);
 
     const stopScaleDecay = useCallback(() => {
         if (scaleDecayTimerRef.current !== null) {
