@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
     clampPillCenter,
     clampPillInflateForHeight,
-    isClickBlockedByDrag,
+    DEFLATE_SPRING,
+    dropletVisible,
+    isClickBlockedBySession,
+    isHoverSuppressedAfterTouch,
     isPointerReleased,
     keyboardTargetIndex,
     lensDisplacementChannels,
@@ -19,17 +22,20 @@ import {
     pressPillHeightFor,
     shouldCapturePointerOnDrag,
     shouldSuppressClick,
+    SCALE_SPRING,
     SELECTED_LABEL_SCALE,
     slidingTabLabelColor,
     slidingTabLabelScale,
     smoothScaleX,
     snapTabIndexAt,
     supportsSvgBackdropFilter,
+    TAP_DEFLATE_SPRING,
     TAP_SLIDE_SPRING,
+    TOUCH_HOVER_SUPPRESS_MS,
     tapPressDisposition,
     waitForSettlePosition,
     type SlidingTabGeometry,
-} from '@/library/suites/grid/home/slidingHomeTabsModel';
+} from '@/components/shared/liquidDropletModel';
 
 // test/unit/folia-grid/slidingHomeTabs.test.ts
 // 首页顶部页签滑动选择的吸附/插值规则：最近可用、disabled 跳过、边界钳制；
@@ -214,17 +220,88 @@ describe('pointerDownDisposition', () => {
     });
 });
 
-describe('isClickBlockedByDrag', () => {
-    it('blocks a second finger tap click during a drag', () => {
-        expect(isClickBlockedByDrag(true, 1)).toBe(true);
+describe('isClickBlockedBySession', () => {
+    it('blocks any click while a pointer session exists, pressed or dragging', () => {
+        // 第二根手指点按（按住未拖也算）与拖动中键盘 Enter/空格合成的
+        // click 都中途改选，一律挡，不看 detail。
+        expect(isClickBlockedBySession(true)).toBe(true);
     });
 
-    it('lets clicks through when not dragging (a tap clears its session first)', () => {
-        expect(isClickBlockedByDrag(false, 1)).toBe(false);
+    it('lets clicks through without a session (a tap clears its session first)', () => {
+        // 轻点自身 click 与无 session 时的键盘 click 照常放行。
+        expect(isClickBlockedBySession(false)).toBe(false);
+    });
+});
+
+describe('dropletVisible', () => {
+    it('shows while moving or shrinking even before ready / without a current item', () => {
+        // 无选中平台首次按住：ready 还没置真、没有当前项，落点几何已有，
+        // moving 不能被 ready 否决；lit 变空后收缩没收完也不中途隐藏。
+        expect(dropletVisible({ ready: false, hasCurrent: false, moving: true, shrinking: false })).toBe(true);
+        expect(dropletVisible({ ready: true, hasCurrent: false, moving: false, shrinking: true })).toBe(true);
+        expect(dropletVisible({ ready: false, hasCurrent: false, moving: false, shrinking: true })).toBe(true);
     });
 
-    it('never blocks a keyboard-synthesised click', () => {
-        expect(isClickBlockedByDrag(true, 0)).toBe(false);
+    it('at rest needs ready and a current item, otherwise stays hidden', () => {
+        expect(dropletVisible({ ready: true, hasCurrent: true, moving: false, shrinking: false })).toBe(true);
+        expect(dropletVisible({ ready: false, hasCurrent: true, moving: false, shrinking: false })).toBe(false);
+        expect(dropletVisible({ ready: true, hasCurrent: false, moving: false, shrinking: false })).toBe(false);
+    });
+});
+
+describe('isHoverSuppressedAfterTouch', () => {
+    it('suppresses compatibility hover inside the window, lets real mouse hover after', () => {
+        const until = 1000 + TOUCH_HOVER_SUPPRESS_MS;
+        expect(isHoverSuppressedAfterTouch(until, 1000)).toBe(true);
+        expect(isHoverSuppressedAfterTouch(until, until - 1)).toBe(true);
+        expect(isHoverSuppressedAfterTouch(until, until)).toBe(false);
+        expect(isHoverSuppressedAfterTouch(0, 1000)).toBe(false);
+    });
+});
+
+describe('DEFLATE_SPRING / TAP_DEFLATE_SPRING', () => {
+    // 数值积分模拟膨胀值 1 收回 0 的轨迹（restDelta/restSpeed 与组件
+    // animate 同判据），量半程、收到一成与收完时刻。
+    const shrinkTimes = (spring: { stiffness: number; damping: number; mass: number; restDelta?: number; restSpeed?: number }) => {
+        let value = 1;
+        let velocity = 0;
+        let halfMs = -1;
+        let tenthMs = -1;
+        const step = 0.0002;
+        for (let t = 0; t < 3; t += step) {
+            velocity += ((-spring.stiffness * value - spring.damping * velocity) / spring.mass) * step;
+            value += velocity * step;
+            if (halfMs < 0 && value <= 0.5) halfMs = t * 1000;
+            if (tenthMs < 0 && value <= 0.1) tenthMs = t * 1000;
+            if (Math.abs(value) <= (spring.restDelta ?? 0.01) && Math.abs(velocity) <= (spring.restSpeed ?? 0.05)) {
+                return { halfMs, tenthMs, restMs: t * 1000 };
+            }
+        }
+        return { halfMs, tenthMs, restMs: 3000 };
+    };
+
+    it('deflates markedly softer than the inflate spring, without dragging', () => {
+        const inflate = shrinkTimes(SCALE_SPRING);
+        const deflate = shrinkTimes(DEFLATE_SPRING);
+        // 膨胀弹簧参数不变；收缩刚度明显更低、阻尼在柔和区间。
+        expect(SCALE_SPRING.stiffness).toBe(380);
+        expect(DEFLATE_SPRING.stiffness).toBeGreaterThanOrEqual(140);
+        expect(DEFLATE_SPRING.stiffness).toBeLessThanOrEqual(180);
+        expect(DEFLATE_SPRING.damping).toBeGreaterThanOrEqual(20);
+        expect(DEFLATE_SPRING.damping).toBeLessThanOrEqual(24);
+        // 半程与收到一成约为旧收缩的两倍多，不一下缩没；总收完
+        // 约半秒，不拖沓。
+        expect(deflate.halfMs).toBeGreaterThan(inflate.halfMs * 1.8);
+        expect(deflate.tenthMs).toBeGreaterThan(inflate.tenthMs * 1.8);
+        expect(deflate.restMs).toBeGreaterThan(400);
+        expect(deflate.restMs).toBeLessThan(700);
+    });
+
+    it('tap deflate keeps the longest tail, so tap-slide still settles last', () => {
+        const deflate = shrinkTimes(DEFLATE_SPRING);
+        const tap = shrinkTimes(TAP_DEFLATE_SPRING);
+        expect(tap.restMs).toBeGreaterThan(deflate.restMs);
+        expect(tap.restMs).toBeLessThan(800);
     });
 });
 

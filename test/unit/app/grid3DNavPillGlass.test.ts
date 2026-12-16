@@ -14,6 +14,12 @@ const readSource = (relative: string): string =>
 
 const GRID3D = readSource('../../../src/library/suites/grid/home/Grid3D.tsx');
 const SLIDING_TABS = readSource('../../../src/library/suites/grid/home/SlidingHomeTabs.tsx');
+// 水滴视觉层已抽到共用 LiquidDroplet（与登录窗口横排平台行同一套），
+// 视觉断言改指新文件，内容不弱化。
+const DROPLET = readSource('../../../src/components/shared/LiquidDroplet.tsx');
+// 弹簧与尺寸常量收在共用模型（与登录窗口横排平台行同一份），常量
+// 断言改指模型文件，组件只断言引用。
+const MODEL = readSource('../../../src/components/shared/liquidDropletModel.ts');
 
 describe('顶部标签栏透明玻璃', () => {
     it('底槽底色 alpha 近 0 全透明，没有黑底/灰底/雾面', () => {
@@ -51,7 +57,7 @@ describe('顶部标签栏透明玻璃', () => {
     });
 
     it('玻璃泡几何在 measure 处内缩，吸附与覆盖按内缩几何走', () => {
-        expect(SLIDING_TABS).toContain('const PILL_INSET_X_PX = 1;');
+        expect(MODEL).toContain('export const PILL_INSET_X_PX = 1;');
         expect(SLIDING_TABS).toContain('left: (button?.offsetLeft ?? 0) + PILL_INSET_X_PX');
         expect(SLIDING_TABS).toContain('width: Math.max((button?.offsetWidth ?? 0) - PILL_INSET_X_PX * 2, 0)');
         // 静止高 = 页签条高-4（上下各内缩 2px），measure 处刷新。
@@ -63,8 +69,8 @@ describe('顶部标签栏透明玻璃', () => {
         expect(GRID3D).not.toContain('bg-white/[0.09] border border');
         expect(GRID3D).not.toContain('bg-white/[0.20] border border');
         expect(GRID3D).not.toContain('bg-white/[0.30] border border');
-        expect(SLIDING_TABS).toContain('inset 0 0 0 0.5px');
-        expect(SLIDING_TABS).not.toContain('border: isDaylight');
+        expect(DROPLET).toContain('inset 0 0 0 0.5px');
+        expect(DROPLET).not.toContain('border: isDaylight');
     });
 
     it('水滴胀到屏幕溢出约 12px 大幅溢出，几何直动不走 scale，溢出不挡点按', () => {
@@ -76,16 +82,21 @@ describe('顶部标签栏透明玻璃', () => {
         // 膨胀峰值钳 1.08（阻尼 21 过冲约 9% 再兜底），峰值屏幕
         // 溢出约 13.3px，不再冲到旧桌面约 14.3px。
         expect(SLIDING_TABS).toContain('clampPillInflateForHeight(inflate)');
-        expect(SLIDING_TABS).toContain('damping: 21');
-        expect(SLIDING_TABS).toContain('const PRESS_SCALE_X = 1.18;');
+        expect(MODEL).toContain('damping: 21');
+        expect(MODEL).toContain('export const PRESS_SCALE_X = 1.18;');
         // 高度/视觉宽度直接动画几何：两层共用 pillHeight/pillVisual*，
         // 不挂 scaleX/scaleY，0.5px 描边膨胀后不被拉厚。
         expect(SLIDING_TABS).not.toContain('scaleX:');
         expect(SLIDING_TABS).not.toContain('scaleY:');
-        expect(SLIDING_TABS.match(/height: pillHeight,/g) ?? []).toHaveLength(2);
-        expect(SLIDING_TABS.match(/width: pillVisualWidth,/g) ?? []).toHaveLength(2);
+        expect(DROPLET).not.toContain('scaleX:');
+        expect(DROPLET).not.toContain('scaleY:');
+        // 顶部把 pillHeight/pillVisualWidth 喂给共用层，两层共用同一组几何。
+        expect(SLIDING_TABS).toContain('height={pillHeight}');
+        expect(SLIDING_TABS).toContain('width={pillVisualWidth}');
+        expect(DROPLET.match(/^\s+height,$/gm) ?? []).toHaveLength(2);
+        expect(DROPLET.match(/^\s+width,$/gm) ?? []).toHaveLength(2);
         // 两层都 pointer-events-none：上下溢出部分不挡内容点击。
-        expect(SLIDING_TABS.match(/rounded-full pointer-events-none/g) ?? []).toHaveLength(2);
+        expect(DROPLET.match(/rounded-full pointer-events-none/g) ?? []).toHaveLength(2);
         expect(SLIDING_TABS).toContain('overflow-visible');
         expect(GRID3D).toContain('relative z-20 overflow-visible');
     });
@@ -118,6 +129,10 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).toContain('retargetPositionAnimation(geometry, activeKey);');
         expect(SLIDING_TABS).toContain('settlePill(geometry, activeKey, { spring: TAP_SLIDE_SPRING, scaleSpring: TAP_DEFLATE_SPRING })');
         expect(SLIDING_TABS).toContain('settlePill(geometry, targetKey);');
+        // 松手收缩走独立慢弹簧，不再用膨胀弹簧一下缩没；膨胀仍走
+        // SCALE_SPRING（上一条 inflateBody 已断言）。
+        expect(SLIDING_TABS).toContain('const spring = options?.slow ? TAP_DEFLATE_SPRING : DEFLATE_SPRING;');
+        expect(SLIDING_TABS).toContain('const scaleSpring = options?.scaleSpring ?? DEFLATE_SPRING;');
     });
 
     it('轻点滑动目标是 click 前快照：切页加粗撑宽后只重定向位置，不停慢收缩', () => {
@@ -152,16 +167,16 @@ describe('顶部标签栏透明玻璃', () => {
     });
 
     it('边缘极细发丝：只认一条 0.5px 色散环，底环减弱、不叠偏移高光线', () => {
-        expect(SLIDING_TABS).toContain("padding: '0.5px'");
-        expect(SLIDING_TABS).not.toContain("padding: '1px'");
+        expect(DROPLET).toContain("padding: '0.5px'");
+        expect(DROPLET).not.toContain("padding: '1px'");
         // 三层合并：删上下偏移高光线，底环同几何 alpha 压低作衬底，
         // 总视觉边缘约 0.5px，不再复合显约 1px。
-        expect(SLIDING_TABS).not.toContain('inset 0 0.5px 0');
-        expect(SLIDING_TABS).not.toContain('inset 0 -0.5px 0');
-        expect(SLIDING_TABS).toContain('inset 0 0 0 0.5px rgba(0, 0, 0, 0.06)');
-        expect(SLIDING_TABS).toContain('inset 0 0 0 0.5px rgba(255, 255, 255, 0.16)');
+        expect(DROPLET).not.toContain('inset 0 0.5px 0');
+        expect(DROPLET).not.toContain('inset 0 -0.5px 0');
+        expect(DROPLET).toContain('inset 0 0 0 0.5px rgba(0, 0, 0, 0.06)');
+        expect(DROPLET).toContain('inset 0 0 0 0.5px rgba(255, 255, 255, 0.16)');
         // 静止色散环淡（0.15）、滑动中明显（0.35 处 0.75、满格 1）。
-        expect(SLIDING_TABS).toContain('useTransform(pillInflate, [0, 0.35, 1], [0.15, 0.75, 1])');
+        expect(DROPLET).toContain('useTransform(inflate, [0, 0.35, 1], [0.15, 0.75, 1])');
         // 只钉底槽/最近播放的定义行（文件里别的控件高光不在此列）。
         const navLines = GRID3D.split('\n').filter(line => line.includes('bg-white/[0.0'));
         expect(navLines.length).toBeGreaterThanOrEqual(4);
@@ -170,29 +185,30 @@ describe('顶部标签栏透明玻璃', () => {
             expect(line).toContain('inset_0_0.5px_0');
         }
         // 色散颜色明显（深色红/紫 0.9、青 0.55），线条仍 0.5px。
-        expect(SLIDING_TABS).toContain('rgba(255, 64, 96, 0.9)');
-        expect(SLIDING_TABS).toContain('rgba(120, 90, 255, 0.9)');
-        expect(SLIDING_TABS).toContain('rgba(64, 200, 255, 0.55)');
+        expect(DROPLET).toContain('rgba(255, 64, 96, 0.9)');
+        expect(DROPLET).toContain('rgba(120, 90, 255, 0.9)');
+        expect(DROPLET).toContain('rgba(64, 200, 255, 0.55)');
     });
 
     it('滑动水滴全透明：底色 alpha 近 0、无 backdrop blur/雾面，只留发丝边与色散高光', () => {
-        expect(SLIDING_TABS).toContain("backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.008)' : 'rgba(255, 255, 255, 0.004)'");
+        expect(DROPLET).toContain("backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.008)' : 'rgba(255, 255, 255, 0.004)'");
+        expect(DROPLET).not.toContain('blur(6px)');
+        expect(DROPLET).not.toContain('saturate(1.6)');
+        expect(DROPLET).not.toContain('WebkitBackdropFilter');
         expect(SLIDING_TABS).not.toContain('blur(6px)');
-        expect(SLIDING_TABS).not.toContain('saturate(1.6)');
-        expect(SLIDING_TABS).not.toContain('WebkitBackdropFilter');
         // 发丝描边与细色散环保留，镜面高光压低不蒙雾。
-        expect(SLIDING_TABS).toContain('inset 0 0 0 0.5px');
-        expect(SLIDING_TABS).toContain("padding: '0.5px'");
-        expect(SLIDING_TABS).not.toContain('rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 62%');
+        expect(DROPLET).toContain('inset 0 0 0 0.5px');
+        expect(DROPLET).toContain("padding: '0.5px'");
+        expect(DROPLET).not.toContain('rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 62%');
     });
 
     it('长标签选中倍率按实测字宽封顶：拖动与静止两处都走封顶公式，无裸调用绕过', () => {
         // 泡边离字 = px-3 的 12px 减胶囊内缩 1px；改内边距/内缩时
         // 这条与组件常量一起改，免得封顶几何悄悄漂移。
-        expect(SLIDING_TABS).toContain('const LABEL_PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;');
+        expect(MODEL).toContain('export const PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;');
         expect(SLIDING_TABS).toContain('px-3 py-1 rounded-full');
         // 拖动直写与静止共用函数两处都传实测字宽 + 泡边距离。
-        const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), label\.offsetWidth, LABEL_PILL_EDGE_GAP_PX\)/g) ?? [];
+        const capped = SLIDING_TABS.match(/slidingTabLabelScale\((?:weight|1), label\.offsetWidth, PILL_EDGE_GAP_PX\)/g) ?? [];
         expect(capped).toHaveLength(2);
         // 没有不带字宽的裸调用（那会绕过封顶、长标签溢出泡边）。
         expect(SLIDING_TABS).not.toContain('slidingTabLabelScale(weight)');
@@ -217,11 +233,11 @@ describe('顶部标签栏透明玻璃', () => {
     });
 
     it('真折射渐进增强：检测通过才挂 url() 置换，无高斯模糊分量不糊字', () => {
-        expect(SLIDING_TABS).toContain('supportsSvgBackdropFilter(navigator.userAgent, cssSupportsUrl)');
-        expect(SLIDING_TABS).toContain('<feDisplacementMap');
-        expect(SLIDING_TABS).toContain('in="SourceGraphic"');
-        expect(SLIDING_TABS).not.toContain('<feGaussianBlur');
-        expect(SLIDING_TABS).toContain('backdropFilter: refraction ? `url(#${filterId})` : undefined');
+        expect(DROPLET).toContain('supportsSvgBackdropFilter(navigator.userAgent, cssSupportsUrl)');
+        expect(DROPLET).toContain('<feDisplacementMap');
+        expect(DROPLET).toContain('in="SourceGraphic"');
+        expect(DROPLET).not.toContain('<feGaussianBlur');
+        expect(DROPLET).toContain('backdropFilter: refraction ? `url(#${filterId})` : undefined');
         // 标签胶囊仍禁用真折射引擎，不重新挂 DockGlassLayer。
         expect(SLIDING_TABS).not.toContain('<DockGlassLayer');
     });

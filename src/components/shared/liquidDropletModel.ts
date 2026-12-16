@@ -1,9 +1,13 @@
-// src/library/suites/grid/home/slidingHomeTabsModel.ts
-// 首页顶部页签滑动选择的纯规则：胶囊中心钳制、相邻页签间的位置/宽度插值、
-// 松手吸附到最近可用页签、轻点未选中页签的滑动弹簧与按下处置、
-// 标签被胶囊覆盖的比例，以及指针坐标换算、拖后
-// click 抑制、方向键落点、速度拉伸平滑、指针 session 失效与多指处置判定、
-// 触摸隐式捕获的转移处置。组件只负责测量与事件接线。
+// src/components/shared/liquidDropletModel.ts
+// 液态玻璃水滴滑动选择的纯规则，首页顶部页签与登录窗口横排平台行共用
+// （login 不能直引 library suite，见 Dedicatus D207，所以模型住共用处）：
+// 胶囊中心钳制、相邻项间的位置/宽度插值、松手吸附到最近可用项、
+// 轻点未选中项的滑动弹簧与按下处置、内容被胶囊覆盖的比例，以及指针
+// 坐标换算、拖后 click 抑制、方向键落点、速度拉伸平滑、指针 session
+// 失效与多指处置判定、触摸隐式捕获的转移处置、横滚容器边缘自动滚动
+// 速度、水滴可见性与触摸后兼容 hover 抑制。两处控制器共用的弹簧与
+// 尺寸常量也住这里，避免顶部与平台行各抄一份慢慢漂移。组件只负责
+// 测量与事件接线。
 
 /** 一个页签在页签条内的布局几何（未缩放的布局坐标，offsetLeft/offsetWidth）。 */
 export type SlidingTabGeometry = {
@@ -160,12 +164,39 @@ export const pointerDownDisposition = (
 };
 
 /**
- * 拖动进行中到达的按钮 click 该不该挡：那是第二根手指的点按（它自己的
- * pointerdown 已被忽略，但 click 照样送达），放行会中途切页、与松手吸附打架；
- * 键盘合成 click（detail 为 0）是另一路有意输入，不挡。轻点自身的 click 在
- * pointerup 清掉 session 之后才到达，不受影响。
+ * 指针 session 还在时到达的 click 该不该挡：一律挡。按住未拖时第二根
+ * 手指的点按（它自己的 pointerdown 已被忽略，但 click 照样送达）放行
+ * 会中途改选、与松手处置打架；拖动中键盘 Enter/空格合成的 click
+ * （detail 为 0）同样是中途改选。轻点自身的 click 在 pointerup 清掉
+ * session 之后才到达，不受影响；没有 session 时键盘 click 照常放行。
  */
-export const isClickBlockedByDrag = (dragging: boolean, detail: number): boolean => dragging && detail !== 0;
+export const isClickBlockedBySession = (sessionActive: boolean): boolean => sessionActive;
+
+/**
+ * 水滴该不该显示：静止时要有首帧落位（ready）且有当前项才显示，不假装
+ * 选中；但按下/拖动/滑动中（moving）落点几何已经有了，即使还没有
+ * 当前项、ready 还没置真（无选中平台首次按住）也要显示给手指反馈，
+ * 不能让 ready 把 moving 否决掉。收缩中（shrinking）同理：位置先停稳、
+ * lit 先变空时，水滴把收缩收完再隐藏，不中途一下消失。
+ */
+export const dropletVisible = ({ ready, hasCurrent, moving, shrinking }: {
+    ready: boolean;
+    hasCurrent: boolean;
+    moving: boolean;
+    shrinking: boolean;
+}): boolean => moving || shrinking || (ready && hasCurrent);
+
+/** 触摸 session 结束后抑制兼容 hover 的窗口（ms）：兼容 mouseenter 在
+ *  pointerup 后紧接着送达，500ms 足够盖住它，又不至于挡住之后真鼠标
+ *  移入的悬停语义。 */
+export const TOUCH_HOVER_SUPPRESS_MS = 500;
+
+/**
+ * 这次 hover 该不该抑制：触摸拖动松手后浏览器补发的兼容 mouseenter
+ * 落在抑制窗口内，放行会把 pointed 改到手指底下的平台（可能不是吸附
+ * 选中的那个），水滴停在非选中平台上。窗口外是真鼠标悬停，照常。
+ */
+export const isHoverSuppressedAfterTouch = (suppressUntil: number, now: number): boolean => now < suppressUntil;
 
 /**
  * 速度拉伸的时间平滑：按距上次 move 的真实间隔做指数趋近，60Hz 与 120Hz
@@ -272,8 +303,63 @@ export const pressDisposition = (
         : 'ignore'
 );
 
+/** 位置/宽度动画可用的弹簧形状（吸附 PILL_SNAP_SPRING / 轻点滑动
+ *  TAP_SLIDE_SPRING），两处控制器共用。 */
+export type PillSpring = {
+    type: 'spring';
+    stiffness: number;
+    damping: number;
+    mass: number;
+    restDelta?: number;
+    restSpeed?: number;
+};
+
+/** 松手吸附/悬停快滑：低阻尼带一点过冲，位置停稳快。滑动速度不随
+ *  收缩放慢而变（见 DEFLATE_SPRING）。 */
+export const PILL_SNAP_SPRING = { type: 'spring', stiffness: 460, damping: 29, mass: 0.9 } as const;
+
+/** 膨胀/横向拉伸弹簧：阻尼 21（过冲约 9%，旧 17 时约 17%、桌面
+ *  峰值溢出曾达约 14.3px），果冻感保留、峰值再由高度钳制
+ *  clampPillInflateForHeight（1.08）兜底，峰值屏幕溢出约 13.3px。
+ *  只管膨胀、拉伸与拉伸回落；收缩走 DEFLATE_SPRING，两边速度分开。 */
+export const SCALE_SPRING = { type: 'spring', stiffness: 380, damping: 21, mass: 0.8 } as const;
+
+/** 松手/停稳后的收缩弹簧：明显比膨胀软——半程约 120ms、收到一成
+ *  约 260ms、约 490ms 收完（旧 SCALE_SPRING 收缩半程约 55ms、到一成
+ *  约 110ms，一下缩没），近临界阻尼只留极轻下冲果冻，不拖沓。
+ *  膨胀与滑动弹簧不变，只是收的时候慢慢贴回去。 */
+export const DEFLATE_SPRING = { type: 'spring', stiffness: 145, damping: 20, mass: 0.8, restDelta: 0.01, restSpeed: 0.05 } as const;
+
+/** 轻点滑动途中的慢收缩：松手时水滴还在滑，膨胀别一下收完——慢弹簧
+ *  让它滑到落点附近才贴合、带一点下冲果冻（半程约 125ms 与
+ *  DEFLATE_SPRING 同速，尾巴约 660ms 更长、下冲约 3%）。已是慢收，
+ *  不再放慢，免得轻点后水滴拖沓半天不贴合。 */
+export const TAP_DEFLATE_SPRING = { type: 'spring', stiffness: 110, damping: 14, mass: 0.8, restDelta: 0.01, restSpeed: 0.05 } as const;
+
+/** 位移小于它算轻点（click 直接选中），超过才进入拖动。 */
+export const DRAG_THRESHOLD_PX = 6;
+
+/** 按住/拖动/轻点滑动时水滴的横向膨胀（视觉宽度倍率）：基础 1.18
+ *  倍适度加宽，拖动中再按速度多拉伸一点（最高约 1.24 倍）。 */
+export const PRESS_SCALE_X = 1.18;
+
+/** 手指停住多久后横向拉伸回落到基础放大（没有 move 事件也要回落）。 */
+export const SCALE_DECAY_DELAY_MS = 80;
+
+/** 玻璃泡比按钮/行热区左右各内缩这么多（热区 px-3 的 12px 内边距
+ *  减去它，泡边离未放大内容约 11px）。几何在 measure 处统一内缩：
+ *  泡位置/宽度插值、吸附中心（内缩后中心不变）、覆盖比例都按内缩
+ *  后的几何走，热区本身不缩。改 px-3 或内缩量时同步这里。 */
+export const PILL_INSET_X_PX = 1;
+
+/** 泡边离未放大内容的横向距离：px-3 内边距 12px 减胶囊内缩 1px。
+ *  内容放大封顶按它算（maxSlidingTabLabelScale）：长标签 1.55 倍
+ *  单侧多出会越过泡边，按实测内容宽把上限降到 1 + 2×11/内容宽；
+ *  短标签上限仍高于 1.55，保持满格。 */
+export const PILL_EDGE_GAP_PX = 12 - PILL_INSET_X_PX;
+
 /**
- * 轻点未选中页签时水滴滑过去的弹簧：比拖动松手吸附（组件 SPRING）
+ * 轻点未选中页签时水滴滑过去的弹簧：比拖动松手吸附（PILL_SNAP_SPRING）
  * 明显慢，肉眼看得清它从当前页签移动到落点，而不是按下瞬间跳到
  * 落点。相邻页签（中心距约 48–60px）总时长约 490–550ms：100ms
  * 走约四成、200ms 约八成、300ms 到位带约 2.8% 过冲果冻吸附，
@@ -336,7 +422,7 @@ export const pressPillHeightFor = (containerHeight: number, ancestorScale = 1): 
 };
 
 /**
- * 水滴高度用的膨胀程度钳制：膨胀弹簧（组件 SCALE_SPRING，阻尼
+ * 水滴高度用的膨胀程度钳制：膨胀弹簧（SCALE_SPRING，阻尼
  * 已抬到过冲约 9%）带速度接管时仍可能冲过 1，高度只认到
  * MAX_PILL_INFLATE（1.08），峰值屏幕溢出约 13.3px（移动端高约
  * 58.5、桌面约 59.6），果冻略超稳态 12px 但不失控（旧弹簧过冲
@@ -390,4 +476,28 @@ export const lensDisplacementChannels = (nx: number, ny: number): [number, numbe
     const bend = 0.45 * radius * radius * (3 - 2 * radius);
     const channel = (offset: number): number => Math.round(clamp(0.5 + offset, 0, 1) * 255);
     return [channel(-nx * bend), channel(-ny * bend)];
+};
+
+/**
+ * 横滚容器里拖动选择时，手指贴近可见边缘的自动滚动速度（px/s，
+ * 负向左、正向右）：横向手势归水滴拖动（touch-action: pan-y），
+ * 原生横滚让位，平台多到溢出时靠拖到边缘把后面的滚进来。离边缘
+ * edgePx 以外不滚；越贴边越快，贴到边（或拖出可见区）封顶
+ * maxPxPerSec。调用处再按剩余可滚距离钳制、滚不动就停。
+ */
+export const edgeAutoScrollVelocity = (
+    clientX: number,
+    viewLeft: number,
+    viewRight: number,
+    edgePx = 28,
+    maxPxPerSec = 520,
+): number => {
+    if (edgePx <= 0 || viewRight - viewLeft <= edgePx * 2) return 0;
+    if (clientX < viewLeft + edgePx) {
+        return -maxPxPerSec * clamp(1 - (clientX - viewLeft) / edgePx, 0, 1);
+    }
+    if (clientX > viewRight - edgePx) {
+        return maxPxPerSec * clamp(1 - (viewRight - clientX) / edgePx, 0, 1);
+    }
+    return 0;
 };
