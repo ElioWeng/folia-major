@@ -284,10 +284,12 @@ export const slidingTabLabelScale = (weight: number, labelWidthPx = 0, edgeGapPx
  * 布局。双层淡化不改布局宽（加粗层绝对定位居中），覆盖微小
  * 变化时不透明度只微小变化，无台阶。
  */
-export const slidingTabLabelBoldOpacity = (weight: number): number => {
-    const clamped = clamp(weight, 0, 1);
+const smoothstep = (value: number): number => {
+    const clamped = clamp(value, 0, 1);
     return clamped * clamped * (3 - 2 * clamped);
 };
+
+export const slidingTabLabelBoldOpacity = (weight: number): number => smoothstep(weight);
 
 /**
  * 登录窗口横排平台行内容色随胶囊覆盖比例（weight 0–1，off 已在
@@ -301,6 +303,53 @@ export const slidingTabLabelBoldOpacity = (weight: number): number => {
 export const platformRowLabelColor = (weight: number): string => (
     `color-mix(in srgb, var(--st-t1) ${(clamp(weight, 0, 1) * 100).toFixed(1)}%, var(--st-t2))`
 );
+
+/**
+ * 横排选中的平台（chosen）不在水滴底下时的颜色下限：指针/键盘指向
+ * 他行、水滴离开后，chosen 的色重只降到这里、不降到与普通行无异的
+ * 0——横排没有竖列那道选中色条，下限是它剩下的唯一选中标记。
+ * 0.55 在 t2→t1 之间过半、一眼能与普通行（0）分开，又明显弱于
+ * 水滴底下 lit 行的满格（1），不与高亮抢。只托颜色：放大仍只跟
+ * 覆盖走，放大是水滴/lit 的标记，chosen 不靠它。
+ */
+export const PLATFORM_ROW_CHOSEN_COLOR_FLOOR = 0.55;
+
+/** chosen 身份翻转时下限的过渡时长（ms）：见 platformRowChosenFloorAt。 */
+export const PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS = 260;
+
+/**
+ * 横排一行内容的颜色权重：水滴覆盖与 chosen 下限取大者。稳态下
+ * chosen 的下限是 PLATFORM_ROW_CHOSEN_COLOR_FLOOR、非 chosen 是
+ * 0，即 max(覆盖, chosen ? 0.55 : 0)；覆盖高于下限时（水滴正滑过
+ * 或停在 chosen 上）颜色纯跟覆盖，静止 chosen 覆盖满格、颜色满格
+ * 不变。chosenFloor 传的是当前下限值（身份翻转过渡中在 0 与
+ * 0.55 之间，见 platformRowChosenFloorAt），不是身份本身。
+ */
+export const platformRowColorWeight = (coverage: number, chosenFloor: number): number => (
+    clamp(Math.max(clamp(coverage, 0, 1), clamp(chosenFloor, 0, 1)), 0, 1)
+);
+
+/**
+ * chosen 身份翻转时一行下限在 elapsedMs 处的当前值：从翻转帧的旧
+ * 值 smoothstep 过渡到新目标（新 chosen 0→0.55、旧 chosen
+ * 0.55→0），两端斜率 0。下限不能随身份一帧翻档：悬停他行点选时
+ * 旧 chosen 覆盖≈0、只剩下限托着，一帧撤掉就是 0.55→0 整档跳
+ * 色；轻点滑动途中 click 落下时新 chosen 覆盖还没到下限，一帧
+ * 垫上下限就是 0→0.55 跳色。过渡中下限与覆盖都是连续量，颜色
+ * 权重取两者的 max 仍连续；点选瞬间新 chosen 覆盖≈1 时 max 恒
+ * 为 1，下限在底下涨不露头、不跳。翻转途中再翻（快速连点）从
+ * 当前值接着过渡，不回起点。
+ */
+export const platformRowChosenFloorAt = (
+    from: number,
+    to: number,
+    elapsedMs: number,
+    durationMs: number = PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
+): number => {
+    if (durationMs <= 0 || elapsedMs >= durationMs) return clamp(to, 0, 1);
+    if (elapsedMs <= 0) return clamp(from, 0, 1);
+    return clamp(from + (to - from) * smoothstep(elapsedMs / durationMs), 0, 1);
+};
 
 /**
  * 按下落点在哪个页签上：layoutX 落进页签按钮热区（胶囊几何左右各加回

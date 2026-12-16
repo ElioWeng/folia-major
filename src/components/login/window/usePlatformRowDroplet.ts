@@ -14,7 +14,11 @@ import {
     lostPointerCaptureDisposition,
     pillCoverageOf,
     pillGeometryAt,
+    platformRowChosenFloorAt,
+    platformRowColorWeight,
     platformRowLabelColor,
+    PLATFORM_ROW_CHOSEN_COLOR_FLOOR,
+    PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
     pointerDownDisposition,
     PILL_EDGE_GAP_PX,
     PILL_INSET_X_PX,
@@ -144,6 +148,21 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
     /** 触摸 session 正常结束的时刻 + 抑制窗口：兼容 mouseenter 在窗口
      *  内不改 pointed（判定见模型 isHoverSuppressedAfterTouch）。 */
     const hoverSuppressUntilRef = useRef(0);
+    /** chosen 颜色下限的过渡：按平台 id 记翻转帧的旧值、目标与起点，
+     *  当前值由模型 platformRowChosenFloorAt 按时刻算（没有记录的
+     *  平台：chosen 是满下限、其余 0，首帧与切回横排直接稳态）。
+     *  下限随身份一帧翻档会在点选帧跳色，过渡的道理见模型注释。 */
+    const chosenFloorRef = useRef(new Map<string, { from: number; to: number; start: number }>());
+    const chosenFloorFrameRef = useRef<number | null>(null);
+    const prevChosenIdRef = useRef<string | null>(chosenId);
+    /** 最近一次内容绘制的形态：下限过渡逐帧按它重绘（水滴停稳、
+     *  没有覆盖动画在跑时也要把下限的涨落画出来）；clear 是切竖列
+     *  时的全清，重绘仍全清、不把下限带进竖列。 */
+    const lastPaintRef = useRef<
+        | { kind: 'coverage'; pill: { left: number; width: number } }
+        | { kind: 'resting'; index: number }
+        | { kind: 'clear' }
+    >({ kind: 'clear' });
     const [ready, setReadyRaw] = useState(false);
     const readyRef = useRef(false);
     const setReady = useCallback((value: boolean) => {
@@ -271,32 +290,122 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         stopScaleDecay();
     }, [setShrinking, stopScaleDecay]);
 
+    /** 某平台此刻的 chosen 颜色下限：过渡中按时刻算，稳态 chosen
+     *  满下限、其余 0。 */
+    const chosenFloorAt = useCallback((id: string, now: number): number => {
+        const transition = chosenFloorRef.current.get(id);
+        if (transition) return platformRowChosenFloorAt(transition.from, transition.to, now - transition.start);
+        return id === chosenIdRef.current ? PLATFORM_ROW_CHOSEN_COLOR_FLOOR : 0;
+    }, []);
+
     /** 内容（图标+名字整体）放大与名字色随水滴覆盖比例连续变化；
-     *  off 平台封顶，不该看起来被选中。放大只走 transform、不改
-     *  布局不挤邻行；颜色直写内容层（名字继承），不靠 bright
-     *  class 在 lit/chosen 翻转时整档跳色闪字（见模型
-     *  platformRowLabelColor）。 */
+     *  off 平台覆盖封顶，不该看起来被选中。放大只走 transform、
+     *  不改布局不挤邻行，且只跟覆盖：chosen 不在水滴底下时不靠
+     *  放大标记。颜色直写内容层（名字继承），权重取覆盖与 chosen
+     *  下限的大者（platformRowColorWeight）：水滴指向他行时 chosen
+     *  色只降到下限、不与普通行无异；不靠 bright class 在
+     *  lit/chosen 翻转时整档跳色闪字（见模型 platformRowLabelColor）。 */
     const paintCoverage = useCallback((pill: { left: number; width: number }) => {
+        lastPaintRef.current = { kind: 'coverage', pill: { ...pill } };
+        const now = performance.now();
         geometriesRef.current.forEach((geometry, index) => {
             const content = contentRefs.current[index];
             if (!content) return;
             const weight = pillCoverageOf(pill, geometry) * (geometry.disabled ? 0.35 : 1);
-            content.style.color = platformRowLabelColor(weight);
+            const id = itemsRef.current[index]?.id;
+            const floor = id ? chosenFloorAt(id, now) : 0;
+            content.style.color = platformRowLabelColor(platformRowColorWeight(weight, floor));
             content.style.transform = `scale(${slidingTabLabelScale(weight, content.offsetWidth, PILL_EDGE_GAP_PX)})`;
         });
-    }, []);
+    }, [chosenFloorAt]);
 
-    /** 静止态内容：只给高亮平台写满格色 + 封顶放大，其余清 inline
-     *  回到行基线色（index 为 -1 时全清）。 */
-    const paintResting = useCallback((index: number) => {
+    /** 静止态内容：高亮平台满格色 + 封顶放大；chosen 不在高亮处
+     *  时只写下限色、不放大（下限过渡中写当前值，旧 chosen 的
+     *  下限淡出也走这里）；其余清 inline 回到行基线色。index 为
+     *  -1 时没有高亮平台，下限照写；clearAll 只给切竖列用，连
+     *  下限一并清掉，竖列靠 bright + 色条标记 chosen。 */
+    const paintResting = useCallback((index: number, clearAll = false) => {
+        lastPaintRef.current = clearAll ? { kind: 'clear' } : { kind: 'resting', index };
+        const now = performance.now();
         contentRefs.current.forEach((content, at) => {
             if (!content) return;
-            content.style.color = at === index ? platformRowLabelColor(1) : '';
+            if (at === index) {
+                content.style.color = platformRowLabelColor(1);
+            } else {
+                const id = clearAll ? undefined : itemsRef.current[at]?.id;
+                const floor = id ? chosenFloorAt(id, now) : 0;
+                content.style.color = floor > 0 ? platformRowLabelColor(floor) : '';
+            }
             content.style.transform = at === index
                 ? `scale(${slidingTabLabelScale(1, content.offsetWidth, PILL_EDGE_GAP_PX)})`
                 : '';
         });
+    }, [chosenFloorAt]);
+
+    /** 按最近一次绘制形态重绘：下限过渡逐帧靠它把涨落画出来，
+     *  水滴停稳、拖动按住不动时没有覆盖动画替它重绘。 */
+    const repaintLastPaint = useCallback(() => {
+        const last = lastPaintRef.current;
+        if (last.kind === 'coverage') paintCoverage(last.pill);
+        else if (last.kind === 'resting') paintResting(last.index);
+        else paintResting(-1, true);
+    }, [paintCoverage, paintResting]);
+
+    const chosenFloorTickRef = useRef<() => void>(() => { });
+    const scheduleChosenFloorFrame = useCallback(() => {
+        if (chosenFloorFrameRef.current !== null) return;
+        chosenFloorFrameRef.current = requestAnimationFrame(() => chosenFloorTickRef.current());
     }, []);
+    useLayoutEffect(() => {
+        chosenFloorTickRef.current = () => {
+            chosenFloorFrameRef.current = null;
+            repaintLastPaint();
+            const now = performance.now();
+            const fading = [...chosenFloorRef.current.values()]
+                .some(entry => entry.from !== entry.to && now - entry.start < PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS);
+            if (fading) scheduleChosenFloorFrame();
+        };
+    });
+
+    // chosen 身份翻转：新旧两行的下限都从翻转帧的当前值过渡到新
+    // 目标，不一帧翻档（道理见模型 platformRowChosenFloorAt）。
+    // 本 effect 声明在主对齐 effect 之前：翻转帧主 effect 的滑动/
+    // 静止绘制读到的已是过渡起点值，与翻转前一帧同色。竖列与
+    // reduced-motion 直接稳态（竖列 bright 标记、calm 直接落位），
+    // 并按最近形态重绘把稳态写上。
+    useLayoutEffect(() => {
+        const previous = prevChosenIdRef.current;
+        prevChosenIdRef.current = chosenId;
+        if (!active || calm) {
+            if (chosenFloorFrameRef.current !== null) cancelAnimationFrame(chosenFloorFrameRef.current);
+            chosenFloorFrameRef.current = null;
+            chosenFloorRef.current.clear();
+            repaintLastPaint();
+            return;
+        }
+        if (previous === chosenId) return;
+        const now = performance.now();
+        // 起点按翻转前的身份算：chosenIdRef 已是新值，无过渡记录时
+        // 稳态下限属于 previous（chosen 从无到有/从有到无也一样，
+        // 不能让新 chosen 一帧垫满下限、旧 chosen 一帧撤光）。
+        const starts = [previous, chosenId]
+            .filter((id): id is string => id !== null)
+            .map(id => {
+                const entry = chosenFloorRef.current.get(id);
+                const from = entry
+                    ? platformRowChosenFloorAt(entry.from, entry.to, now - entry.start)
+                    : id === previous ? PLATFORM_ROW_CHOSEN_COLOR_FLOOR : 0;
+                return { id, from };
+            });
+        starts.forEach(({ id, from }) => {
+            chosenFloorRef.current.set(id, {
+                from,
+                to: id === chosenId ? PLATFORM_ROW_CHOSEN_COLOR_FLOOR : 0,
+                start: now,
+            });
+        });
+        scheduleChosenFloorFrame();
+    }, [active, calm, chosenId, repaintLastPaint, scheduleChosenFloorFrame]);
 
     /** 水滴位置/宽度弹簧滑到某个平台几何（悬停、键盘、轻点、吸附、
      *  收回共用）：从当前位置带速度出发，连续快速点/移从半路继续。
@@ -475,6 +584,7 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
                 && animatingToRef.current === null && !movingRef.current && !shrinkingRef.current
                 && pressRestoreTimerRef.current === null && edgeScrollFrameRef.current === null) {
                 prevLitIdRef.current = litId;
+                lastPaintRef.current = { kind: 'clear' };
                 return;
             }
             placedRef.current = false;
@@ -489,7 +599,7 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
             stopAnimations();
             pillStretchX.set(1);
             pillInflate.set(0);
-            paintResting(-1);
+            paintResting(-1, true);
             setMoving(false);
             setReady(false);
             return;
@@ -583,6 +693,8 @@ export const usePlatformRowDroplet = ({ active, items, litId, chosenId, onChoose
         litCauseTimerRef.current = null;
         stopScaleDecay();
         stopEdgeScroll();
+        if (chosenFloorFrameRef.current !== null) cancelAnimationFrame(chosenFloorFrameRef.current);
+        chosenFloorFrameRef.current = null;
         detachWindowRef.current?.();
         detachWindowRef.current = null;
         dragRef.current = null;

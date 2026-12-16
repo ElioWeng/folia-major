@@ -236,8 +236,10 @@ export const PlatformColumn: React.FC<PlatformColumnProps> = ({ rows, chosenId, 
                 style={tall ? undefined : { touchAction: 'pan-y' }}
                 // 横排名字色不随 bright 翻 class（lit/chosen 一翻整档跳色、
                 // 水滴滑到哪行哪行闪）：行恒基线 t2，强调色由水滴控制器
-                // 按覆盖比例直写内容层连续插值（platformRowLabelColor）。
-                // 竖列无水滴，保持 bright 翻色 + transition。
+                // 按覆盖与 chosen 颜色下限直写内容层连续插值
+                // （platformRowLabelColor；指向他行时 chosen 只降到
+                // 下限、不失去选中标记）。竖列无水滴，保持 bright
+                // 翻色 + transition。
                 className={`st-t-fast relative flex items-center transition-colors ${tall ? `${ROW_SIZE} w-full gap-3 rounded-lg px-2.5` : 'z-10 h-9 max-w-[168px] shrink-0 rounded-full px-3'} ${status === 'off' ? 'cursor-default opacity-[0.42]' : 'cursor-pointer'} ${tall && bright ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}`}
             >
                 {/* 选中的那一行左边一道平台的颜色：高亮跟着指针走，这一道留在选中的行上。 */}

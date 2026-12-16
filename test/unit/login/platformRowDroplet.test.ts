@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { edgeAutoScrollVelocity } from '@/components/shared/liquidDropletModel';
+import {
+    edgeAutoScrollVelocity,
+    platformRowChosenFloorAt,
+    platformRowColorWeight,
+    PLATFORM_ROW_CHOSEN_COLOR_FLOOR,
+    PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS,
+} from '@/components/shared/liquidDropletModel';
 
 // test/unit/login/platformRowDroplet.test.ts
 // 登录窗口横排平台行的液态玻璃水滴：与首页顶部页签同一套视觉（共用
@@ -30,6 +36,98 @@ describe('edgeAutoScrollVelocity', () => {
         expect(edgeAutoScrollVelocity(-80, 0, 400)).toBe(-520);
         expect(edgeAutoScrollVelocity(480, 0, 400)).toBe(520);
         expect(edgeAutoScrollVelocity(5, 0, 50)).toBe(0);
+    });
+});
+
+describe('chosen 颜色下限', () => {
+    it('下限是能辨认又弱于 lit 满格的中间值，权重取覆盖与下限大者', () => {
+        expect(PLATFORM_ROW_CHOSEN_COLOR_FLOOR).toBe(0.55);
+        expect(PLATFORM_ROW_CHOSEN_COLOR_FLOOR).toBeGreaterThan(0.45);
+        expect(PLATFORM_ROW_CHOSEN_COLOR_FLOOR).toBeLessThan(1);
+        // 水滴指向他行、chosen 覆盖归零：只降到下限，不与普通行无异。
+        expect(platformRowColorWeight(0, PLATFORM_ROW_CHOSEN_COLOR_FLOOR)).toBe(0.55);
+        expect(platformRowColorWeight(0.3, PLATFORM_ROW_CHOSEN_COLOR_FLOOR)).toBe(0.55);
+        // 覆盖高于下限时纯跟覆盖；静止 chosen 覆盖满格、颜色满格。
+        expect(platformRowColorWeight(0.8, PLATFORM_ROW_CHOSEN_COLOR_FLOOR)).toBe(0.8);
+        expect(platformRowColorWeight(1, PLATFORM_ROW_CHOSEN_COLOR_FLOOR)).toBe(1);
+        // 非 chosen 无下限；越界钳制。
+        expect(platformRowColorWeight(0, 0)).toBe(0);
+        expect(platformRowColorWeight(0.4, 0)).toBe(0.4);
+        expect(platformRowColorWeight(2, 0)).toBe(1);
+        expect(platformRowColorWeight(-1, -1)).toBe(0);
+    });
+
+    it('下限过渡两端精确、单调、逐毫秒无台阶', () => {
+        const fade = PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS;
+        expect(platformRowChosenFloorAt(0, PLATFORM_ROW_CHOSEN_COLOR_FLOOR, 0)).toBe(0);
+        expect(platformRowChosenFloorAt(0, PLATFORM_ROW_CHOSEN_COLOR_FLOOR, fade)).toBe(PLATFORM_ROW_CHOSEN_COLOR_FLOOR);
+        expect(platformRowChosenFloorAt(PLATFORM_ROW_CHOSEN_COLOR_FLOOR, 0, 0)).toBe(PLATFORM_ROW_CHOSEN_COLOR_FLOOR);
+        expect(platformRowChosenFloorAt(PLATFORM_ROW_CHOSEN_COLOR_FLOOR, 0, fade)).toBe(0);
+        expect(platformRowChosenFloorAt(0.2, 0.55, -10)).toBe(0.2);
+        expect(platformRowChosenFloorAt(0.2, 0.55, fade + 10)).toBe(0.55);
+        let previous = platformRowChosenFloorAt(PLATFORM_ROW_CHOSEN_COLOR_FLOOR, 0, 0);
+        for (let elapsed = 1; elapsed <= fade; elapsed += 1) {
+            const current = platformRowChosenFloorAt(PLATFORM_ROW_CHOSEN_COLOR_FLOOR, 0, elapsed);
+            expect(current).toBeLessThanOrEqual(previous);
+            expect(previous - current).toBeLessThan(0.01);
+            previous = current;
+        }
+    });
+
+    it('chosen 翻转帧无台阶：悬停点选、轻点途中 click、外部改选三条路都连续', () => {
+        const floor = PLATFORM_ROW_CHOSEN_COLOR_FLOOR;
+        const fade = PLATFORM_ROW_CHOSEN_FLOOR_FADE_MS;
+        const maxStep = (values: number[]): number => Math.max(
+            ...values.slice(1).map((value, index) => Math.abs(value - values[index])),
+        );
+        const sample = (spanMs: number, weightAt: (elapsedMs: number) => number): number[] => (
+            Array.from({ length: spanMs + 1 }, (_, elapsed) => weightAt(elapsed))
+        );
+
+        // 悬停他行已停稳再点选：新 chosen 覆盖≈1，权重恒满格不跳；
+        // 旧 chosen 覆盖≈0、只剩下限，从下限平滑淡到 0，不一帧撤光。
+        const clickedNew = sample(fade, elapsed => platformRowColorWeight(1, platformRowChosenFloorAt(0, floor, elapsed)));
+        expect(clickedNew.every(weight => weight === 1)).toBe(true);
+        const clickedOld = sample(fade, elapsed => platformRowColorWeight(0, platformRowChosenFloorAt(floor, 0, elapsed)));
+        expect(clickedOld[0]).toBe(floor);
+        expect(clickedOld[fade]).toBe(0);
+        expect(maxStep(clickedOld)).toBeLessThan(0.01);
+
+        // 轻点滑动途中 click 落下（旧覆盖 0.65、新覆盖 0.35，之后
+        // 370ms 滑完）：翻转帧权重与翻转前同值，下限在覆盖底下涨落，
+        // 全程逐毫秒无台阶，终点旧 0、新满格。
+        const tapOld = sample(370, elapsed => platformRowColorWeight(
+            0.65 * (1 - elapsed / 370),
+            platformRowChosenFloorAt(floor, 0, elapsed),
+        ));
+        const tapNew = sample(370, elapsed => platformRowColorWeight(
+            0.35 + 0.65 * (elapsed / 370),
+            platformRowChosenFloorAt(0, floor, elapsed),
+        ));
+        expect(tapOld[0]).toBeCloseTo(0.65);
+        expect(tapNew[0]).toBeCloseTo(0.35);
+        expect(tapOld[370]).toBe(0);
+        expect(tapNew[370]).toBe(1);
+        expect(maxStep(tapOld)).toBeLessThan(0.01);
+        expect(maxStep(tapNew)).toBeLessThan(0.01);
+
+        // 外部改选、水滴从旧 chosen 滑向新 chosen（490ms）：旧权重
+        // 从满格跟覆盖降到 0，新权重从 0 跟覆盖升到满格，下限过渡
+        // 不在翻转帧垫出台阶。
+        const externalOld = sample(490, elapsed => platformRowColorWeight(
+            1 - elapsed / 490,
+            platformRowChosenFloorAt(floor, 0, elapsed),
+        ));
+        const externalNew = sample(490, elapsed => platformRowColorWeight(
+            elapsed / 490,
+            platformRowChosenFloorAt(0, floor, elapsed),
+        ));
+        expect(externalOld[0]).toBe(1);
+        expect(externalNew[0]).toBe(0);
+        expect(externalOld[490]).toBe(0);
+        expect(externalNew[490]).toBe(1);
+        expect(maxStep(externalOld)).toBeLessThan(0.01);
+        expect(maxStep(externalNew)).toBeLessThan(0.01);
     });
 });
 
@@ -96,9 +194,12 @@ describe('横排平台行液态玻璃', () => {
     });
 
     it('横排名字色随覆盖连续插值，不随 bright 翻 class 跳色闪字', () => {
-        // 控制器按覆盖直写 color-mix，静止满格、其余清 inline 回基线。
-        expect(DROPLET_HOOK).toContain('content.style.color = platformRowLabelColor(weight);');
-        expect(DROPLET_HOOK).toContain("content.style.color = at === index ? platformRowLabelColor(1) : '';");
+        // 控制器按覆盖与 chosen 下限的大者直写 color-mix；静止
+        // 高亮满格、chosen 写下限、其余清 inline 回基线。放大只跟
+        // 覆盖（weight），不吃下限。
+        expect(DROPLET_HOOK).toContain('content.style.color = platformRowLabelColor(platformRowColorWeight(weight, floor));');
+        expect(DROPLET_HOOK).toContain('content.style.color = platformRowLabelColor(1);');
+        expect(DROPLET_HOOK).toContain("content.style.color = floor > 0 ? platformRowLabelColor(floor) : '';");
         // 行 class 只在竖列按 bright 翻色，横排恒基线 t2。
         expect(COLUMN).toContain("${tall && bright ? 'text-[color:var(--st-t1)]' : 'text-[color:var(--st-t2)]'}");
     });
