@@ -3,13 +3,16 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // test/unit/app/grid3DNavPillGlass.test.ts
-// 首页顶部标签栏的全透明玻璃：水滴/底槽/「最近播放」底色 alpha 近 0、
-// 无 backdrop 雾面，只留恒 0.5px 极细发丝边与色散环；水滴滑动中胀到
-// 屏幕溢出约 12px 上下大幅溢出（几何直接动画、不走 scale 拉厚
-// 描边，峰值钳 1.08），溢出层 pointer-events-none 不挡上下内容。
-// 顶部列表整体放大（底槽 p-1、按钮 text-sm/md:text-base
+// 首页顶部标签栏的液态玻璃：水滴/底槽/「最近播放」全透明（底色
+// alpha 近 0、底槽带镜面高光渐变与色散细边）、无 backdrop 雾面，
+// 只留恒 0.5px 极细发丝边与色散环；水滴缩小（滑动中胀到屏幕
+// 溢出约 6px，几何直接动画、不走 scale 拉厚描边，峰值钳 1.08），
+// 静止/膨胀都留边距不贴字，溢出层 pointer-events-none 不挡上下
+// 内容。顶部列表整体放大（底槽 p-1、按钮 text-sm/md:text-base
 // py-1.5），圆形水滴轮廓，热区靠伪元素纵向扩；整排自然宽超
-// 可用宽时自适应缩放兜底入屏（不超不缩）。
+// 可用宽时自适应缩放兜底入屏（不超不缩）；按压/拖动整排底槽
+// 连同所有页签一起放大 1.06（中心锚定、与自适应缩小相乘、
+// 松手柔和缩回，键盘/外部/reduced-motion 不放大）。
 
 const readSource = (relative: string): string =>
     readFileSync(fileURLToPath(new URL(relative, import.meta.url)), 'utf8');
@@ -22,9 +25,23 @@ const DROPLET = readSource('../../../src/components/shared/LiquidDroplet.tsx');
 const MODEL = readSource('../../../src/components/shared/liquidDropletModel.ts');
 
 describe('顶部标签栏透明玻璃', () => {
-    it('底槽底色 alpha 近 0 全透明，没有黑底/灰底/雾面', () => {
-        expect(GRID3D).toContain('bg-white/[0.01] border-[0.5px] border-white/[0.14]');
-        expect(GRID3D).toContain('bg-white/[0.02] border-[0.5px] border-black/[0.08]');
+    it('底槽液态玻璃全透明：高光渐变 alpha 近 0 + 0.5px 色散细边，没有黑底/灰底/雾面', () => {
+        // 日光/深色两套：渐变底色最高 alpha 0.08/0.05（左上镜面
+        // 高光斜扫、其余近乎无色），0.5px 发丝描边，上高光/下紫
+        // 光/左右红青色散全是 inset 0.5px 细线不加粗。
+        expect(GRID3D).toContain('bg-[linear-gradient(120deg,rgba(255,255,255,0.08),rgba(255,255,255,0.01)_42%,rgba(255,255,255,0.04)_78%,rgba(255,255,255,0.005))] border-[0.5px] border-black/[0.10]');
+        expect(GRID3D).toContain('bg-[linear-gradient(120deg,rgba(255,255,255,0.05),rgba(255,255,255,0.005)_42%,rgba(255,255,255,0.025)_78%,rgba(255,255,255,0.002))] border-[0.5px] border-white/[0.18]');
+        expect(GRID3D).toContain('inset_0_0.5px_0_rgba(255,255,255,0.55)');
+        expect(GRID3D).toContain('inset_0_-0.5px_0_rgba(120,90,255,0.12)');
+        expect(GRID3D).toContain('inset_0.5px_0_0_rgba(255,64,96,0.10)');
+        expect(GRID3D).toContain('inset_-0.5px_0_0_rgba(64,200,255,0.12)');
+        expect(GRID3D).toContain('inset_0_0.5px_0_rgba(255,255,255,0.28)');
+        expect(GRID3D).toContain('inset_0_-0.5px_0_rgba(120,90,255,0.18)');
+        expect(GRID3D).toContain('inset_0.5px_0_0_rgba(255,64,96,0.14)');
+        expect(GRID3D).toContain('inset_-0.5px_0_0_rgba(64,200,255,0.16)');
+        // 不停稳变白：底槽没有高 alpha 白底。
+        expect(GRID3D).not.toContain('bg-white/[0.20] border-[0.5px]');
+        expect(GRID3D).not.toContain('bg-white/40 border-[0.5px]');
         expect(GRID3D).not.toContain('bg-black/40');
         expect(GRID3D).not.toContain('bg-white/[0.07]');
         expect(GRID3D).not.toContain('bg-white/[0.20]');
@@ -97,14 +114,18 @@ describe('顶部标签栏透明玻璃', () => {
         expect(GRID3D).toContain('group-focus-visible:max-w-24');
         expect(GRID3D).not.toContain('max-w-28');
         // 倍率不走 useState（RO 窗口拖动逐帧触发会让整个
-        // Grid3D 逐帧重渲染）：ref 记上次倍率、变化 >0.001 才
-        // 直写底槽 DOM style.transform，倍率为 1 时清掉；
-        // React style 只留 transformOrigin，不覆盖直写值。
+        // Grid3D 逐帧重渲染）：ref 记上次自适应倍率、变化
+        // >0.001 才经 writeNavTrayTransform 直写底槽 DOM
+        // style.transform（自适应缩小 × 按压放大合成一条，合成
+        // 约 1 时模型返回空串清掉）；React style 只留
+        // transformOrigin: center（整排放大中心锚定），不覆盖
+        // 直写值。
         expect(GRID3D).not.toContain('useState(1)');
         expect(GRID3D).not.toContain('setNavTrayScale');
         expect(GRID3D).toContain('const navTrayScaleRef = useRef(1);');
         expect(GRID3D).toContain('Math.abs(nextScale - navTrayScaleRef.current) > 0.001');
-        expect(GRID3D).toContain("tray.style.transform = nextScale < 1 ? `scale(${nextScale})` : '';");
+        expect(GRID3D).toContain('tray.style.transform = navTrayCombinedTransform(navTrayScaleRef.current, navTrayPressScale.get());');
+        expect(MODEL).toContain('export const navTrayCombinedTransform');
         expect(GRID3D).not.toContain('transform: navTrayScale');
         expect(GRID3D).toContain("transformOrigin: 'center'");
         // 搜索聚焦展开宽分档：lg 窄段（1024px 时底槽右缘约
@@ -130,8 +151,13 @@ describe('顶部标签栏透明玻璃', () => {
         expect(MODEL).toContain('export const PILL_INSET_X_PX = 1;');
         expect(SLIDING_TABS).toContain('left: (button?.offsetLeft ?? 0) + PILL_INSET_X_PX');
         expect(SLIDING_TABS).toContain('width: Math.max((button?.offsetWidth ?? 0) - PILL_INSET_X_PX * 2, 0)');
-        // 静止高 = 页签条高-4（上下各内缩 2px），measure 处刷新。
-        expect(SLIDING_TABS).toContain('pillBaseHeight.set(containerHeight - 4);');
+        // 静止高 = 页签条高+6（上下留边距不贴字、仍收在底槽
+        // 内），measure 处经模型 restingPillHeightFor 刷新；
+        // 初值移动端静止 38 / 膨胀 53.3。
+        expect(SLIDING_TABS).toContain('pillBaseHeight.set(restingPillHeightFor(containerHeight));');
+        expect(MODEL).toContain('export const restingPillHeightFor');
+        expect(SLIDING_TABS).toContain('const pillBaseHeight = useMotionValue(38);');
+        expect(SLIDING_TABS).toContain('const pillPressHeight = useMotionValue(53.3);');
     });
 
     it('描边全是发丝线：底槽/最近播放 0.5px，水滴不用粗边框', () => {
@@ -143,17 +169,21 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET).not.toContain('border: isDaylight');
     });
 
-    it('水滴胀到屏幕溢出约 12px 大幅溢出，几何直动不走 scale，溢出不挡点按', () => {
-        // 目标高按页签条真实高度与祖先缩放算（放大后移动端高
-        // 66、md 起 70，屏幕溢出同约 12px，几何断言在
-        // slidingHomeTabs 模型测试里）；measure 刷新膨胀目标。
+    it('水滴缩小：胀到屏幕溢出约 6px，几何直动不走 scale，溢出不挡点按', () => {
+        // 目标高按页签条真实高度与祖先缩放算（布局高移动端约
+        // 53.3、md 起约 57.3，公式预除整排按压放大 1.06，稳态
+        // 屏幕溢出同约 6px，旧 66/70/12px 的一半溢出；
+        // 几何与边距断言在 slidingHomeTabs 模型测试里）；
+        // measure 刷新膨胀目标。
         expect(SLIDING_TABS).toContain('pillPressHeight.set(pressPillHeightFor(containerHeight, ancestorScale));');
         expect(SLIDING_TABS).toContain('const ancestorScale = rectHeight > 0 ? rectHeight / containerHeight : 1;');
         // 膨胀峰值钳 1.08（阻尼 21 过冲约 9% 再兜底），峰值屏幕
-        // 溢出约 13.5px。
+        // 溢出约 6.6px。静止宽 ×1.13 留边距、膨胀 ×1.16 更大。
         expect(SLIDING_TABS).toContain('clampPillInflateForHeight(inflate)');
         expect(MODEL).toContain('damping: 21');
-        expect(MODEL).toContain('export const PRESS_SCALE_X = 1.18;');
+        expect(MODEL).toContain('export const RESTING_PILL_SCALE_X = 1.13;');
+        expect(MODEL).toContain('export const PRESS_SCALE_X = 1.16;');
+        expect(MODEL).toContain('export const PRESS_PILL_SCREEN_OVERFLOW_PX = 6;');
         // 高度/视觉宽度直接动画几何：两层共用 pillHeight/pillVisual*，
         // 不挂 scaleX/scaleY，0.5px 描边膨胀后不被拉厚。
         expect(SLIDING_TABS).not.toContain('scaleX:');
@@ -167,8 +197,9 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET.match(/^\s+width,$/gm) ?? []).toHaveLength(2);
         // 两层都 pointer-events-none：上下溢出部分不挡内容点击。
         expect(DROPLET.match(/top-1\/2 (?:z-20 )?pointer-events-none/g) ?? []).toHaveLength(2);
-        // 圆形水滴形状：膨胀宽走模型 pressPillVisualWidth（静止
-        // 宽 ×1.18 + 速度拉伸封顶，几何断言在 slidingHomeTabs
+        // 圆形水滴形状：视觉宽走模型 pressPillVisualWidth（静止
+        // 几何宽 ×1.13、膨胀 ×1.16 + 速度拉伸封顶 4%，几何与
+        // 边距断言在 slidingHomeTabs
         // 模型测试里），不再按宽高比撑宽；轮廓 border-radius
         // 9999px（rounded-full 等价）；两层与色散环/高光共用同
         // 一 borderRadius，曲率一致。
@@ -258,8 +289,9 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET).toContain('inset 0 0 0 0.5px rgba(255, 255, 255, 0.16)');
         // 静止色散环淡（0.15）、滑动中明显（0.35 处 0.75、满格 1）。
         expect(DROPLET).toContain('useTransform(inflate, [0, 0.35, 1], [0.15, 0.75, 1])');
-        // 只钉底槽/最近播放的定义行（文件里别的控件高光不在此列）。
-        const navLines = GRID3D.split('\n').filter(line => line.includes('bg-white/[0.0'));
+        // 只钉底槽/最近播放的定义行（文件里别的控件高光不在此列）：
+        // 底槽是高光渐变行、最近播放是 bg-white 近 0 alpha 行。
+        const navLines = GRID3D.split('\n').filter(line => line.includes('bg-white/[0.0') || line.includes('bg-[linear-gradient(120deg,rgba(255,255,255,0.0'));
         expect(navLines.length).toBeGreaterThanOrEqual(4);
         for (const line of navLines) {
             expect(line).not.toContain('inset_0_1px_0');
@@ -410,6 +442,67 @@ describe('顶部标签栏透明玻璃', () => {
             .toBeLessThan(calmBody.indexOf('paintRestingLabelHighlight('));
         expect(calmBody.indexOf('awaitingClickKeyRef.current = null;'))
             .toBeLessThan(calmBody.indexOf('setPillMoving(false);'));
+    });
+
+    it('整排按压放大：底槽连同所有页签 1.06 中心锚定，松手柔和缩回，键盘/外部/reduced-motion 不放大', () => {
+        // 倍率与目标判定在模型（数值断言在 slidingHomeTabs 单测：
+        // 按住 1.06、未按压/calm 恒 1、与自适应缩小相乘）。
+        expect(MODEL).toContain('export const NAV_TRAY_PRESS_SCALE = 1.06;');
+        expect(MODEL).toContain('export const navTrayPressScaleTarget');
+        // 按压挂在底槽本身：底槽内任意处（页签、extraTabs /
+        // Stage / Lattice / 最近播放、底槽留白）按下都整排放大，
+        // 不是只放大页签条。
+        expect(GRID3D).toContain('onPointerDown={handleNavTrayPointerDown}');
+        const handlerStart = GRID3D.indexOf('const handleNavTrayPointerDown');
+        const handlerBody = GRID3D.slice(handlerStart, GRID3D.indexOf('const measureNavTrayScale', handlerStart));
+        // reduced-motion 与鼠标非左键不放大；第二根手指不接管。
+        expect(handlerBody).toContain('if (navTrayCalm) return;');
+        expect(handlerBody).toContain("event.pointerType === 'mouse' && event.button !== 0");
+        expect(handlerBody).toContain('navTrayPressPointerRef.current !== event.pointerId');
+        // 松手/取消/失焦 window 兜底缩回（拖出底槽、竖滑接管、
+        // 失焦不卡放大态），卸载解监听停动画。
+        expect(handlerBody).toContain("window.addEventListener('pointerup', onUp);");
+        expect(handlerBody).toContain("window.addEventListener('pointercancel', onCancel);");
+        expect(handlerBody).toContain("window.addEventListener('blur', onBlur);");
+        // 鼠标/笔窗外松手 pointerup 不送达：回窗 move 主键位为 0
+        // 靠 isPointerReleased 判定收尾缩回，不卡 1.06（触摸不套
+        // 此判定，判定数值在 slidingHomeTabs 模型测试里）。
+        expect(handlerBody).toContain("window.addEventListener('pointermove', onMove);");
+        expect(handlerBody).toContain('isPointerReleased(moveEvent.pointerType, moveEvent.buttons)');
+        expect(handlerBody).toContain("window.removeEventListener('pointermove', onMove);");
+        // 鼠标/笔按下捕获到按下按钮本身：中心锚定放大后贴边按下
+        // 松手点落到按钮外，捕获保 up/click 回按钮；触摸隐式捕
+        // 获不转移（判定在模型），进入页签拖动后容器照常接管。
+        expect(handlerBody).toContain('shouldCapturePointerOnPress(event.pointerType)');
+        expect(handlerBody).toContain("event.target.closest<HTMLButtonElement>('button')");
+        expect(handlerBody).toContain('pressedButton.setPointerCapture(event.pointerId);');
+        expect(GRID3D).toContain('onClickCapture={handleNavTrayClickCapture}');
+        // 捕获 click 守卫：拖出按下命中矩形松手的 click 挡掉保
+        // 拖离取消，矩形内贴边 click 放行；按住期间（until 为
+        // Infinity）键盘/第二指针 click 不清守卫，只有原指针松
+        // 手后有限窗口的 click 才消费（判定数值在模型测试）。
+        expect(handlerBody).toContain('capturedPressClickDisposition(');
+        expect(handlerBody).toContain("if (disposition === 'keep-guard') return;");
+        expect(handlerBody).toContain('event.stopPropagation();');
+        expect(handlerBody).toContain('animateNavTrayPress(true);');
+        expect(handlerBody).toContain('animateNavTrayPress(false);');
+        // 放大走膨胀弹簧、缩回走柔和收缩弹簧（与水滴同节奏，
+        // 轻点慢滑松手同样缩回、滑动继续）；倍率走 MotionValue
+        // 直写 DOM，不逐帧 setState。
+        expect(GRID3D).toContain('navTrayPressScaleTarget(pressed, navTrayCalm)');
+        expect(GRID3D).toContain('...(pressed ? SCALE_SPRING : DEFLATE_SPRING),');
+        // restDelta 收紧到 0.0005：倍率全程只走 0.06，默认 0.01
+        // 阈值会停在约 1.01 不清 transform。
+        expect(GRID3D).toContain('restDelta: 0.0005,');
+        expect(GRID3D).toContain('onUpdate: writeNavTrayTransform,');
+        expect(GRID3D).toContain('const navTrayPressScale = useMotionValue(1);');
+        expect(GRID3D).not.toContain('setNavTrayPressScale');
+        // calm 读 uiMicroMotion 面（与页签水滴同一面）；键盘/外部
+        // 切换没有指针按压，不经这条路径放大。
+        expect(GRID3D).toContain("useReducedMotionFor('uiMicroMotion')");
+        // 中心锚定：transformOrigin center（上一条已断言），放大
+        // 不跳位；合成 transform 与自适应缩小相乘（上一条）。
+        expect(GRID3D).toContain("transformOrigin: 'center'");
     });
 
     it('真折射渐进增强：检测通过才挂 url() 置换，无高斯模糊分量不糊字', () => {

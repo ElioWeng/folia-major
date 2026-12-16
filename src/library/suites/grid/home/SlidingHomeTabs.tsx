@@ -22,6 +22,7 @@ import {
     PILL_INSET_X_PX,
     PILL_SNAP_SPRING,
     restingHoldIndex,
+    restingPillHeightFor,
     pointerLayoutX,
     PRESS_SCALE_X,
     pressDisposition,
@@ -65,15 +66,21 @@ import {
 // 叠 DockGlassLayer 真折射，但真机实测停稳就渲染成白（拖动中 CSS 半透明
 // 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
 //
-// 水滴透镜：按下/拖动/轻点滑动时水滴胀到屏幕上上下各溢出底槽
-// 约 12px（移动端高约 66px、md 起约 70px，见模型
-// pressPillHeightFor），上下大幅溢出底槽边框成悬浮水滴；形状是
-// 原来的圆形水滴——轮廓 border-radius 9999px（rounded-full
-// 等价），膨胀宽按模型 pressPillVisualWidth 为静止宽 ×1.18
-// （二字页签约 54×66 移动端 / 73×70 桌面），静止/滑动/膨胀
+// 水滴透镜：圆圈缩小且不贴字。静止视觉宽为几何宽 ×1.13、静止
+// 高页签条高+6（二字页签约 52×38 移动端 / 70×42 桌面，离选中
+// 字边左右约 4.3/10.2px、上下约 8.2/8.6px，边距账见模型
+// RESTING_PILL_SCALE_X / restingPillHeightFor）；按下/拖动/轻点
+// 滑动时胀到屏幕上上下各溢出底槽约 6px（布局高移动端约
+// 53.3px、md 起约 57.3px，高度公式预除整排按压放大 1.06、稳
+// 态屏幕溢出正好约 6px，见模型 pressPillHeightFor），膨胀宽
+// 几何宽 ×1.16（二字页签约 53×53 移动端 / 72×57 桌面，都比
+// 旧 54×66 / 73×70 小），边距比静止更大。形状是圆形水滴——轮廓
+// border-radius 9999px（rounded-full 等价），静止/滑动/膨胀
 // 全程圆形水滴；高度/视觉宽度直接动画、不走 scale 拉伸，色散环
 // 膨胀后仍恒 0.5px 视觉厚度，膨胀峰值钳在 1.08、峰值屏幕溢出
-// 约 13.5px 不失控。
+// 约 6.6px 不失控。整排底槽按压放大在 Grid3D（中心锚定 1.06，
+// 与自适应缩小相乘），这里的坐标换算按实测祖先缩放比走、含
+// 按压放大，手指落点不变。
 // （disabled 落点不膨胀、不建 session；当前页签不在滑动组时水滴只出现
 // 在按下的页签上，不在假位置冒头），轻点未选中页签时膨胀着滑过去、
 // 到位果冻吸附，松手低阻尼弹簧回弹收缩贴合。连续快速点时新滑动从
@@ -111,9 +118,11 @@ import {
 // 吸附、SCALE_SPRING 膨胀/拉伸、DEFLATE_SPRING 松手慢收缩、
 // TAP_DEFLATE_SPRING 轻点滑动途中慢收缩、PILL_INSET_X_PX 内缩、
 // PILL_EDGE_GAP_PX 泡边离字距离），不在这里再抄一份。泡内文字放大
-// 1.55 倍后二字标签单侧多出移动端约 7.7px、桌面约 8.8px，仍留在泡内
-// 离泡边移动端约 1.3px、桌面约 6.2px；四字与更长的标签按实测字宽封顶（PILL_EDGE_GAP_PX），
-// 字边贴泡边但不越出。transform 放大不改布局、不挤邻字。
+// 1.55 倍后二字标签单侧多出移动端约 7.7px、桌面约 8.8px，静止
+// 圆圈（几何宽 ×1.13）离字边移动端约 4.3px、桌面约 10.2px，
+// 膨胀（×1.16）约 5.0/11.2px，都不贴字；四字与更长的标签按
+// 实测字宽封顶（PILL_EDGE_GAP_PX，按几何宽算），多出的视觉宽
+// 全留作边距。transform 放大不改布局、不挤邻字。
 
 type SlidingHomeTabsProps = {
     tabs: readonly LibraryHomeTabView[];
@@ -210,15 +219,16 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
 
     const pillLeft = useMotionValue(0);
     const pillWidth = useMotionValue(0);
-    /** 横向拉伸量（静止 1、按住 1.18、拖动速度拉伸更高）：与膨胀
+    /** 横向拉伸量（静止 1、按住 1.16、拖动速度拉伸更高）：与膨胀
      *  程度一起经模型 pressPillVisualWidth 派生视觉 left/width，
      *  不改覆盖/吸附用的 pillLeft/pillWidth。 */
     const pillStretchX = useMotionValue(1);
     /** 水滴静止高与膨胀目标高（measure 按页签条真实高度与祖先缩放
-     *  刷新：静止页签条高-4、膨胀到屏幕溢出约 12px）；初值移动端。 */
-    const pillBaseHeight = useMotionValue(28);
-    const pillPressHeight = useMotionValue(66);
-    /** 水滴膨胀程度 0（静止贴合）–1（按住饱满溢出）：驱动水滴高度
+     *  刷新：静止页签条高+6 留上下边距、膨胀到屏幕溢出约 6px）；
+     *  初值移动端。 */
+    const pillBaseHeight = useMotionValue(38);
+    const pillPressHeight = useMotionValue(53.3);
+    /** 水滴膨胀程度 0（静止留边距）–1（按住饱满溢出）：驱动水滴高度
      *  （静止高→膨胀高直接插值几何）、色散环/高光不透明度与折射
      *  强度。高度/宽度都不走 scale，0.5px 描边膨胀后不变厚。 */
     const pillInflate = useMotionValue(0);
@@ -227,7 +237,8 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         ([inflate, base, press]: number[]) => base + (press - base) * clampPillInflateForHeight(inflate),
     );
     /** 视觉宽度/左缘：膨胀宽按模型 pressPillVisualWidth 算（圆形
-     *  水滴，静止宽 ×1.18，速度拉伸只多加静止宽的至多 6%），以
+     *  水滴，静止几何宽 ×1.13、膨胀 ×1.16，速度拉伸只多加
+     *  几何宽的至多 4%），以
      *  胶囊中心为轴加宽、中心不动；覆盖/吸附仍按 pillLeft/
      *  pillWidth 原几何。 */
     const pillVisualWidth = useTransform(
@@ -255,14 +266,17 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         // 水滴静止/膨胀高度随页签条真实高度与祖先缩放刷新（旋转跨
         // 断点、字体加载改高时膨胀目标跟着
         // 走；每次按下都 measure，跨界后第一次按下即按新缩放补偿）；
-        // 测不到容器时保留上一组。rect 只在 measure 读（按下/停稳/
-        // 尺寸变化），不进逐帧路径，不新增重绘。
+        // 按下时 measure 在 pointerdown 冒泡到页签条时跑、底槽按压
+        // 放大还没启动，ancestorScale 只含自适应缩小，膨胀高公式
+        // 预除按压放大 1.06，稳态屏幕溢出正好约 6px（见模型
+        // pressPillHeightFor）。测不到容器时保留上一组。rect 只在
+        // measure 读（按下/停稳/尺寸变化），不进逐帧路径。
         const container = containerRef.current;
         const containerHeight = container?.offsetHeight ?? 0;
         if (container && containerHeight > 4) {
             const rectHeight = container.getBoundingClientRect().height;
             const ancestorScale = rectHeight > 0 ? rectHeight / containerHeight : 1;
-            pillBaseHeight.set(containerHeight - 4);
+            pillBaseHeight.set(restingPillHeightFor(containerHeight));
             pillPressHeight.set(pressPillHeightFor(containerHeight, ancestorScale));
         }
         return geometries;
@@ -968,7 +982,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             // 手指停住没有 move 时，定时把拉伸回落到基础放大。
             const elapsed = Math.max(event.timeStamp - previousTime, 1);
             const velocity = Math.abs(event.clientX - previousClientX) / session.scaleRatio / elapsed;
-            const target = PRESS_SCALE_X + Math.min(0.06, velocity * 0.03);
+            const target = PRESS_SCALE_X + Math.min(0.04, velocity * 0.03);
             stopScaleDecay();
             pillStretchX.set(smoothScaleX(pillStretchX.get(), target, elapsed));
             scaleDecayTimerRef.current = setTimeout(() => {

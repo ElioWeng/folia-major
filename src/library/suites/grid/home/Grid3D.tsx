@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, Loader2, Settings, PanelsTopLeft } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, animate, motion, useMotionValue, type AnimationPlaybackControls } from 'framer-motion';
 import { resolveSearchSource, useSearchNavigationStore } from '../../../../stores/useSearchNavigationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { SongResult, LocalSong, LocalPlaylist, LocalLibraryGroup, Theme, type StatusMessage } from '../../../../types';
@@ -36,7 +36,18 @@ import { useLibraryHomeDirectory } from '../../../core/home/useLibraryHomeDirect
 import { useLibraryHomeListRegistration, useLibraryHomeTabsRegistration } from '../../../core/home/useLibraryHomeSurfaceRegistration';
 import { cycleIndex } from '../../../core/home/homeSources';
 import { useUpdateIndicator } from '../../../../hooks/useUpdateIndicator';
-import { fitScaleForAvailableWidth } from '../../../../components/shared/liquidDropletModel';
+import {
+    capturedPressClickDisposition,
+    DEFLATE_SPRING,
+    fitScaleForAvailableWidth,
+    isPointerReleased,
+    navTrayCombinedTransform,
+    navTrayPressScaleTarget,
+    SCALE_SPRING,
+    shouldCapturePointerOnPress,
+    type CapturedPressClick,
+} from '../../../../components/shared/liquidDropletModel';
+import { useReducedMotionFor } from '../../../../hooks/useReducedMotionFor';
 
 // src/library/suites/grid/home/Grid3D.tsx
 // Glassmorphic interactive desktop home view replacing the legacy 3D carousel.
@@ -201,6 +212,199 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
     // 父容器 ResizeObserver 在窗口拖动时逐帧触发，走 state 会让
     // 整个 Grid3D 逐帧重渲染；直写 DOM 只动底槽一个样式。
     const navTrayScaleRef = useRef(1);
+    // 整排按压放大：按压/拖动顶部导航（底槽内任意处，含页签、
+    // extraTabs / Stage / Lattice / 最近播放与底槽留白）时整个
+    // 底槽连同所有页签一起放大到 1.06（模型 NAV_TRAY_PRESS_SCALE，
+    // 中心锚定不跳位），松手沿用 DEFLATE_SPRING 柔和缩回；轻点
+    // 慢滑同样先放大、松手缩回、滑动继续。键盘/外部切换没有指针
+    // 按压、不放大；reduced-motion 不放大。倍率走 MotionValue +
+    // 直写底槽 DOM transform（与自适应缩小相乘合成一条，见模型
+    // navTrayCombinedTransform），不逐帧 setState 重渲染整页。
+    // 鼠标/笔按下捕获到按下按钮保贴边 click 不丢（触摸隐式捕获
+    // 不动），窗外松手靠回窗 move 的 buttons 判定收尾，细节见
+    // handleNavTrayPointerDown。
+    const navTrayCalm = useReducedMotionFor('uiMicroMotion');
+    const navTrayPressScale = useMotionValue(1);
+    const navTrayPressPointerRef = useRef<number | null>(null);
+    const navTrayPressControlsRef = useRef<AnimationPlaybackControls | null>(null);
+    const detachNavTrayPressRef = useRef<(() => void) | null>(null);
+    // 鼠标/笔按下捕获到按下按钮时记下的命中矩形守卫（判定见模型
+    // capturedPressClickDisposition）：放大后贴边按下松手 click
+    // 照回按钮，拖远松手的 click 挡掉保拖离取消。触摸隐式捕获不
+    // 记守卫。按住期间 until 为 Infinity、任何 click 都不清守卫；
+    // 原指针松手后守卫只活短窗口，紧跟的 click 判定完即清。
+    const navTrayCapturedPressRef = useRef<(CapturedPressClick & { button: HTMLButtonElement }) | null>(null);
+    const writeNavTrayTransform = useCallback(() => {
+        const tray = navTrayRef.current;
+        if (!tray) return;
+        tray.style.transform = navTrayCombinedTransform(navTrayScaleRef.current, navTrayPressScale.get());
+    }, [navTrayPressScale]);
+    const animateNavTrayPress = useCallback((pressed: boolean) => {
+        navTrayPressControlsRef.current?.stop();
+        navTrayPressControlsRef.current = null;
+        if (navTrayCalm) {
+            navTrayPressScale.set(1);
+            writeNavTrayTransform();
+            return;
+        }
+        // 放大走膨胀弹簧（带一点果冻过冲）、缩回走柔和收缩弹簧，
+        // 与水滴同一套节奏；打断时 MotionValue 带当前速度接管，
+        // 快速连点不跳位。目标倍率判定在模型（pressed/calm）。
+        // restDelta/restSpeed 收紧：整排倍率全程只走 0.06，弹簧
+        // 默认 0.01 的停稳阈值会让它停在约 1.01 不清 transform。
+        navTrayPressControlsRef.current = animate(
+            navTrayPressScale,
+            navTrayPressScaleTarget(pressed, navTrayCalm),
+            {
+                ...(pressed ? SCALE_SPRING : DEFLATE_SPRING),
+                restDelta: 0.0005,
+                restSpeed: 0.001,
+                onUpdate: writeNavTrayTransform,
+                onComplete: writeNavTrayTransform,
+            },
+        );
+    }, [navTrayCalm, navTrayPressScale, writeNavTrayTransform]);
+    // calm 中途打开：立刻收掉放大与跟踪，不留放大残影。
+    useEffect(() => {
+        if (!navTrayCalm) return;
+        navTrayPressPointerRef.current = null;
+        navTrayCapturedPressRef.current = null;
+        detachNavTrayPressRef.current?.();
+        detachNavTrayPressRef.current = null;
+        animateNavTrayPress(false);
+    }, [animateNavTrayPress, navTrayCalm]);
+    // 卸载收尾：停动画、解 window 监听，不泄漏。
+    useEffect(() => () => {
+        navTrayPressControlsRef.current?.stop();
+        navTrayPressControlsRef.current = null;
+        detachNavTrayPressRef.current?.();
+        detachNavTrayPressRef.current = null;
+        navTrayPressPointerRef.current = null;
+        navTrayCapturedPressRef.current = null;
+    }, []);
+    const handleNavTrayPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (navTrayCalm) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        // 已有按压跟踪时第二根手指不接管（与页签 session 同规矩）；
+        // 同 pointerId 再次按下说明上次松手事件丢了，换掉旧跟踪。
+        if (navTrayPressPointerRef.current !== null
+            && navTrayPressPointerRef.current !== event.pointerId) return;
+        navTrayPressPointerRef.current = event.pointerId;
+        detachNavTrayPressRef.current?.();
+        navTrayCapturedPressRef.current = null;
+        // 鼠标/笔按下即把指针捕获到按下按钮本身：整排中心锚定放
+        // 大后偏离中心的按钮内侧边缘移开，贴边按下、指针不动，
+        // 松手时指针已在放大后的按钮外，不捕获 click 就落到共同
+        // 祖先丢掉（判定见模型 shouldCapturePointerOnPress）。触
+        // 摸已被浏览器隐式捕获到落点、click 本就回落点，不转移捕
+        // 获免得 lostpointercapture 冒泡误杀页签拖动。进入页签拖
+        // 动后容器照常接管捕获，拖动逻辑不变。按下的是底槽留白/
+        // disabled 页签外层（closest 不到按钮）不捕获。捕获成功
+        // 才记命中矩形守卫：矩形是按下瞬间（放大还没启动）的按
+        // 钮边框，上下各扩 10px 含伪元素热区（before:-inset-y-2
+        // 的 8px）与轻点抖动，左右各扩 2px 容抖动；拖出矩形松手
+        // 的 click 由 handleNavTrayClickCapture 挡掉，保拖离取消。
+        if (event.button === 0 && shouldCapturePointerOnPress(event.pointerType)) {
+            const pressedButton = event.target instanceof Element
+                ? event.target.closest<HTMLButtonElement>('button')
+                : null;
+            if (pressedButton && !pressedButton.disabled) {
+                try {
+                    pressedButton.setPointerCapture(event.pointerId);
+                    if (pressedButton.hasPointerCapture(event.pointerId)) {
+                        const rect = pressedButton.getBoundingClientRect();
+                        navTrayCapturedPressRef.current = {
+                            button: pressedButton,
+                            left: rect.left - 2,
+                            top: rect.top - 10,
+                            right: rect.right + 2,
+                            bottom: rect.bottom + 10,
+                            until: Number.POSITIVE_INFINITY,
+                        };
+                    }
+                } catch {
+                    // 捕获失败（指针已失效等）不致命：window 兜底
+                    // 监听还在，整排必缩回，click 走无捕获的自然
+                    // 落点。
+                }
+            }
+        }
+        // 松手/取消/失焦在 window 上兜底：拖出底槽松手、竖滑被
+        // 浏览器接管（pointercancel）、窗口失焦都柔和缩回，不卡
+        // 在放大态。页签自身的拖动捕获不影响 window 收到 up。
+        // 鼠标/笔在窗外松手时 pointerup 不送达（按下底槽留白没
+        // 捕获、或捕获失败时）：回窗悬停 move 的主键位为 0，靠
+        // isPointerReleased 判定已松开并收尾缩回（与页签 session
+        // 同一思路），不让整排卡在 1.06；触摸 move 不套此判定。
+        const release = (pointerId: number, expectClick: boolean) => {
+            if (navTrayPressPointerRef.current !== pointerId) return;
+            navTrayPressPointerRef.current = null;
+            detachNavTrayPressRef.current?.();
+            detachNavTrayPressRef.current = null;
+            // 真松手（pointerup）后面紧跟 click：守卫再活 500ms
+            // 判定这一下；取消/失焦/窗外松手判定后面没有 click，
+            // 守卫直接清掉，不误挡紧接着的真实点按。
+            if (expectClick && navTrayCapturedPressRef.current) {
+                navTrayCapturedPressRef.current.until = performance.now() + 500;
+            } else {
+                navTrayCapturedPressRef.current = null;
+            }
+            animateNavTrayPress(false);
+        };
+        const onUp = (upEvent: PointerEvent) => release(upEvent.pointerId, true);
+        const onCancel = (cancelEvent: PointerEvent) => release(cancelEvent.pointerId, false);
+        const onMove = (moveEvent: PointerEvent) => {
+            if (moveEvent.pointerId !== navTrayPressPointerRef.current) return;
+            if (isPointerReleased(moveEvent.pointerType, moveEvent.buttons)) {
+                release(moveEvent.pointerId, false);
+            }
+        };
+        const onBlur = () => {
+            const pointerId = navTrayPressPointerRef.current;
+            if (pointerId !== null) release(pointerId, false);
+        };
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('blur', onBlur);
+        detachNavTrayPressRef.current = () => {
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onCancel);
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('blur', onBlur);
+        };
+        animateNavTrayPress(true);
+    };
+    // 捕获 click 守卫（判定见模型 capturedPressClickDisposition）：
+    // 按下捕获保证贴边按下的 click 回按钮，但拖远松手的 click 也
+    // 会回按钮，松手点拖出按下命中矩形的这一下在捕获阶段挡掉，
+    // 恢复拖离取消；矩形内的贴边 click、键盘 click（detail 为
+    // 0）、守卫窗口外的真实点按照常放行。按住期间（until 为
+    // Infinity）到达的键盘/第二指针 click 不是原指针松手的那下，
+    // 放行且不清守卫，免得原指针随后拖离松手没守卫可挡；只有
+    // 原指针松手后有限窗口内的 click 才消费守卫，判定完即清，
+    // 不留到下一次点按。
+    const handleNavTrayClickCapture = (event: React.MouseEvent<HTMLDivElement>) => {
+        const record = navTrayCapturedPressRef.current;
+        if (!record) return;
+        const clickedButton = event.target instanceof Element
+            ? event.target.closest('button')
+            : null;
+        const disposition = capturedPressClickDisposition(
+            record,
+            performance.now(),
+            event.clientX,
+            event.clientY,
+            event.detail,
+            clickedButton === record.button,
+        );
+        if (disposition === 'keep-guard') return;
+        navTrayCapturedPressRef.current = null;
+        if (disposition === 'suppress-and-consume') {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    };
     const measureNavTrayScale = useCallback(() => {
         const wrap = navTrayWrapRef.current;
         const tray = navTrayRef.current;
@@ -215,14 +419,15 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
         if (naturalWidth <= 0 || availableWidth <= 0) return;
         const nextScale = fitScaleForAvailableWidth(naturalWidth, availableWidth);
         // 只在变化超过 0.001 时直写（ref 记上次倍率），防测量
-        // 抖动反复写样式；倍率为 1 时清掉 transform，保持放大
-        // 原样。React style 里不放 transform（只留
+        // 抖动反复写样式；直写的是自适应缩小 × 按压放大的合成
+        // transform（按压中尺寸变化也不丢放大），合成约 1 时
+        // 清掉、保持原样。React style 里不放 transform（只留
         // transformOrigin），重渲染不会覆盖这里直写的值。
         if (Math.abs(nextScale - navTrayScaleRef.current) > 0.001) {
             navTrayScaleRef.current = nextScale;
-            tray.style.transform = nextScale < 1 ? `scale(${nextScale})` : '';
+            writeNavTrayTransform();
         }
-    }, []);
+    }, [writeNavTrayTransform]);
     // 每次渲染后在 layout effect 里测量：按钮增减（Lattice /
     // Stage / extraTabs 出现消失、页签集合变化）都经 React
     // 渲染，渲染后测到的就是新自然宽，首帧也不闪一帧未缩小
@@ -318,13 +523,15 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
     // Background style mappings
     const mainBg = isDaylight ? 'bg-white/40' : 'bg-black/20';
     const inputBg = isDaylight ? 'bg-black/5 focus:bg-black/10' : 'bg-white/5 focus:bg-white/10';
-    // 页签条底槽全透明：底色 alpha 近 0（日光 0.02、深色 0.01）、不挂
-    // backdrop blur 雾面，只留 0.5px 发丝描边与 0.5px 高光线定形，透出
-    // 底下背景，透明水滴在上面滑。文字对比靠字 alpha + 槽上继承的
+    // 页签条底槽液态玻璃：全透明（渐变底色 alpha 近 0，只在左上
+    // 留一层镜面高光斜扫、其余近乎无色）、不挂 backdrop blur
+    // 雾面、不停稳变白；0.5px 发丝描边 + 上高光/下紫光/左右红青
+    // 色散细边（全是 inset 0.5px 线，不加粗）定形，透出底下
+    // 背景，透明水滴在上面滑。文字对比靠字 alpha + 槽上继承的
     // text-shadow（渲染处），不靠底色、不把底槽加黑/加灰。
     const navPillBg = isDaylight
-        ? 'bg-white/[0.02] border-[0.5px] border-black/[0.08] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.4),inset_0_-0.5px_0_rgba(0,0,0,0.03)]'
-        : 'bg-white/[0.01] border-[0.5px] border-white/[0.14] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.18),inset_0_-0.5px_0_rgba(255,255,255,0.04)]';
+        ? 'bg-[linear-gradient(120deg,rgba(255,255,255,0.08),rgba(255,255,255,0.01)_42%,rgba(255,255,255,0.04)_78%,rgba(255,255,255,0.005))] border-[0.5px] border-black/[0.10] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.55),inset_0_-0.5px_0_rgba(120,90,255,0.12),inset_0.5px_0_0_rgba(255,64,96,0.10),inset_-0.5px_0_0_rgba(64,200,255,0.12)]'
+        : 'bg-[linear-gradient(120deg,rgba(255,255,255,0.05),rgba(255,255,255,0.005)_42%,rgba(255,255,255,0.025)_78%,rgba(255,255,255,0.002))] border-[0.5px] border-white/[0.18] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.28),inset_0_-0.5px_0_rgba(120,90,255,0.18),inset_0.5px_0_0_rgba(255,64,96,0.14),inset_-0.5px_0_0_rgba(64,200,255,0.16)]';
     // 「最近播放」与底槽同一套全透明：底色 alpha 近 0（日光 0.03、
     // 深色 0.015，hover 才略亮一档），只留 0.5px 发丝描边/高光线。
     // 不能用 lg-chip：它的底色是主题底色 45% 混色，深色下比槽还黑。
@@ -497,17 +704,22 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                             桌面自然宽约 448px，lg 测量父容器扩进两侧空档（见上），
                             常见桌面宽 scale=1。水滴测量/拖动坐标按实测祖先缩放比
                             换算（pressPillHeightFor / pointerLayoutX），缩小后
-                            屏幕溢出仍约 12px、手指落点不变。 */}
+                            屏幕溢出仍约 6px、手指落点不变。 */}
                         <div
                             ref={navTrayRef}
+                            onPointerDown={handleNavTrayPointerDown}
+                            onClickCapture={handleNavTrayClickCapture}
                             className={`relative z-20 overflow-visible shrink-0 pointer-events-auto ${navPillBg} p-1 rounded-full`}
                             style={{
                                 textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.55)' : '0 1px 3px rgba(0, 0, 0, 0.5)',
-                                // transform 不写在这里：自适应缩放倍率由
-                                // measureNavTrayScale 直写底槽 DOM
+                                // transform 不写在这里：自适应缩小 ×
+                                // 按压放大合成倍率由
+                                // writeNavTrayTransform 直写底槽 DOM
                                 // style.transform（不走 useState 逐帧
                                 // 重渲染整页），React style 只留
-                                // transformOrigin，免得重渲染覆盖直写值。
+                                // transformOrigin（center，整排放大
+                                // 中心锚定不跳位），免得重渲染覆盖
+                                // 直写值。
                                 transformOrigin: 'center',
                             }}
                         >

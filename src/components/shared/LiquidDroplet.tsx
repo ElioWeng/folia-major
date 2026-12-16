@@ -10,8 +10,9 @@ import { lensDisplacementChannels, supportsSvgBackdropFilter } from './liquidDro
 // 环与镜面高光上层。两层都 pointer-events-none，膨胀溢出底槽的部
 // 分不挡上下内容点按；内容层须由调用方排在底层之上、色散环
 // （z-20）之下。轮廓是圆形水滴：三层一律 border-radius: 9999px
-// （rounded-full 等价），膨胀宽由调用方按模型 pressPillVisualWidth
-// 以静止宽 ×1.18 算，静止/滑动/膨胀全程都是原来的圆形水滴。
+// （rounded-full 等价），视觉宽由调用方按模型 pressPillVisualWidth
+// 算（静止几何宽 ×1.13、膨胀 ×1.16，圆圈不贴字且比旧款小），
+// 静止/滑动/膨胀全程都是圆形水滴。
 //
 // 玻璃取舍：水滴静止/拖动/吸附全程全透明（底色 alpha 近 0：日光
 // 0.008、深色 0.004，不挂 backdrop blur/雾面，只留 0.5px 发丝描边、
@@ -56,9 +57,9 @@ type LiquidDropletProps = {
     left: MotionValue<number>;
     /** 水滴视觉宽度（已含横向拉伸）。 */
     width: MotionValue<number>;
-    /** 水滴高度（静止贴合高到膨胀溢出高之间直接插值）。 */
+    /** 水滴高度（静止留边距高到膨胀溢出高之间直接插值）。 */
     height: MotionValue<number>;
-    /** 膨胀程度 0（静止贴合）–1（按住饱满溢出）：驱动色散环不透明度与折射强度。 */
+    /** 膨胀程度 0（静止留边距）–1（按住饱满溢出）：驱动色散环不透明度与折射强度。 */
     inflate: MotionValue<number>;
     /** 没有当前项、也不在移动时藏起来，不假装选中。 */
     visible: boolean;
@@ -112,7 +113,7 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
                 backdrop blur，桌面 Chromium 才挂无模糊的折射置换）+
                 一圈减弱的 0.5px 发丝底环，不用粗边框、不叠上下偏移
                 高光线。高度/视觉宽度直接动画几何（不用 scale），膨胀
-                到屏幕溢出约 12px 时底环仍恒 0.5px；pointer-events-none，
+                到屏幕溢出约 6px 时底环仍恒 0.5px；pointer-events-none，
                 上下溢出部分不挡内容点按。 */}
             <motion.span
                 aria-hidden="true"

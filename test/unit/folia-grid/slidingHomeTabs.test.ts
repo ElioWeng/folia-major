@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+    capturedPressClickDisposition,
     clampPillCenter,
     clampPillInflateForHeight,
     DEFLATE_SPRING,
@@ -22,11 +23,19 @@ import {
     pressDisposition,
     pressedTabIndexAt,
     MAX_PILL_INFLATE,
+    NAV_TRAY_PRESS_SCALE,
+    navTrayCombinedTransform,
+    navTrayPressScaleTarget,
+    PRESS_SCALE_X,
     PRESS_PILL_SCREEN_OVERFLOW_PX,
     pressPillHeightFor,
     pressPillVisualWidth,
     restingHoldIndex,
+    RESTING_PILL_SCALE_X,
+    restingPillHeightFor,
     shouldCapturePointerOnDrag,
+    shouldCapturePointerOnPress,
+    shouldSuppressCapturedPressClick,
     shouldSuppressClick,
     SCALE_SPRING,
     SELECTED_LABEL_SCALE,
@@ -185,6 +194,36 @@ describe('fitScaleForAvailableWidth', () => {
         expect(fitScaleForAvailableWidth(Number.NaN, 382)).toBe(1);
         expect(fitScaleForAvailableWidth(380, Number.POSITIVE_INFINITY)).toBe(1);
         expect(fitScaleForAvailableWidth(-380, 382)).toBe(1);
+    });
+});
+
+describe('navTrayPressScaleTarget / navTrayCombinedTransform（整排按压放大）', () => {
+    it('按住放大 1.06，松手/键盘/外部（未按压）与 reduced-motion 不放大', () => {
+        expect(NAV_TRAY_PRESS_SCALE).toBe(1.06);
+        expect(NAV_TRAY_PRESS_SCALE).toBeGreaterThanOrEqual(1.04);
+        expect(NAV_TRAY_PRESS_SCALE).toBeLessThanOrEqual(1.08);
+        expect(navTrayPressScaleTarget(true, false)).toBe(1.06);
+        // 松手、键盘/外部切换（没有指针按压）恒为 1。
+        expect(navTrayPressScaleTarget(false, false)).toBe(1);
+        // reduced-motion 按住也不放大。
+        expect(navTrayPressScaleTarget(true, true)).toBe(1);
+        expect(navTrayPressScaleTarget(false, true)).toBe(1);
+    });
+
+    it('与自适应缩小相乘叠加，合成约 1 清空，非法倍率按 1', () => {
+        // 不缩 + 按压：整排 1.06。
+        expect(navTrayCombinedTransform(1, 1.06)).toBe('scale(1.06)');
+        // 自适应缩 0.966 + 按压 1.06：相乘约 1.024，放大仍可见、
+        // 不被缩小吃掉，也不丢缩小。
+        expect(navTrayCombinedTransform(0.966, 1.06)).toBe(`scale(${0.966 * 1.06})`);
+        // 只缩不按压：原自适应倍率。
+        expect(navTrayCombinedTransform(0.966, 1)).toBe('scale(0.966)');
+        // 都不生效：清空 transform 保持原样。
+        expect(navTrayCombinedTransform(1, 1)).toBe('');
+        // 非法倍率按 1，不把整排缩没/推飞。
+        expect(navTrayCombinedTransform(Number.NaN, 1.06)).toBe('scale(1.06)');
+        expect(navTrayCombinedTransform(0.9, 0)).toBe('scale(0.9)');
+        expect(navTrayCombinedTransform(-1, Number.POSITIVE_INFINITY)).toBe('');
     });
 });
 
@@ -379,6 +418,70 @@ describe('shouldCapturePointerOnDrag', () => {
     });
 });
 
+describe('shouldCapturePointerOnPress / capturedPressClickDisposition（整排放大贴边 click）', () => {
+    it('captures mouse/pen to the pressed button, never transfers touch implicit capture', () => {
+        // 整排中心锚定放大 1.06 后偏离中心的按钮内侧边缘移开，
+        // 贴边按下指针不动、松手已在按钮外：鼠标/笔无隐式捕获，
+        // 按下捕获到按钮保 up/click 回按钮；触摸隐式捕获本就回
+        // 落点，不转移免得 lostpointercapture 误杀拖动。
+        expect(shouldCapturePointerOnPress('mouse')).toBe(true);
+        expect(shouldCapturePointerOnPress('pen')).toBe(true);
+        expect(shouldCapturePointerOnPress('touch')).toBe(false);
+    });
+
+    it('lets the boundary click through but blocks drag-away release', () => {
+        // 按下命中矩形（按钮边框上下扩热区后）：左 100–150、
+        // 上 40–82。贴内侧边缘按下（x=149）放大后按钮移开、
+        // 松手点仍在矩形内，捕获回来的 click 放行；拖到矩形外
+        // 松手是拖离取消，捕获回来的 click 挡掉。
+        const record = { left: 98, top: 40, right: 152, bottom: 82, until: 1000 };
+        expect(shouldSuppressCapturedPressClick(record, 900, 149, 60, 1)).toBe(false);
+        expect(shouldSuppressCapturedPressClick(record, 900, 98, 40, 1)).toBe(false);
+        expect(shouldSuppressCapturedPressClick(record, 900, 200, 60, 1)).toBe(true);
+        expect(shouldSuppressCapturedPressClick(record, 900, 125, 120, 1)).toBe(true);
+        expect(shouldSuppressCapturedPressClick(record, 900, 60, 60, 1)).toBe(true);
+    });
+
+    it('never blocks keyboard clicks, later real taps, or without a record', () => {
+        const record = { left: 98, top: 40, right: 152, bottom: 82, until: 1000 };
+        // 键盘合成 click（detail 为 0、坐标 0）不挡。
+        expect(shouldSuppressCapturedPressClick(record, 900, 0, 0, 0)).toBe(false);
+        // 守卫窗口外的真实点按不挡；无记录（触摸/未捕获）不挡。
+        expect(shouldSuppressCapturedPressClick(record, 1000, 200, 60, 1)).toBe(false);
+        expect(shouldSuppressCapturedPressClick(null, 900, 200, 60, 1)).toBe(false);
+        // 按住期间（until 为 Infinity）矩形外的 click 也不按守卫挡：
+        // 那不是原指针松手的那下。
+        expect(shouldSuppressCapturedPressClick(
+            { ...record, until: Number.POSITIVE_INFINITY }, 900, 200, 60, 1,
+        )).toBe(false);
+    });
+
+    it('keeps the guard through keyboard/second-pointer clicks while held, consumes only after release', () => {
+        // 按住期间守卫 until 为 Infinity：键盘合成 click（detail
+        // 为 0）、第二根手指落在同按钮/别的按钮上的 click 都不是
+        // 原指针松手的那下，一律保留守卫——清掉的话原指针随后拖
+        // 出矩形松手的 click 没守卫可挡、拖离取消失效。
+        const held = { left: 98, top: 40, right: 152, bottom: 82, until: Number.POSITIVE_INFINITY };
+        expect(capturedPressClickDisposition(held, 900, 0, 0, 0, true)).toBe('keep-guard');
+        expect(capturedPressClickDisposition(held, 900, 125, 60, 1, true)).toBe('keep-guard');
+        expect(capturedPressClickDisposition(held, 900, 300, 60, 1, false)).toBe('keep-guard');
+        // 原指针 pointerup 后 until 改成有限窗口：拖出矩形松手的
+        // click 挡掉并消费守卫；矩形内贴边 click 放行并消费；
+        // 窗口外/别的按钮的 click 放行并消费，不留到下一次点按。
+        const released = { ...held, until: 1000 };
+        expect(capturedPressClickDisposition(released, 900, 200, 60, 1, true))
+            .toBe('suppress-and-consume');
+        expect(capturedPressClickDisposition(released, 900, 149, 60, 1, true))
+            .toBe('allow-and-consume');
+        expect(capturedPressClickDisposition(released, 1000, 200, 60, 1, true))
+            .toBe('allow-and-consume');
+        expect(capturedPressClickDisposition(released, 900, 300, 60, 1, false))
+            .toBe('allow-and-consume');
+        // 无守卫（触摸/未捕获）直接放行。
+        expect(capturedPressClickDisposition(null, 900, 200, 60, 1, true)).toBe('allow');
+    });
+});
+
 describe('lostPointerCaptureDisposition', () => {
     it('ignores a transfer: a descendant lost capture while the container now holds it', () => {
         // 捕获从标签/按钮转到容器时，lostpointercapture 的 target 是后代、
@@ -495,15 +598,18 @@ describe('slidingTabLabelScale', () => {
         expect(maxSlidingTabLabelScale(80, 0)).toBe(1);
     });
 
-    it('two-char label at 1.55x and capped four-char label stay inside the pill', () => {
-        // 移动端按钮 px-2.5：泡边离未放大文字 10-1=9px
+    it('two-char label at 1.55x and capped four-char label stay inside the pill with margin', () => {
+        // 移动端按钮 px-2.5：几何边离未放大文字 10-1=9px
         // （PILL_INSET_X_PX=1）；md 起 px-4 实际 15px、常量仍 9。
         // 二字满格 1.55 倍单侧多出：移动端 14px 字 28*0.55/2=7.7、
         // 桌面 16px 字 32*0.55/2=8.8，都小于 9；字高放大后
-        // 21.7/24.8 小于泡高 28/32。四字按封顶倍率（56→约1.321、
-        // 64→约1.281）单侧多出正好 9 贴泡边不越出，放大后字宽
-        // 一半 37/41 小于按钮半宽 38/48 不挤邻字。
-        for (const [fontPx, pillHeight, padPx] of [[14, 28, 10], [16, 32, 16]] as const) {
+        // 21.7/24.8 小于静止泡高 38/42（页签条高+6），上下边距
+        // 各约 8.2/8.6px 不贴字（边距全账在 pressPillVisualWidth
+        // 与 restingPillHeightFor 的测试里）。四字按封顶倍率
+        // （56→约1.321、64→约1.281）单侧多出正好 9 到几何边，
+        // 视觉圆圈再宽 13% 留边距；放大后字宽一半 37/41 小于
+        // 按钮半宽 38/48 不挤邻字。
+        for (const [fontPx, pillHeight, padPx] of [[14, 38, 10], [16, 42, 16]] as const) {
             const twoCharWidth = fontPx * 2;
             expect(twoCharWidth * (SELECTED_LABEL_SCALE - 1) / 2).toBeLessThan(9);
             expect(fontPx * SELECTED_LABEL_SCALE).toBeLessThan(pillHeight);
@@ -517,112 +623,178 @@ describe('slidingTabLabelScale', () => {
     });
 });
 
-describe('pressPillHeightFor', () => {
-    it('mobile: droplet 66, screen overflow 12px per side', () => {
-        // 顶部列表放大后移动端页签条 32（text-sm 行高 20 + py-1.5
-        // 共 12），底槽 42（行高含最近播放边框 33 + p-1 共 8 +
-        // 边框 1 = 页签条 +10），无祖先缩放，高 42+24=66。
-        expect(PRESS_PILL_SCREEN_OVERFLOW_PX).toBe(12);
+describe('restingPillHeightFor / pressPillHeightFor', () => {
+    it('静止高 = 页签条高+6，上下留边距且收在底槽内', () => {
+        // 移动端页签条 32→38、桌面 36→42；底槽高 42/46，静止
+        // 圆圈上下各剩约 2px 在槽内，不静止就溢出。
+        expect(restingPillHeightFor(32)).toBe(38);
+        expect(restingPillHeightFor(36)).toBe(42);
+        expect((42 - restingPillHeightFor(32)) / 2).toBeCloseTo(2);
+        expect((46 - restingPillHeightFor(36)) / 2).toBeCloseTo(2);
+        // 离选中字形（字号×1.55）上下边距：移动端 (38-21.7)/2
+        // 约 8.2、桌面 (42-24.8)/2 约 8.6，都不贴字（平台约
+        // 7px 量级）。
+        expect((restingPillHeightFor(32) - 14 * SELECTED_LABEL_SCALE) / 2).toBeGreaterThan(7);
+        expect((restingPillHeightFor(36) - 16 * SELECTED_LABEL_SCALE) / 2).toBeGreaterThan(7);
+        // 测不到按移动端 38。
+        expect(restingPillHeightFor(0)).toBe(38);
+        expect(restingPillHeightFor(Number.NaN)).toBe(38);
+    });
+
+    it('mobile: droplet 53.3, steady screen overflow 6px per side (旧 66/12 的一半溢出)', () => {
+        // 移动端页签条 32（text-sm 行高 20 + py-1.5 共 12），
+        // 底槽 42（页签条 +10）。measure 在按下冒泡到页签条时
+        // 跑、底槽按压放大还没启动，祖先倍率只含自适应缩小
+        // （此处 1）；高度公式预除按压放大 1.06，布局高
+        // 42+12/1.06≈53.3，膨胀稳态底槽已放大 1.06，屏幕溢出
+        // = 布局溢出×1.06 正好 6（不预除会是 6.36）。
+        expect(PRESS_PILL_SCREEN_OVERFLOW_PX).toBe(6);
         const height = pressPillHeightFor(32, 1);
-        expect(height).toBeCloseTo(66);
-        expect((height - 42) / 2).toBeCloseTo(12);
+        expect(height).toBeCloseTo(42 + 12 / NAV_TRAY_PRESS_SCALE);
+        expect(height).toBeLessThan(66);
+        expect(((height - 42) / 2) * NAV_TRAY_PRESS_SCALE).toBeCloseTo(6);
+        // 膨胀上下边距比静止更大：离选中字形各约 15.8px。
+        expect((height - 14 * SELECTED_LABEL_SCALE) / 2)
+            .toBeGreaterThan((restingPillHeightFor(32) - 14 * SELECTED_LABEL_SCALE) / 2);
     });
 
-    it('desktop: droplet 70, screen overflow 12px per side', () => {
+    it('desktop: droplet 57.3, steady screen overflow 6px per side', () => {
         // md 起页签条 36（text-base 行高 24 + py-1.5 共 12），
-        // 底槽 46，高 46+24=70，屏幕溢出同为 12。
+        // 底槽 46，布局高 46+12/1.06≈57.3，稳态屏幕溢出同为 6。
         const height = pressPillHeightFor(36, 1);
-        expect(height).toBeCloseTo(70);
-        expect((height - 46) / 2).toBeCloseTo(12);
-        // 祖先缩放补偿保留：缩放 0.9 时布局溢出 12/0.9，高约
-        // 72.7，屏幕溢出仍 12。
+        expect(height).toBeCloseTo(46 + 12 / NAV_TRAY_PRESS_SCALE);
+        expect(height).toBeLessThan(70);
+        expect(((height - 46) / 2) * NAV_TRAY_PRESS_SCALE).toBeCloseTo(6);
+        // 自适应缩小补偿保留：测量倍率 0.9 时布局溢出
+        // 6/(0.9×1.06)，高约 58.6，稳态合成倍率 0.9×1.06，
+        // 屏幕溢出仍 6。
         const scaled = pressPillHeightFor(36, 0.9);
-        expect(scaled).toBeCloseTo(72.67, 1);
-        expect(((scaled - 46) / 2) * 0.9).toBeCloseTo(12);
+        expect(scaled).toBeCloseTo(46 + 12 / (0.9 * NAV_TRAY_PRESS_SCALE));
+        expect(((scaled - 46) / 2) * 0.9 * NAV_TRAY_PRESS_SCALE).toBeCloseTo(6);
+        // 按压中途重测时测量倍率已含约 1.06、公式再预除一次：
+        // 溢出约 5.7，仍约 6 量级不跳变（口径见模型注释）。
+        const remeasured = pressPillHeightFor(32, NAV_TRAY_PRESS_SCALE);
+        expect(((remeasured - 42) / 2) * NAV_TRAY_PRESS_SCALE).toBeCloseTo(6 / NAV_TRAY_PRESS_SCALE);
     });
 
-    it('peak inflate clamped at 1.08: peak screen overflow about 13.5px', () => {
+    it('peak inflate clamped at 1.08: peak screen overflow about 6.6px', () => {
         expect(MAX_PILL_INFLATE).toBe(1.08);
         expect(clampPillInflateForHeight(1.17)).toBe(1.08);
         expect(clampPillInflateForHeight(0.5)).toBe(0.5);
         // 收缩下冲不钳，保留果冻回弹。
         expect(clampPillInflateForHeight(-0.09)).toBe(-0.09);
-        // 峰值高 = 静止高 + (膨胀高-静止高)*1.08，屏幕溢出约
-        // 13.5，略超稳态 12 不失控。
-        for (const [container, base, slot] of [[32, 28, 42], [36, 32, 46]] as const) {
+        // 峰值布局高 = 静止高 + (膨胀高-静止高)*1.08，屏幕溢出
+        // 再乘整排按压放大 1.06，约 6.65，略超稳态 6 不失控。
+        for (const [container, slot] of [[32, 42], [36, 46]] as const) {
+            const base = restingPillHeightFor(container);
             const press = pressPillHeightFor(container, 1);
             const peak = base + (press - base) * clampPillInflateForHeight(1.17);
-            expect((peak - slot) / 2).toBeCloseTo(13.5, 0);
-            expect((peak - slot) / 2).toBeLessThan(14);
+            expect(((peak - slot) / 2) * NAV_TRAY_PRESS_SCALE).toBeCloseTo(6.65, 1);
+            expect(((peak - slot) / 2) * NAV_TRAY_PRESS_SCALE).toBeLessThan(7);
         }
     });
 
     it('falls back to the mobile height and sanitizes ancestor scale', () => {
-        expect(pressPillHeightFor(0)).toBe(66);
-        expect(pressPillHeightFor(Number.NaN)).toBe(66);
+        expect(pressPillHeightFor(0)).toBeCloseTo(42 + 12 / NAV_TRAY_PRESS_SCALE);
+        expect(pressPillHeightFor(Number.NaN)).toBeCloseTo(42 + 12 / NAV_TRAY_PRESS_SCALE);
         // 缩放测不到/非法按 1；异常小缩放钳到 0.5，高度不推飞。
-        expect(pressPillHeightFor(36, Number.NaN)).toBeCloseTo(70);
-        expect(pressPillHeightFor(36, 0)).toBeCloseTo(70);
-        expect(pressPillHeightFor(36, 0.1)).toBeCloseTo(46 + 48);
+        expect(pressPillHeightFor(36, Number.NaN)).toBeCloseTo(46 + 12 / NAV_TRAY_PRESS_SCALE);
+        expect(pressPillHeightFor(36, 0)).toBeCloseTo(46 + 12 / NAV_TRAY_PRESS_SCALE);
+        expect(pressPillHeightFor(36, 0.1)).toBeCloseTo(46 + 12 / (0.5 * NAV_TRAY_PRESS_SCALE));
     });
 });
 
-describe('pressPillVisualWidth（圆形水滴）', () => {
-    it('膨胀宽 = 静止宽 ×1.18，不再按宽高比撑宽', () => {
-        // 移动端二字页签静止宽 46（字 28 + px-2.5 内边距 20 -
-        // 内缩 2）、膨胀高 66；桌面静止宽 62（字 32 + px-4 内边
-        // 距 32 - 内缩 2）、膨胀高 70。膨胀宽 54.3/73.2，配合
-        // rounded-full 轮廓是原来的圆形水滴，不撑成横胶囊。
-        expect(pressPillVisualWidth(46, 1, 1.18)).toBeCloseTo(46 * 1.18);
-        expect(pressPillVisualWidth(62, 1, 1.18)).toBeCloseTo(62 * 1.18);
-        // 宽标签同理只按倍率：长标签静止宽 166 → 约 195.9。
-        expect(pressPillVisualWidth(166, 1, 1.18)).toBeCloseTo(166 * 1.18);
+describe('pressPillVisualWidth（圆形水滴，缩小且留边距）', () => {
+    it('静止宽 = 几何宽 ×1.13、膨胀宽 ×1.16，都比旧膨胀小', () => {
+        expect(RESTING_PILL_SCALE_X).toBe(1.13);
+        expect(PRESS_SCALE_X).toBe(1.16);
+        // 移动端二字页签几何宽 46（字 28 + px-2.5 内边距 20 -
+        // 内缩 2）、桌面 62（字 32 + px-4 内边距 32 - 内缩 2）。
+        // 静止约 52.0/70.1、膨胀约 53.4/71.9，配合膨胀高
+        // 53.3/57.3，整体小于旧 54×66 / 73×70。
+        expect(pressPillVisualWidth(46, 0, 1)).toBeCloseTo(46 * 1.13);
+        expect(pressPillVisualWidth(62, 0, 1)).toBeCloseTo(62 * 1.13);
+        expect(pressPillVisualWidth(46, 1, PRESS_SCALE_X)).toBeCloseTo(46 * 1.16);
+        expect(pressPillVisualWidth(62, 1, PRESS_SCALE_X)).toBeCloseTo(62 * 1.16);
+        expect(pressPillVisualWidth(46, 1, PRESS_SCALE_X)).toBeLessThan(46 * 1.18);
+        expect(pressPillVisualWidth(62, 1, PRESS_SCALE_X)).toBeLessThan(62 * 1.18);
+        // 宽标签同理只按倍率：长标签几何宽 166 静止约 187.6、
+        // 膨胀约 192.6（旧膨胀约 195.9）。
+        expect(pressPillVisualWidth(166, 0, 1)).toBeCloseTo(166 * 1.13);
+        expect(pressPillVisualWidth(166, 1, PRESS_SCALE_X)).toBeCloseTo(166 * 1.16);
     });
 
-    it('静止恰贴字宽、中间连续插值、过冲与高度同钳 1.08', () => {
-        // 静止（inflate 0、stretch 1）宽度原样，不撑宽盖邻字。
-        expect(pressPillVisualWidth(46, 0, 1)).toBe(46);
-        const mid = pressPillVisualWidth(46, 0.5, 1.09);
-        expect(mid).toBeGreaterThan(46);
-        expect(mid).toBeLessThan(pressPillVisualWidth(46, 1, 1.18));
+    it('圆圈不贴字：静止左右留边距，膨胀边距更大（移动/桌面/四字）', () => {
+        // 二字选中字宽 = 字宽×1.55（移动 28→43.4、桌面
+        // 32→49.6）。静止边距移动约 4.3、桌面约 10.2；膨胀
+        // 约 5.0/11.2，都明显大于旧静止约 1.3/6.2 且膨胀 >
+        // 静止。离未放大字边静止移动约 12（平台量级）。
+        for (const [base, labelWidth] of [[46, 28], [62, 32]] as const) {
+            const selected = labelWidth * SELECTED_LABEL_SCALE;
+            const restingMargin = (pressPillVisualWidth(base, 0, 1) - selected) / 2;
+            const pressMargin = (pressPillVisualWidth(base, 1, PRESS_SCALE_X) - selected) / 2;
+            expect(restingMargin).toBeGreaterThan(4);
+            expect(pressMargin).toBeGreaterThan(restingMargin);
+        }
+        expect((pressPillVisualWidth(46, 0, 1) - 28) / 2).toBeCloseTo(12, 0);
+        // 四字长标签封顶后字宽 = 几何宽（移动 74、桌面 94），
+        // 静止边距约 4.8/6.1、膨胀约 5.9/7.5，同样不贴。
+        for (const base of [74, 94]) {
+            const restingMargin = (pressPillVisualWidth(base, 0, 1) - base) / 2;
+            const pressMargin = (pressPillVisualWidth(base, 1, PRESS_SCALE_X) - base) / 2;
+            expect(restingMargin).toBeGreaterThan(4);
+            expect(pressMargin).toBeGreaterThan(restingMargin);
+        }
+    });
+
+    it('中间连续插值、过冲与高度同钳 1.08、收缩下冲略小于静止', () => {
+        const resting = pressPillVisualWidth(46, 0, 1);
+        const mid = pressPillVisualWidth(46, 0.5, 1.08);
+        expect(mid).toBeGreaterThan(resting);
+        expect(mid).toBeLessThan(pressPillVisualWidth(46, 1, PRESS_SCALE_X));
         // 膨胀弹簧过冲（inflate 冲到 1.17）钳 1.08：峰值宽
-        // 46 + 8.28*1.08 ≈ 54.9，与高度同钳。
-        expect(pressPillVisualWidth(46, 1.17, 1.18)).toBeCloseTo(46 + 46 * 0.18 * 1.08);
-        // 收缩下冲宽度同步略小于静止宽（果冻贴合），不塌没。
+        // 52.0 + (53.4-52.0)*1.08 ≈ 53.5，仍小于旧稳态 54.3。
+        expect(pressPillVisualWidth(46, 1.17, PRESS_SCALE_X))
+            .toBeCloseTo(46 * 1.13 + 46 * 0.03 * 1.08);
+        expect(pressPillVisualWidth(46, 1.17, PRESS_SCALE_X)).toBeLessThan(46 * 1.18);
+        // 收缩下冲宽度同步略小于静止宽（果冻贴合），不塌没、
+        // 仍留边距不贴选中字。
         const undershoot = pressPillVisualWidth(46, -0.03, 1);
-        expect(undershoot).toBeLessThan(46);
-        expect(undershoot).toBeGreaterThan(45);
+        expect(undershoot).toBeLessThan(resting);
+        expect(undershoot).toBeGreaterThan(28 * SELECTED_LABEL_SCALE);
     });
 
-    it('拖动速度拉伸只多加静止宽的至多 6%（最高约 1.24 倍）', () => {
-        const steady = pressPillVisualWidth(46, 1, 1.18);
-        // 速度封顶 stretch 1.24：多加 46*0.06=2.76。
-        expect(pressPillVisualWidth(46, 1, 1.24)).toBeCloseTo(steady + 46 * 0.06);
-        expect(pressPillVisualWidth(46, 1, 1.24)).toBeCloseTo(46 * 1.24);
-        // 异常大 stretch 也封顶在 6%。
-        expect(pressPillVisualWidth(46, 1, 2)).toBeCloseTo(steady + 46 * 0.06);
-        // 静止宽非法/不为正返回 0（不凭空撑出一颗），与左缘
+    it('拖动速度拉伸只多加几何宽的至多 4%（最高约 1.20 倍）', () => {
+        const steady = pressPillVisualWidth(46, 1, PRESS_SCALE_X);
+        // 速度封顶 stretch 1.20：多加 46*0.04=1.84。
+        expect(pressPillVisualWidth(46, 1, 1.2)).toBeCloseTo(steady + 46 * 0.04);
+        expect(pressPillVisualWidth(46, 1, 1.2)).toBeCloseTo(46 * 1.2);
+        // 异常大 stretch 也封顶在 4%，速度峰值仍小于旧约 1.24 倍。
+        expect(pressPillVisualWidth(46, 1, 2)).toBeCloseTo(steady + 46 * 0.04);
+        expect(pressPillVisualWidth(46, 1, 2)).toBeLessThan(46 * 1.24);
+        // 几何宽非法/不为正返回 0（不凭空撑出一颗），与左缘
         // 回落契约一致。
-        expect(pressPillVisualWidth(Number.NaN, 1, 1.18)).toBe(0);
-        expect(pressPillVisualWidth(0, 1, 1.18)).toBe(0);
-        expect(pressPillVisualWidth(-10, 1, 1.18)).toBe(0);
+        expect(pressPillVisualWidth(Number.NaN, 1, PRESS_SCALE_X)).toBe(0);
+        expect(pressPillVisualWidth(0, 1, PRESS_SCALE_X)).toBe(0);
+        expect(pressPillVisualWidth(-10, 1, PRESS_SCALE_X)).toBe(0);
     });
 
     it('中心不变式：视觉加宽左右各分一半，中心与覆盖几何同心', () => {
-        // 移动端二字页签静止 left 10、宽 46，膨胀视觉宽约 54.3：
-        // 左缘左移 (54.3-46)/2，视觉中心恒为 10+23=33。
+        // 移动端二字页签几何 left 10、宽 46，静止视觉宽约
+        // 52.0、膨胀约 53.4：左缘左移 (视觉宽-46)/2，视觉中心
+        // 恒为 10+23=33。
         for (const inflate of [0, 0.25, 0.5, 1, 1.08]) {
-            const visualWidth = pressPillVisualWidth(46, inflate, 1.18);
+            const visualWidth = pressPillVisualWidth(46, inflate, PRESS_SCALE_X);
             const visualLeft = dropletVisualLeft(10, 46, visualWidth);
             expect(visualLeft + visualWidth / 2).toBeCloseTo(33);
         }
-        expect(dropletVisualLeft(100, 62, pressPillVisualWidth(62, 1, 1.18))
-            + pressPillVisualWidth(62, 1, 1.18) / 2).toBeCloseTo(131);
+        expect(dropletVisualLeft(100, 62, pressPillVisualWidth(62, 1, PRESS_SCALE_X))
+            + pressPillVisualWidth(62, 1, PRESS_SCALE_X) / 2).toBeCloseTo(131);
         expect(dropletVisualLeft(10, 46, 46)).toBe(10);
         // 非法输入回落有限左缘，不产出 NaN 把水滴画没。
         expect(dropletVisualLeft(10, Number.NaN, 0)).toBe(10);
         expect(dropletVisualLeft(10, 46, Number.NaN)).toBe(10);
-        expect(dropletVisualLeft(Number.NaN, 46, 54.3)).toBe(0);
+        expect(dropletVisualLeft(Number.NaN, 46, 53.4)).toBe(0);
     });
 
     it('轮廓是圆形水滴：三层 border-radius 9999px（rounded-full 等价）', () => {
