@@ -14,6 +14,29 @@ const read = (relative: string) => readFileSync(
 );
 
 describe('底部液态玻璃高对比与安全区', () => {
+    it('胶囊全透明：底色 alpha 近 0、无 backdrop 模糊，明暗两支一致', () => {
+        const css = read('../../../src/components/floating-player/bottomDock.css')
+            .replace(/\/\*[\s\S]*?\*\//g, '');
+        const base = css.slice(css.indexOf('.dock-liquid-glass {'), css.indexOf('.dock-liquid-glass::before'));
+        expect(base).toMatch(/background-color: rgb\(16 18 24 \/ 0\.0[0-5]\);/);
+        expect(base).toContain('backdrop-filter: none;');
+        expect(base).not.toContain('blur(');
+
+        const lightStart = css.indexOf(":root[data-theme='light'] .dock-liquid-glass {");
+        const light = css.slice(lightStart, css.indexOf('.dock-liquid-glass--pressable', lightStart));
+        expect(light).toMatch(/background-color: rgb\(255 255 255 \/ 0\.0[0-5]\);/);
+        expect(light).not.toContain('blur(');
+
+        // sheen 渐变也不能偷偷变实；降低透明度偏好仍把底色加实。
+        expect(base).toMatch(/background-image: linear-gradient\(180deg, rgb\(255 255 255 \/ 0\.0[0-9]\), rgb\(255 255 255 \/ 0\)/);
+        const reduced = css.slice(css.indexOf('@media (prefers-reduced-transparency: reduce)'));
+        expect(reduced).toContain('background-color: rgb(16 18 24 / 0.92);');
+        expect(reduced).toContain('background-color: rgb(255 255 255 / 0.94);');
+        // 双偏好同时开时近实底要赢：reduced 块必须排在 contrast 块之后。
+        expect(css.indexOf('@media (prefers-reduced-transparency: reduce)'))
+            .toBeGreaterThan(css.indexOf('@media (prefers-contrast: more)'));
+    });
+
     it('prefers-contrast 同时加重 ::before 环与外 ring，日光用深色环', () => {
         const css = read('../../../src/components/floating-player/bottomDock.css')
             .replace(/\/\*[\s\S]*?\*\//g, '');

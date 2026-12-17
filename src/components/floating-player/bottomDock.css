@@ -172,30 +172,46 @@
    顶部标签胶囊真机停稳渲染成白（1992a64 已改 CSS 泡），底部同理以不白、不卡
    为准。思路借 ObaidQatan/liquid-glass-component-library 的悬浮 TabBar + 弹簧
    滑块与 rdev/liquid-glass-react 的镜面高光描边/边缘折射层次，参数自己写：
-   半透明底 + backdrop blur/saturate（静态值，不逐帧变）、顶部镜面 sheen、
-   ::before 一圈渐变高光描边、内阴影四边亮线模拟边缘弯折、外阴影 + 暗色
-   ring 兜底轮廓（亮/花背景下也看得清边）。形变只动 transform/opacity。
+   全透明底（alpha 近 0、无 backdrop 模糊，背景歌词直接透出来）、极淡顶部
+   sheen、::before 一圈 0.5px 渐变高光描边、内阴影四边亮线模拟边缘弯折。
+   只留极细边 + 图标文字 + 透明进度条；可读靠轻文字/图标阴影，不靠底色。
+   形变只动 transform/opacity。
    明暗跟 <html data-theme>（与 material-thick 同源，theme store 同步）。 */
 .dock-liquid-glass {
-    background-color: rgb(16 18 24 / 0.28);
-    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.03) 42%, rgb(255 255 255 / 0) 68%);
-    -webkit-backdrop-filter: blur(14px) saturate(1.5);
-    backdrop-filter: blur(14px) saturate(1.5);
-    border: 0.5px solid rgb(255 255 255 / 0.30);
-    /* 更透明后靠轻文字阴影保可读，不靠加实底色。 */
-    text-shadow: 0 1px 8px rgb(0 0 0 / 0.35);
+    background-color: rgb(16 18 24 / 0.04);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0) 42%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 0.5px solid rgb(255 255 255 / 0.35);
+    /* 全透明后靠轻文字阴影保可读，不靠加实底色。 */
+    text-shadow: 0 1px 10px rgb(0 0 0 / 0.45);
     box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.5),
-        inset 0 -1px 0 rgb(255 255 255 / 0.16),
-        inset 1px 0 0 rgb(255 255 255 / 0.14),
-        inset -1px 0 0 rgb(255 255 255 / 0.14),
-        inset 0 0 18px rgb(255 255 255 / 0.05),
-        0 0 0 1px rgb(0 0 0 / 0.22),
-        0 12px 28px -12px rgb(0 0 0 / 0.38),
-        0 3px 10px rgb(0 0 0 / 0.22);
+        inset 0 1px 0 rgb(255 255 255 / 0.35),
+        inset 0 -1px 0 rgb(255 255 255 / 0.10),
+        inset 1px 0 0 rgb(255 255 255 / 0.08),
+        inset -1px 0 0 rgb(255 255 255 / 0.08),
+        0 0 0 0.5px rgb(0 0 0 / 0.12),
+        0 8px 24px -12px rgb(0 0 0 / 0.25);
 }
 
-/* 镜面高光描边：1px 渐变环（左上最亮、右下次亮），mask 只留边框那一圈；
+/* 全透明底上按钮图标靠轻投影从歌词背景里立住（封面 img 与角标不在 button 里，不受影响）。 */
+.dock-liquid-glass button svg {
+    filter: drop-shadow(0 1px 6px rgb(0 0 0 / 0.35));
+}
+
+/* 播放键全透明圆盘：极细边 + 内亮线。特异性压过设计系统 liquid-glass 类；
+   焦点环单独留一圈，键盘 Tab 到播放键时看得见（内联 boxShadow 会盖掉它）。 */
+.dock-liquid-glass .dock-play-btn {
+    border: 0.5px solid color-mix(in srgb, currentColor 35%, transparent);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+
+.dock-liquid-glass .dock-play-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-blue, #0a84ff) 35%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+
+/* 镜面高光描边：0.5px 渐变环（左上最亮、右下次亮），mask 只留边框那一圈；
    不支持 mask-composite 的浏览器两层 mask 取并集，渐变铺满整面成雾面（不是退化为无环），
    border + 内阴影仍在；现代 Safari / Chrome 都支持 xor / exclude。 */
 .dock-liquid-glass::before {
@@ -203,30 +219,32 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    padding: 1px;
+    padding: 0.5px;
     pointer-events: none;
-    background: linear-gradient(135deg, rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.12) 38%, rgb(255 255 255 / 0.04) 62%, rgb(255 255 255 / 0.5));
+    background: linear-gradient(135deg, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.08) 38%, rgb(255 255 255 / 0.02) 62%, rgb(255 255 255 / 0.35));
     -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
     mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
     mask-composite: exclude;
 }
 
-/* 日光模式：白色系玻璃，描边靠白环 + 暗色外 ring 在亮背景上立住。 */
+/* 日光模式：同样全透明，描边靠暗色极细边 + 白色内亮线在亮背景上立住。 */
 :root[data-theme='light'] .dock-liquid-glass {
-    background-color: rgb(255 255 255 / 0.32);
-    text-shadow: 0 1px 8px rgb(255 255 255 / 0.45);
-    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.36), rgb(255 255 255 / 0.10) 42%, rgb(255 255 255 / 0) 68%);
-    border-color: rgb(255 255 255 / 0.65);
+    background-color: rgb(255 255 255 / 0.05);
+    text-shadow: 0 1px 10px rgb(255 255 255 / 0.55);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 42%);
+    border-color: rgb(0 0 0 / 0.16);
     box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 0.9),
-        inset 0 -1px 0 rgb(0 0 0 / 0.06),
-        inset 1px 0 0 rgb(255 255 255 / 0.5),
-        inset -1px 0 0 rgb(255 255 255 / 0.5),
-        inset 0 0 18px rgb(255 255 255 / 0.18),
-        0 0 0 1px rgb(0 0 0 / 0.1),
-        0 18px 40px -12px rgb(0 0 0 / 0.28),
-        0 4px 14px rgb(0 0 0 / 0.16);
+        inset 0 1px 0 rgb(255 255 255 / 0.55),
+        inset 0 -1px 0 rgb(0 0 0 / 0.05),
+        inset 1px 0 0 rgb(255 255 255 / 0.3),
+        inset -1px 0 0 rgb(255 255 255 / 0.3),
+        0 0 0 0.5px rgb(255 255 255 / 0.35),
+        0 8px 24px -12px rgb(0 0 0 / 0.18);
+}
+
+:root[data-theme='light'] .dock-liquid-glass button svg {
+    filter: drop-shadow(0 1px 6px rgb(255 255 255 / 0.5));
 }
 
 /* 按压弹簧形变（面板按钮）：只动 transform，overshoot 曲线模拟弹簧回弹；
@@ -255,25 +273,14 @@
     margin-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* 降低透明度偏好：底色加实、去掉 backdrop，文字对比度优先。 */
-@media (prefers-reduced-transparency: reduce) {
-    .dock-liquid-glass {
-        background-color: rgb(16 18 24 / 0.92);
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-    }
-
-    :root[data-theme='light'] .dock-liquid-glass {
-        background-color: rgb(255 255 255 / 0.94);
-    }
-}
-
 /* 高对比偏好：只改 border-color 没用——::before 的高光环贴在 border 内侧，
    轮廓实际由那圈环和 box-shadow 的外 ring 决定。所以三处一起加重：
    border、::before 渐变环、box-shadow 外 ring（1px 淡 ring 换 2px 实 ring）；
    日光模式环换深色，亮背景上也立得住。 */
 @media (prefers-contrast: more) {
     .dock-liquid-glass {
+        /* 全透明后高对比要把底色加回来，文字对比不只靠阴影。 */
+        background-color: rgb(16 18 24 / 0.6);
         border-color: rgb(255 255 255 / 0.85);
         box-shadow:
             inset 0 1px 0 rgb(255 255 255 / 0.75),
@@ -291,6 +298,7 @@
     }
 
     :root[data-theme='light'] .dock-liquid-glass {
+        background-color: rgb(255 255 255 / 0.7);
         border-color: rgb(0 0 0 / 0.55);
         box-shadow:
             inset 0 1px 0 rgb(255 255 255 / 0.95),
@@ -305,6 +313,25 @@
 
     :root[data-theme='light'] .dock-liquid-glass::before {
         background: linear-gradient(135deg, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.2) 38%, rgb(0 0 0 / 0.1) 62%, rgb(0 0 0 / 0.42));
+    }
+
+    .dock-liquid-glass .dock-play-btn {
+        border-color: color-mix(in srgb, currentColor 70%, transparent);
+    }
+}
+
+/* 降低透明度偏好：底色加实、去掉 backdrop，文字对比度优先。
+   放在高对比块之后：两个偏好同时开时，近实底（0.92/0.94）要赢过
+   高对比的半实底（0.6/0.7），同特异性靠顺序决定。 */
+@media (prefers-reduced-transparency: reduce) {
+    .dock-liquid-glass {
+        background-color: rgb(16 18 24 / 0.92);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    :root[data-theme='light'] .dock-liquid-glass {
+        background-color: rgb(255 255 255 / 0.94);
     }
 }
 
