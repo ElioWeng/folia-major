@@ -33,6 +33,8 @@ interface ProgressBarProps {
     variant?: 'default' | 'line';
     /** False for a bar that is not the song on screen (the chorus tick belongs to the lyrics shown), and for the bottom player's minimal line, which carries no tick at all. */
     chorusMarker?: boolean;
+    /** Bottom player's glass bar: track, fill and thumb are transparent glass (hairline edge + specular highlight), never solid. */
+    glass?: boolean;
 }
 
 
@@ -57,6 +59,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
     collapsed = false,
     variant = 'default',
     chorusMarker = true,
+    glass = false,
 }) => {
     const isLine = variant === 'line';
     const progressRef = useRef<HTMLDivElement>(null);
@@ -216,12 +219,12 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
             </span>
 
             <div
-                className={`relative flex-1 flex items-center group bg-[var(--folium-progress-track)] h-[3px] ${edgeStyle === 'rounded' ? 'rounded-sm md:rounded-full' : ''} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                className={`relative flex-1 flex items-center group h-[3px] ${glass ? 'progress-glass-track' : 'bg-[var(--folium-progress-track)]'} ${edgeStyle === 'rounded' ? 'rounded-sm md:rounded-full' : ''} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
                 data-folium-part="progress.track"
             >
                 <div
                     ref={progressRef}
-                    className={`absolute top-0 left-0 h-full pointer-events-none bg-[var(--folium-progress-fill)] ${edgeStyle === 'rounded' ? 'rounded-sm md:rounded-full' : ''}`}
+                    className={`absolute top-0 left-0 h-full pointer-events-none ${glass ? 'progress-glass-fill' : 'bg-[var(--folium-progress-fill)]'} ${edgeStyle === 'rounded' ? 'rounded-sm md:rounded-full' : ''}`}
                     data-folium-part="progress.fill"
                     style={{
                         width: '100%',
@@ -246,7 +249,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
                     style={{ transform: 'translateX(0%)', willChange: 'transform' }}
                 >
                     <div
-                        className={`absolute top-1/2 left-0 w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--folium-progress-fill)] ${isLine ? 'opacity-0' : 'opacity-100'}`}
+                        className={`absolute top-1/2 left-0 w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full ${glass ? 'progress-glass-thumb' : 'bg-[var(--folium-progress-fill)]'} ${isLine ? 'opacity-0' : 'opacity-100'}`}
                         data-folium-part="progress.thumb"
                     />
                 </div>

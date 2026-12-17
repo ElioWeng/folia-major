@@ -836,14 +836,14 @@ const FloatingPlayerControls: React.FC<FloatingPlayerControlsProps> = ({
                             touchAction: isPositioning ? 'none' : undefined,
                             borderRadius: isCompact ? COMPACT_CAPSULE_RADIUS_PX : undefined,
                             // 多出快捷行那一截的高度（grow 从这里往上展开）：手指 44 一格，鼠标 32，加分隔线和间距。
-                            '--compact-quick-h': showTouchQuickActions ? '65px' : '53px',
+                            '--compact-quick-h': showTouchQuickActions ? '55px' : '43px',
                         } as React.CSSProperties}
                         className={`shadow-2xl overflow-hidden relative transition-colors duration-300
                             ${isPositioning ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}
                             ${isCompact
                                 // 紧凑档收起和展开同一个宽度、同一个圆角（展开是圆角卡片，不是更高的胶囊），内边距交给里面的排布。
                                 ? `compact-capsule w-full ${glassBgExpanded}`
-                                : `rounded-full ${showExpanded ? `p-3 ${glassBgExpanded} w-full` : `px-4 py-2 ${glassBgCollapsed} ${COLLAPSED_WIDTH_CLASS}`}`}`}
+                                : `rounded-full ${showExpanded ? `p-2 ${glassBgExpanded} w-full` : `px-4 py-2 ${glassBgCollapsed} ${COLLAPSED_WIDTH_CLASS}`}`}`}
                     >
                         <motion.div
                             layout
@@ -1045,6 +1045,7 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
             trackColor={trackColor}
             disabled={controlsDisabled}
             chorusMarker={false}
+            glass
         />
     );
 
@@ -1179,6 +1180,7 @@ const CollapsedView: React.FC<CollapsedViewProps> = ({
                     disabled={controlsDisabled}
                     collapsed
                     chorusMarker={false}
+                    glass
                 />
             </div>
         </div>

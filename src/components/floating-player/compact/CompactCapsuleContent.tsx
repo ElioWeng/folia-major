@@ -116,6 +116,7 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
             collapsed={collapsed}
             variant={variant === 'line' ? 'line' : 'default'}
             chorusMarker={false}
+            glass
         />
     );
 

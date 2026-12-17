@@ -212,10 +212,10 @@ export const CompactExpandedView: React.FC<CompactExpandedViewProps> = ({
     playButton,
     hasCompanion,
 }) => (
-    <div className={`flex w-full flex-col gap-3 px-1 pb-1 ${quickRow ? 'pt-2' : 'pt-3.5'}`} data-compact-capsule="expanded">
+    <div className={`flex w-full flex-col gap-1.5 px-1 pb-1 ${quickRow ? 'pt-1' : 'pt-1.5'}`} data-compact-capsule="expanded">
         {/* compact-reveal：随裁切淡入、上浮（bottomDock.css）；快捷行单独长出来时只有它动。 */}
         {quickRow && (
-            <div className="compact-reveal compact-reveal-quick border-b border-current/10 px-1 pb-2">
+            <div className="compact-reveal compact-reveal-quick border-b border-current/10 px-1 pb-1.5">
                 {quickRow}
             </div>
         )}
