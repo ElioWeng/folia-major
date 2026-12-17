@@ -194,6 +194,70 @@ describe('findAggregateFullTrack', () => {
         expect(directSearches).toBeGreaterThan(2);
     });
 
+    it('retries the lookup once when every route fails outright', async () => {
+        // The aggregate front answers 403/521 transiently: one refused round
+        // used to settle the play on the trial.
+        let round = 0;
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.includes('types=search') && url.includes('source=netease')
+                && url.startsWith('https://music-api.gdstudio.xyz')) {
+                round += 1;
+            }
+            if (round <= 1) return new Response('Just a moment...', { status: 403 });
+            return new Response(JSON.stringify(
+                url.includes('types=search')
+                    ? (url.includes('source=netease')
+                        ? [{ id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                        : [])
+                    : { url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921 },
+            ), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+        expect(match?.providerId).toBe('aggregate-netease');
+        expect(round).toBe(2);
+    });
+
+    it('does not retry a plain no-match answer', async () => {
+        let searches = 0;
+        vi.stubGlobal('fetch', vi.fn(async () => {
+            searches += 1;
+            return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
+        // Two sources, each direct then proxy: one round only.
+        expect(searches).toBe(4);
+    });
+
+    it('lets the proxy join while the direct route hangs, instead of stacking timeouts', async () => {
+        vi.useFakeTimers();
+        try {
+            vi.stubGlobal('fetch', vi.fn((url: string, init?: { signal?: AbortSignal }) => {
+                if (url.startsWith('https://music-api.gdstudio.xyz')) {
+                    return new Promise<Response>((_resolve, reject) => {
+                        init?.signal?.addEventListener('abort', () => {
+                            reject(new DOMException('aborted', 'AbortError'));
+                        }, { once: true });
+                    });
+                }
+                return Promise.resolve(new Response(JSON.stringify(
+                    url.includes('types=search')
+                        ? [{ id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                        : { url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921 },
+                ), { status: 200, headers: { 'content-type': 'application/json' } }));
+            }));
+
+            const pending = findAggregateFullTrack(wanted);
+            // Past the stagger the proxy is in the race and answers while the
+            // direct route is still hanging (search, then the probe likewise).
+            await vi.advanceTimersByTimeAsync(3_500);
+            await expect(pending).resolves.toMatchObject({ providerId: 'aggregate-netease' });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('aborts in-flight requests when the caller cancels, without trying the proxy', async () => {
         const calls: string[] = [];
         vi.stubGlobal('fetch', vi.fn((url: string, init?: { signal?: AbortSignal }) => {

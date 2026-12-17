@@ -73,6 +73,28 @@ export const getOnlineLyricsSourceLabel = (state: OnlineLyricsState | null | und
     state?.lyricsSource === 'imported' ? 'imported' : 'online';
 
 /**
+ * A stored override the automatic pick settled for, timed by line only: not a
+ * choice the listener made, so it must not end the search. The first play of
+ * a song could save such lines while the word-by-word source timed out (its
+ * search alone measured 3.6 s, past the cap of the day), and with the stored
+ * override blocking every later auto-match the song kept those lines - for
+ * one song ~0.65 s ahead of the vocal, the reported "lyrics run fast"
+ * (2026-12-17) - even after the caps were widened. Such a state is shown
+ * while the pick runs again and is replaced the moment a word-by-word lyric
+ * lands. A hand-picked match, a word-by-word result and a pure-music verdict
+ * are settled answers and never re-searched.
+ */
+export const isAutoMatchedLineOnlyOverride = (
+    state: OnlineLyricsState | null | undefined,
+): boolean => Boolean(
+    state?.hasOnlineOverride
+    && !state.onlineOverrideChosenByHand
+    && !state.matchedIsPureMusic
+    && state.onlineOverrideLyrics
+    && !state.onlineOverrideLyrics.isWordByWord,
+);
+
+/**
  * The state to store once auto-match has concluded a track simply has no lyrics.
  *
  * "Every source agrees this one is instrumental" is an ANSWER and has to be persisted like any

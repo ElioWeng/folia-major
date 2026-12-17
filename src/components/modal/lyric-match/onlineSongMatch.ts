@@ -31,6 +31,8 @@ export const saveOnlineLyricMatch = async (
         importedLyricsName: previousState?.importedLyricsName ?? null,
         hasOnlineOverride: true,
         onlineOverrideLyrics: processed.lyrics,
+        // Picked by hand: settled, never re-searched for a word-by-word upgrade.
+        onlineOverrideChosenByHand: true,
         matchedSongId: selectedResult.id,
         matchedIsPureMusic: processed.isPureMusic,
         matchedLyricsSource: source,

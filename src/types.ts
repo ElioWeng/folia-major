@@ -1411,6 +1411,12 @@ export interface OnlineLyricsState {
   importedLyricsName?: string | null;
   hasOnlineOverride?: boolean;
   onlineOverrideLyrics?: LyricData | null;
+  // True only where the listener picked this match by hand. An automatic pick
+  // leaves it unset/false, so a line-only automatic result can be upgraded to
+  // a word-by-word lyric on a later play instead of locking the song to the
+  // first (possibly mistimed) lines forever. States stored before this field
+  // existed have none and read as automatic.
+  onlineOverrideChosenByHand?: boolean;
   matchedSongId?: MediaId;
   matchedIsPureMusic?: boolean;
   matchedLyricsSource?: LyricProviderSource;

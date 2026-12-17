@@ -12,7 +12,7 @@ import { autoMatchBestLyric } from '../utils/lyrics/autoMatchBestLyric';
 import { getTitlePrefixArtist } from '../utils/lyrics/searchQuery';
 import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
 import { settlesOnOwnWordTiming } from '../utils/lyrics/ownWordTiming';
-import { loadOnlineLyricsState, markOnlineLyricsPureMusic, resolveOnlineLyrics, saveOnlineLyricsState } from '../utils/onlineLyricsState';
+import { isAutoMatchedLineOnlyOverride, loadOnlineLyricsState, markOnlineLyricsPureMusic, resolveOnlineLyrics, saveOnlineLyricsState } from '../utils/onlineLyricsState';
 import type { AudioQualityPreference, MediaId } from '../types/onlineMusic';
 import { OnlineProviderError } from '../types/onlineMusic';
 import { getPlaybackSongKey, getPlaybackSourceRef, resolveNavidromePlaybackCarrier } from '../utils/appPlaybackGuards';
@@ -431,7 +431,7 @@ const prefetchSong = async (
                     lyrics: parsedLyrics,
                     keepOwn: settingsLyricSettings.keepProviderWordTiming,
                 }, preferredSource);
-                const shouldAutoMatch = autoUseBest && !onlineLyricsState?.hasOnlineOverride && !keepsOwnWordTiming;
+                const shouldAutoMatch = autoUseBest && (!onlineLyricsState?.hasOnlineOverride || isAutoMatchedLineOnlyOverride(onlineLyricsState)) && !keepsOwnWordTiming;
 
                 if (shouldAutoMatch) {
                     try {
@@ -468,6 +468,7 @@ const prefetchSong = async (
                                 matchedSongId: bestMatch.id,
                                 hasOnlineOverride: true,
                                 onlineOverrideLyrics: bestMatch.lyrics,
+                                onlineOverrideChosenByHand: false,
                                 matchedLyricsSource: bestMatch.source,
                                 matchedLyricsProviderPlatform: bestMatch.matchedLyricsProviderPlatform,
                             };

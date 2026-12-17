@@ -3,7 +3,7 @@ import { saveToCache } from './db';
 import { PrefetchedSongData, isUrlValid, updatePrefetchedAudioUrl } from './prefetchService';
 import { isPureMusicLyricText } from '../utils/lyrics/pureMusic';
 import { readCachedPlaybackLyrics } from './onlineMusic/cachedPlaybackLyrics';
-import { loadOnlineLyricsState, markOnlineLyricsPureMusic, resolveOnlineLyrics, resolveOnlineLyricsPureMusic, saveOnlineLyricsState } from '../utils/onlineLyricsState';
+import { isAutoMatchedLineOnlyOverride, loadOnlineLyricsState, markOnlineLyricsPureMusic, resolveOnlineLyrics, resolveOnlineLyricsPureMusic, saveOnlineLyricsState } from '../utils/onlineLyricsState';
 import { autoMatchBestLyric } from '../utils/lyrics/autoMatchBestLyric';
 import { isStructuralVersionTitle } from '../utils/lyrics/matchScore';
 import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
@@ -219,7 +219,14 @@ export async function loadOnlineSongAudioSource(
     // aborted, not left running to write a late copy over whatever the cache
     // gained meanwhile; the same abort fires on a song change and the moment
     // the own provider's whole track wins.
-    const AGGREGATE_WAIT_CAP_MS = 8_000;
+    // 12 s, up from 8: on a slow phone network the aggregate search and probe
+    // (each route raced staggered, one retry on a route failure) regularly
+    // needed longer than 8 s from the lookup's start, and the cap settling
+    // the play on the trial was the reported "still a trial" (2026-12-17).
+    // The lookup runs parallel with the own provider, and a ready copy still
+    // starts at the early-take grace below, so the longer cap is only paid
+    // where the alternative is the trial itself.
+    const AGGREGATE_WAIT_CAP_MS = 12_000;
     const AGGREGATE_EARLY_TAKE_MS = 4_000;
     const prefetchedUsable = Boolean(
         prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB'
@@ -597,8 +604,12 @@ export async function loadOnlineSongLyrics(
     const cachedLyrics = await readCachedPlaybackLyrics(song, { refresh: !initialSettingsLyricSettings.autoUseBestLyric });
     if (!isCurrent()) return;
     const preferredCachedLyrics = resolveOnlineLyrics(onlineLyricsState, cachedLyrics);
+    // An automatic line-only override is not authoritative: it is what an
+    // earlier pick settled for, and the pick runs again below so a
+    // word-by-word lyric can replace it (isAutoMatchedLineOnlyOverride).
+    const autoLineOnlyOverride = isAutoMatchedLineOnlyOverride(onlineLyricsState);
     const hasAuthoritativeLyricsSelection = onlineLyricsState?.lyricsSource === 'imported'
-        || Boolean(onlineLyricsState?.hasOnlineOverride);
+        || (Boolean(onlineLyricsState?.hasOnlineOverride) && !autoLineOnlyOverride);
     // A platform whose own word timing is kept as it is (`prefersOwnWordByWord`) is not searched
     // for another source when it is also the preferred one: the automatic pick would replace the
     // timing the song actually has. Any other preferred source is still asked (issue #1127).
@@ -632,7 +643,7 @@ export async function loadOnlineSongLyrics(
         const effectiveLyrics = preferredPrefetchedLyrics ?? prefetched.lyrics;
 
   const settingsLyricSettings = useLyricSettingsStore.getState();
-        const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && !onlineLyricsState?.hasOnlineOverride
+        const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
             && !keepsOwnWordByWord(effectiveLyrics);
 
         if (!shouldAutoMatch) {
@@ -697,7 +708,7 @@ export async function loadOnlineSongLyrics(
     let finalState = onlineLyricsState;
 
   const settingsLyricSettings = useLyricSettingsStore.getState();
-    const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && !onlineLyricsState?.hasOnlineOverride
+    const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
         && !keepsOwnWordByWord(parsedLyrics);
 
     // A DJ/remix/version track is only ever served a lyric timed to its own version. Its own
@@ -758,6 +769,7 @@ export async function loadOnlineSongLyrics(
                     matchedSongId: bestMatch.id,
                     hasOnlineOverride: true,
                     onlineOverrideLyrics: bestMatch.lyrics,
+                    onlineOverrideChosenByHand: false,
                     matchedLyricsSource: bestMatch.source,
                     matchedLyricsProviderPlatform: bestMatch.matchedLyricsProviderPlatform,
                 };

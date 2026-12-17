@@ -13,7 +13,7 @@ const isUrlValidMock = vi.hoisted(() => vi.fn(() => true));
 const isPreviewAudioSourceMock: Mock<(url: string) => boolean> = vi.hoisted(() => vi.fn(() => false));
 const markAudioSourceAsWholeMock = vi.hoisted(() => vi.fn());
 const rescueMock = vi.hoisted(() => vi.fn(async (): Promise<CrossSourceAudioMatch | null> => null));
-const aggregateMock = vi.hoisted(() => vi.fn(async (_input?: unknown, _signal?: AbortSignal): Promise<unknown> => null));
+const aggregateMock = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
 const updatePrefetchedAudioUrlMock = vi.hoisted(() => vi.fn());
 const lyricSettings = vi.hoisted(() => ({
     autoUseBestLyric: true,
@@ -690,6 +690,61 @@ describe('online QQ lyric candidate plumbing', () => {
         finishAutoMatch();
         await pending;
     });
+
+    // A line-only override an earlier automatic pick settled for (the
+    // word-by-word source timed out that day) must not lock the song to
+    // those lines: the pick runs again and a word-by-word lyric replaces
+    // them. This was the reported "lyrics run fast" surviving the timeout
+    // widening - the stored lines sat ~0.65 s ahead of the vocal.
+    it('re-searches an automatic line-only override and upgrades it to word-by-word', async () => {
+        const lineOnly = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'line', words: [] }],
+            isWordByWord: false,
+        };
+        const wordLevel = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'line', words: [{ text: 'line', startTime: 0, endTime: 1 }] }],
+            isWordByWord: true,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: lineOnly,
+            matchedLyricsSource: 'kugou',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: lineOnly, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue({ lyrics: wordLevel, source: 'qq', id: 201, song });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(autoMatchMock).toHaveBeenCalled();
+        expect(onLyrics).toHaveBeenLastCalledWith(wordLevel);
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(song, expect.objectContaining({
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: wordLevel,
+            onlineOverrideChosenByHand: false,
+        }));
+    });
+
+    it('never re-searches a line-only match the listener picked by hand', async () => {
+        const lineOnly = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'line', words: [] }],
+            isWordByWord: false,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: lineOnly,
+            onlineOverrideChosenByHand: true,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: lineOnly, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue(null);
+
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics: vi.fn(), onDone: vi.fn() });
+
+        expect(autoMatchMock).not.toHaveBeenCalled();
+    });
 });
 
 describe('a song whose provider has no lyrics of its own', () => {
@@ -1003,7 +1058,7 @@ describe('aggregate anonymous fallback', () => {
             });
             sourceMock.mockResolvedValue({ url: 'https://audio.test/trial.mp3', fetchedAt: 1, quality: 'high', preview: true });
             const pending = loadOnlineSongAudioSource(aggSong, 'high', null);
-            await vi.advanceTimersByTimeAsync(8_000);
+            await vi.advanceTimersByTimeAsync(12_000);
             // The trial stands for this play: it never sounds, then jumps.
             await expect(pending).resolves.toEqual({
                 kind: 'ok', audioSrc: 'https://audio.test/trial.mp3', preview: true,

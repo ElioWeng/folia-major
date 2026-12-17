@@ -51,14 +51,25 @@ interface AggregateCandidate {
 const AGGREGATE_SOURCES = ['netease', 'joox'] as const;
 
 const SEARCH_COUNT = 8;
-const DIRECT_TIMEOUT_MS = 3_000;
-const PROXY_TIMEOUT_MS = 5_000;
-// After a direct failure the proxy route is remembered for a while, so the
-// probe does not pay the direct timeout a second time within one rescue.
-let directRouteDownUntil = 0;
+// A slow phone network needs longer than the old 3 s direct cap: cutting the
+// direct route there and remembering it as down for five minutes sent every
+// later probe in the rescue to the Cloudflare-challenged proxy alone, and the
+// trial played (reported 2026-12-17). The routes now race staggered instead
+// (fetchJson), so a generous per-route cap costs no serial waiting.
+const DIRECT_TIMEOUT_MS = 5_000;
+const PROXY_TIMEOUT_MS = 6_000;
+// How long the direct route gets alone before the proxy joins the race. Long
+// enough that a healthy direct answer (the common case) never pays for a
+// proxy request, short enough that a hanging direct route does not stack its
+// whole timeout in front of the proxy's.
+const PROXY_STAGGER_MS = 1_500;
+// One retry of the whole lookup when a route failed outright (a 403/521 from
+// the aggregate's front is often transient): the wait cap in the caller still
+// bounds the total, and a plain no-match answer is never retried.
+const RETRY_DELAY_MS = 800;
 
-/** Forgets a remembered direct-route failure. Tests use it to start each case with the route up. */
-export const resetAggregateDirectRoute = (): void => { directRouteDownUntil = 0; };
+/** Kept for callers that reset route state between lookups; routes are raced per query now, nothing is remembered. */
+export const resetAggregateDirectRoute = (): void => { };
 
 // A trial clip is never longer than about a minute; a whole song estimate must clear
 // this floor and agree with the stated duration (when known) within the tolerance.
@@ -186,36 +197,101 @@ const isEmptyPayload = (data: unknown): boolean =>
 // Browser-direct first: the aggregate's Cloudflare front lets a phone browser
 // through but challenges the serverless proxy's egress IP (403 challenge page),
 // so the proxy-only route silently returned nothing on a real phone. The proxy
-// stays as fallback for networks where the aggregate host itself is unreachable
-// or answers empty; a direct transport failure is remembered so later probes in
-// the same rescue go straight to the proxy instead of paying the direct timeout
-// again. An empty payload is a valid answer (no such song / no address), not a
-// dead route: it still earns the proxy one try for this query, but it never
-// poisons the direct route for the next five minutes.
+// stays as the second route for networks where the aggregate host itself is
+// unreachable or answers empty. The routes race staggered: the direct route
+// gets PROXY_STAGGER_MS alone, then the proxy joins and the first usable
+// (non-empty) answer wins, the loser aborted. Serially, a hanging direct
+// route stacked its whole timeout in front of the proxy's, and search plus
+// probe together outran the caller's wait cap, so the trial played even
+// though a route would have answered (reported 2026-12-17). A direct failure
+// is not remembered either: one slow answer used to poison the route for
+// five minutes, sending every later probe to the challenged proxy alone.
+// Null means every route failed outright; an empty payload is a valid answer
+// (no such song / no address) and is returned as itself, so the caller can
+// tell a dead route (worth one retry) from a plain no-match (not).
 const fetchJson = async (query: string, signal?: AbortSignal): Promise<unknown> => {
-    if (Date.now() >= directRouteDownUntil) {
-        const direct = await fetchJsonOnce(
-            `https://music-api.gdstudio.xyz/api.php?${query}`, DIRECT_TIMEOUT_MS, 'direct', signal,
-        );
-        if (direct !== null && !isEmptyPayload(direct)) return direct;
-        if (direct === null) {
-            directRouteDownUntil = Date.now() + 5 * 60_000;
-            console.log('[AggregateFallback] Direct route down; using the proxy route');
-        }
+    throwIfAborted(signal);
+    const routes = [
+        { url: `https://music-api.gdstudio.xyz/api.php?${query}`, timeoutMs: DIRECT_TIMEOUT_MS, name: 'direct' },
+        { url: `/api/music-data/gd?${query}`, timeoutMs: PROXY_TIMEOUT_MS, name: 'proxy' },
+    ];
+    const controllers = routes.map(() => new AbortController());
+    const onAbort = () => controllers.forEach(controller => controller.abort());
+    signal?.addEventListener('abort', onAbort, { once: true });
+    let emptyAnswer: unknown = null;
+    try {
+        return await new Promise<unknown>((resolve, reject) => {
+            let started = 0;
+            let settled = 0;
+            let done = false;
+            let staggerTimer: ReturnType<typeof setTimeout> | null = null;
+            const finish = (value: unknown) => {
+                if (done) return;
+                done = true;
+                if (staggerTimer !== null) clearTimeout(staggerTimer);
+                controllers.forEach(controller => controller.abort());
+                resolve(value);
+            };
+            const startRoute = (index: number) => {
+                started += 1;
+                const route = routes[index];
+                void fetchJsonOnce(route.url, route.timeoutMs, route.name, controllers[index].signal)
+                    .then(value => {
+                        if (done) return;
+                        if (signal?.aborted) {
+                            done = true;
+                            reject(abortError(signal));
+                            return;
+                        }
+                        if (value !== null && !isEmptyPayload(value)) {
+                            finish(value);
+                            return;
+                        }
+                        if (value !== null) emptyAnswer = value;
+                        settled += 1;
+                        // The direct route answered unusably before the stagger
+                        // fired: the proxy starts now, not after the stagger.
+                        if (started < routes.length) {
+                            if (staggerTimer !== null) clearTimeout(staggerTimer);
+                            staggerTimer = null;
+                            startRoute(started);
+                        } else if (settled >= routes.length) {
+                            finish(emptyAnswer);
+                        }
+                    }, () => {
+                        // fetchJsonOnce throws only on abort; a caller abort
+                        // rejects the whole query, a loser abort is ignored.
+                        if (done) return;
+                        if (signal?.aborted) {
+                            done = true;
+                            reject(abortError(signal));
+                        }
+                    });
+            };
+            startRoute(0);
+            staggerTimer = setTimeout(() => {
+                staggerTimer = null;
+                if (!done && started < routes.length) startRoute(started);
+            }, PROXY_STAGGER_MS);
+        });
+    } finally {
+        signal?.removeEventListener('abort', onAbort);
     }
-    return fetchJsonOnce(`/api/music-data/gd?${query}`, PROXY_TIMEOUT_MS, 'proxy', signal);
 };
 
+// Null where every route failed outright (worth the lookup's one retry);
+// an empty list is a real answer: no candidates for this source.
 const searchAggregate = async (
     source: string,
     wanted: AggregateFallbackInput,
     signal?: AbortSignal,
-): Promise<AggregateCandidate[]> => {
+): Promise<AggregateCandidate[] | null> => {
     const query = `${wanted.title} ${wanted.artist}`.trim();
     const data = await fetchJson(
         `types=search&source=${source}&count=${SEARCH_COUNT}&name=${encodeURIComponent(query)}`,
         signal,
     );
+    if (data === null) return null;
     if (!Array.isArray(data)) return [];
     return data.flatMap((item): AggregateCandidate[] => {
         if (!item || typeof item!== 'object') return [];
@@ -233,17 +309,20 @@ const searchAggregate = async (
     });
 };
 
+// 'route-failed' where every route failed outright (worth the lookup's one
+// retry); null is a real answer that does not qualify as the whole song.
 const probeAggregate = async (
     candidate: AggregateCandidate,
     wanted: AggregateFallbackInput,
     score: number,
     signal?: AbortSignal,
-): Promise<AggregateFallbackMatch | null> => {
+): Promise<AggregateFallbackMatch | null | 'route-failed'> => {
     const data = await fetchJson(
         `types=url&source=${candidate.source}&br=320&id=${encodeURIComponent(candidate.id)}`,
         signal,
     );
-    if (!data || typeof data!== 'object') return null;
+    if (data === null) return 'route-failed';
+    if (typeof data!== 'object') return null;
     const row = data as Record<string, unknown>;
     const audioUrl = typeof row.url === 'string'? row.url: '';
     if (!/^https:\/\//.test(audioUrl)) return null;
@@ -264,23 +343,32 @@ const probeAggregate = async (
 // source, so one source's crowd cannot push the other's only match out of the
 // pool), probe them best-first. Sequential within a source: probing all six at
 // once would multiply requests for a race whose first qualified answer ends it.
+interface SourceOutcome {
+    match: AggregateFallbackMatch | null;
+    /** A route failed outright somewhere in this pipeline, so a retry may answer. */
+    routeFailed: boolean;
+}
+
 const findInSource = async (
     source: string,
     wanted: AggregateFallbackInput,
     signal: AbortSignal,
-): Promise<AggregateFallbackMatch | null> => {
+): Promise<SourceOutcome> => {
     const candidates = await searchAggregate(source, wanted, signal);
+    if (candidates === null) return { match: null, routeFailed: true };
     const eligible = candidates
         .map(candidate => ({ candidate, score: scoreAggregateCandidate(wanted, candidate)}))
         .filter(item => item.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, 3);
+    let routeFailed = false;
     for (const { candidate, score} of eligible) {
         throwIfAborted(signal);
         const match = await probeAggregate(candidate, wanted, score, signal);
-        if (match) return match;
+        if (match === 'route-failed') routeFailed = true;
+        else if (match) return { match, routeFailed };
     }
-    return null;
+    return { match: null, routeFailed };
 };
 
 /**
@@ -301,36 +389,58 @@ export const findAggregateFullTrack = async (
 ): Promise<AggregateFallbackMatch | null> => {
     if (!wanted.title.trim() || !wanted.artist.trim()) return null;
     if (signal?.aborted) return null;
-    const controller = new AbortController();
-    const onAbort = () => controller.abort();
-    signal?.addEventListener('abort', onAbort, { once: true });
-    try {
-        const pipelines = AGGREGATE_SOURCES.map(source => findInSource(source, wanted, controller.signal));
-        // First qualified copy wins; a pipeline answering null only retires
-        // itself. Each pipeline's rejection is folded to null here so the
-        // aborted loser never surfaces as an unhandled rejection.
-        const winner = await new Promise<AggregateFallbackMatch | null>(resolve => {
-            let remaining = pipelines.length;
-            for (const pipeline of pipelines) {
-                void pipeline.then(match => {
-                    if (match) resolve(match);
-                    else if (--remaining === 0) resolve(null);
-                }, () => {
-                    if (--remaining === 0) resolve(null);
-                });
+    // One round of both pipelines. A round that ends with a route failure and
+    // no copy is run once more (RETRY_DELAY_MS): the aggregate's front answers
+    // 403/521 transiently, and a single refused round used to settle the play
+    // on the trial. A plain no-match answer is not retried.
+    for (let round = 0; round < 2; round += 1) {
+        if (round > 0) {
+            await new Promise<void>(resolve => {
+                const timer = setTimeout(resolve, RETRY_DELAY_MS);
+                signal?.addEventListener('abort', () => {
+                    clearTimeout(timer);
+                    resolve();
+                }, { once: true });
+            });
+            if (signal?.aborted) return null;
+            console.log(`[AggregateFallback] Retrying the whole-copy lookup for "${wanted.title}" after a route failure`);
+        }
+        const controller = new AbortController();
+        const onAbort = () => controller.abort();
+        signal?.addEventListener('abort', onAbort, { once: true });
+        try {
+            const pipelines = AGGREGATE_SOURCES.map(source => findInSource(source, wanted, controller.signal));
+            // First qualified copy wins; a pipeline answering no copy only
+            // retires itself. Each pipeline's rejection is folded here so the
+            // aborted loser never surfaces as an unhandled rejection.
+            const outcome = await new Promise<SourceOutcome>(resolve => {
+                let remaining = pipelines.length;
+                let routeFailed = false;
+                const retire = (failed: boolean) => {
+                    routeFailed = routeFailed || failed;
+                    if (--remaining === 0) resolve({ match: null, routeFailed });
+                };
+                for (const pipeline of pipelines) {
+                    void pipeline.then(result => {
+                        if (result.match) resolve(result);
+                        else retire(result.routeFailed);
+                    }, () => retire(false));
+                }
+            });
+            if (outcome.match) {
+                console.log(`[AggregateFallback] Whole copy of "${wanted.title}" from ${outcome.match.providerId} (score ${outcome.match.score}, ~${outcome.match.estimatedSeconds}s)`);
+                return outcome.match;
             }
-        });
-        if (winner) {
-            console.log(`[AggregateFallback] Whole copy of "${wanted.title}" from ${winner.providerId} (score ${winner.score}, ~${winner.estimatedSeconds}s)`);
-            return winner;
+            if (!outcome.routeFailed || signal?.aborted) break;
+        } finally {
+            // Winner, no copy, or the caller aborted: nothing from this
+            // round keeps fetching into the next one.
+            controller.abort();
+            signal?.removeEventListener('abort', onAbort);
         }
-        if (!signal?.aborted) {
-            console.log(`[AggregateFallback] No anonymous whole copy for "${wanted.title}" by ${wanted.artist}`);
-        }
-        return null;
-    } finally {
-        // Winner, no copy, or the caller aborted: nothing keeps fetching.
-        controller.abort();
-        signal?.removeEventListener('abort', onAbort);
     }
+    if (!signal?.aborted) {
+        console.log(`[AggregateFallback] No anonymous whole copy for "${wanted.title}" by ${wanted.artist}`);
+    }
+    return null;
 };
