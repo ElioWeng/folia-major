@@ -20,9 +20,16 @@
 // Settlement does not wait for `playing` alone: a seek that lands in the buffer
 // and a single-track loop wrap can fire `seeking` -> `seeked` with no `waiting`
 // and no fresh `playing`, and a pending anchor held past those would freeze the
-// lyric clock at the target. So `seeked` settles too, but only once the element
-// has future data (readyState >= HAVE_FUTURE_DATA): a `seeked` that arrives
-// while the fetch is still silent leaves the anchor pending for `playing`.
+// lyric clock at the target. So `seeked` settles too, but only when nothing says
+// a fetch is still silent: the element has future data (readyState >=
+// HAVE_FUTURE_DATA), some of it buffered ahead of the position, and no `waiting`
+// has fired for this stall. That last condition is the one that bites on a real
+// device (reported 2026-12-17, lyrics still fast after a backward seek): the
+// order seeking -> waiting -> seeked -> playing, with readyState never dropping
+// below HAVE_FUTURE_DATA, settled the anchor at `seeked` with ~no advance
+// measured, and the silent advance after it was never corrected - `playing`
+// found no anchor left to settle. A `waiting` already seen means the stall is
+// real, so only `playing` (or the expiry below) settles it.
 //
 // A pending anchor also cannot hold forever. It expires after
 // PENDING_TIMEOUT_MS of wall time, or once the element clock has advanced
@@ -48,6 +55,8 @@ const MAX_DRIFT_SEC = 12;
 const PENDING_TIMEOUT_MS = 12_000;
 /** HAVE_FUTURE_DATA: a `seeked` at or past this readyState can settle the anchor. */
 const READY_FUTURE_DATA = 3;
+/** Buffered data past the position below this is a range edge, not data in hand. */
+const BUFFERED_AHEAD_EPSILON_SEC = 0.25;
 /** A frame-to-frame step back past this is a jump (loop wrap, a seek whose events are still queued). */
 const JUMP_SEC = 2;
 
@@ -58,10 +67,12 @@ export interface SeekStallClock {
     noteWaiting: (src: string, timeSec: number, nowMs?: number) => void;
     /**
      * The seek finished at element position `timeSec`. Settles the anchor only when
-     * `readyState` says future data is in hand; still fetching, the anchor stays
-     * pending for `playing` (or the expiry in `correct`).
+     * future data is in hand (`readyState`, and `bufferedAheadSec` of it buffered
+     * past the position when the caller can read the ranges) and no `waiting` has
+     * fired for this stall; still fetching, the anchor stays pending for `playing`
+     * (or the expiry in `correct`).
      */
-    noteSeeked: (src: string, timeSec: number, readyState: number) => void;
+    noteSeeked: (src: string, timeSec: number, readyState: number, bufferedAheadSec?: number) => void;
     /** Sound is coming out again at element position `timeSec`: settle the measured drift. */
     notePlaying: (src: string, timeSec: number) => void;
     /** The position the listener is actually hearing, for an element reading of `timeSec`. */
@@ -75,7 +86,7 @@ export const createSeekStallClock = (): SeekStallClock => {
     let driftSec = 0;
     // A seek anchor is a song position (the element clock was set to it, wiping any drift
     // measured before); a waiting anchor is an element reading (drift already included).
-    let pendingAnchor: { timeSec: number; seek: boolean; sinceMs: number } | null = null;
+    let pendingAnchor: { timeSec: number; seek: boolean; sinceMs: number; waitingSeen: boolean } | null = null;
     let lastRawSec: number | null = null;
 
     const reset = (nextSrc: string) => {
@@ -107,19 +118,27 @@ export const createSeekStallClock = (): SeekStallClock => {
         noteSeek: (nextSrc, timeSec, nowMs = Date.now()) => {
             ensureSrc(nextSrc);
             // A second seek during the same stall replaces the target the audio resumes from.
-            pendingAnchor = { timeSec, seek: true, sinceMs: nowMs };
+            pendingAnchor = { timeSec, seek: true, sinceMs: nowMs, waitingSeen: false };
             lastRawSec = timeSec;
         },
         noteWaiting: (nextSrc, timeSec, nowMs = Date.now()) => {
             ensureSrc(nextSrc);
-            // `waiting` after a seek describes the same stall; the seek target stays the anchor.
-            if (pendingAnchor === null) pendingAnchor = { timeSec, seek: false, sinceMs: nowMs };
+            // `waiting` after a seek describes the same stall; the seek target stays the anchor,
+            // and the stall is marked real so a later `seeked` cannot settle it early (header).
+            if (pendingAnchor === null) pendingAnchor = { timeSec, seek: false, sinceMs: nowMs, waitingSeen: true };
+            else pendingAnchor.waitingSeen = true;
         },
-        noteSeeked: (nextSrc, timeSec, readyState) => {
+        noteSeeked: (nextSrc, timeSec, readyState, bufferedAheadSec) => {
             ensureSrc(nextSrc);
-            // Buffered seek / loop wrap: no `playing` may follow, so settle here. Still
-            // short of future data, the fetch is silent yet and `playing` settles instead.
-            if (readyState >= READY_FUTURE_DATA) settle(timeSec);
+            // Buffered seek / loop wrap: no `playing` may follow, so settle here - but
+            // only when nothing says a fetch is still silent. A `waiting` already seen
+            // for this stall, a readyState short of future data, or no data buffered
+            // ahead of the position all mean the silence may still be running, and
+            // settling now would measure ~no advance and leave the rest uncorrected;
+            // `playing` settles instead.
+            const dataInHand = readyState >= READY_FUTURE_DATA
+                && (bufferedAheadSec === undefined || bufferedAheadSec > BUFFERED_AHEAD_EPSILON_SEC);
+            if (dataInHand && !pendingAnchor?.waitingSeen) settle(timeSec);
         },
         notePlaying: (nextSrc, timeSec) => {
             ensureSrc(nextSrc);

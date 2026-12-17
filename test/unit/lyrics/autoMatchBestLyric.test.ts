@@ -248,6 +248,53 @@ describe('autoMatchBestLyric', () => {
         });
     });
 
+    it('still takes a slow QQ word-by-word lyric over the line-by-line own lyric', async () => {
+        // Measured 2026-12-17 through the Preview lyric proxy: the QQ search alone
+        // took 3.6 s, past the old 3.5 s cap, and the lyric fetch is slower still.
+        // Capped there, the pick fell back to the song's own line-by-line lyric,
+        // whose timestamps sat ~0.65 s ahead of the vocal. The pick runs behind
+        // playback, so a search/lyric taking several seconds must still win.
+        vi.useFakeTimers();
+        try {
+            const neteaseSong = {
+                id: 101,
+                name: 'Song Title',
+                artists: [{ id: 1, name: 'Artist Name' }],
+                album: { id: 2, name: 'Album' },
+                durationMs: 200000,
+                sourceRef: { kind: 'online' as const, providerId: 'netease', mediaId: '101' },
+            };
+            searchQQLyricsMock.mockImplementation(() => new Promise(resolve => {
+                setTimeout(() => resolve([{
+                    id: 201,
+                    name: 'Song Title',
+                    artists: [{ id: 1, name: 'Artist Name' }],
+                    album: { id: 2, name: 'Album' },
+                    durationMs: 200000,
+                    qqMid: 'qq-mid',
+                }]), 4000);
+            }));
+            fetchQQLyricsMock.mockImplementation(() => new Promise(resolve => {
+                setTimeout(() => resolve(createLyrics(true)), 6000);
+            }));
+
+            const pending = autoMatchBestLyric('Song Title', 'Artist Name', 200000, {
+                providerCandidate: {
+                    providerId: 'netease',
+                    song: neteaseSong,
+                    lyricsResult: { lyrics: createLyrics(false), isPureMusic: false },
+                },
+            });
+            await vi.advanceTimersByTimeAsync(11000);
+            const result = await pending;
+
+            expect(result && 'lyrics' in result ? result.source : null).toBe('qq');
+            expect(result && 'lyrics' in result ? result.lyrics.isWordByWord : null).toBe(true);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('tries the default QQ preference before a prefetched NetEase word-by-word candidate', async () => {
         const neteaseSong = {
             id: 101,

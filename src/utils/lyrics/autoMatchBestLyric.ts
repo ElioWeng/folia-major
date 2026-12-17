@@ -20,8 +20,18 @@ import { asksBeforeOwnWordTiming, keepsOwnWordTiming } from './ownWordTiming';
 // src/utils/lyrics/autoMatchBestLyric.ts
 // Utility module for preferring word-by-word lyrics while retaining a usable line-by-line fallback.
 
-const PROVIDER_SEARCH_TIMEOUT_MS = 3500;
-const PROVIDER_LYRIC_TIMEOUT_MS = 5000;
+// The pick runs behind playback (the song's own lyrics are handed over first), so
+// these caps only bound how long a better lyric can take to arrive, never the
+// audio. They have to clear a slow phone network plus the web lyric proxy: the
+// preferred word-by-word source's search alone measured 3.6 s through the
+// Preview proxy on 2026-12-17, already past the old 3.5 s search cap, and its
+// lyric endpoint is slower still - capped at 5 s the word-by-word lyric timed
+// out and the pick fell back to the song's own line-by-line lyric, whose
+// timestamps for that song sat ~0.65 s ahead of the vocal (measured against the
+// aggregate full track and the word timing), which is the "lyrics run fast" the
+// listener reported. 9 s stays under the web proxy function's ~10 s kill.
+const PROVIDER_SEARCH_TIMEOUT_MS = 8000;
+const PROVIDER_LYRIC_TIMEOUT_MS = 9000;
 const AUTO_MATCH_SEARCH_LIMIT = 10;
 const AUTO_MATCH_MIN_SCORE = 75;
 const SHOULD_LOG_MATCH_DETAILS = import.meta.env.DEV;

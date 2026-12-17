@@ -233,7 +233,24 @@ export function usePlaybackVisualizerBridge({
                 if (event.type === 'loadedmetadata') stallClock.reset(target.currentSrc);
                 else if (event.type === 'seeking') stallClock.noteSeek(target.currentSrc, target.currentTime);
                 else if (event.type === 'waiting') stallClock.noteWaiting(target.currentSrc, target.currentTime);
-                else if (event.type === 'seeked') stallClock.noteSeeked(target.currentSrc, target.currentTime, target.readyState);
+                else if (event.type === 'seeked') {
+                    // How much data is buffered past the seek position: a `seeked` with
+                    // nothing ahead of it is a fetch still silent, whatever readyState
+                    // claims, and must not settle the stall anchor early (seekStallClock.ts).
+                    let bufferedAheadSec: number | undefined;
+                    try {
+                        bufferedAheadSec = 0;
+                        for (let i = 0; i < target.buffered.length; i += 1) {
+                            if (target.buffered.start(i) <= target.currentTime && target.currentTime <= target.buffered.end(i)) {
+                                bufferedAheadSec = target.buffered.end(i) - target.currentTime;
+                                break;
+                            }
+                        }
+                    } catch {
+                        bufferedAheadSec = undefined;
+                    }
+                    stallClock.noteSeeked(target.currentSrc, target.currentTime, target.readyState, bufferedAheadSec);
+                }
                 else if (event.type === 'playing') stallClock.notePlaying(target.currentSrc, target.currentTime);
             }
             // The deck on screen: the outgoing one while a blend holds the picture, else the active one.

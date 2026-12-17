@@ -89,6 +89,33 @@ describe('seek stall clock', () => {
         expect(clock.correct(src, 2)).toBe(2);
     });
 
+    it('does not settle on seeked after waiting, even with future data claimed', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 120);
+        // The device order behind "lyrics still fast after a backward seek":
+        // seeking -> waiting -> seeked (readyState never dropped) -> playing.
+        // Settling at seeked measured ~no advance and left the silent fetch
+        // after it uncorrected; the anchor must hold for `playing`.
+        clock.noteSeek(src, 40);
+        clock.noteWaiting(src, 40);
+        clock.noteSeeked(src, 40.05, 4, 30);
+        expect(clock.correct(src, 40.6)).toBe(40);
+        clock.notePlaying(src, 40.6);
+        expect(clock.correct(src, 41.6)).toBeCloseTo(41, 6);
+    });
+
+    it('does not settle on seeked with nothing buffered ahead of the position', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 120);
+        // readyState claims future data, but the ranges hold nothing past the
+        // seek target: the fetch is still silent and `playing` settles.
+        clock.noteSeek(src, 40);
+        clock.noteSeeked(src, 40.05, 4, 0);
+        expect(clock.correct(src, 40.6)).toBe(40);
+        clock.notePlaying(src, 40.6);
+        expect(clock.correct(src, 41.6)).toBeCloseTo(41, 6);
+    });
+
     it('does not settle on a seeked that arrives before future data', () => {
         const clock = createSeekStallClock();
         clock.noteSeek(src, 40);
