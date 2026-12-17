@@ -295,6 +295,48 @@ describe('autoMatchBestLyric', () => {
         }
     });
 
+    it('stops at the total budget instead of asking every source and rerunning, keeping the song\'s own lyrics', async () => {
+        // Each step keeps its 8 s / 9 s cap, but the sources are asked one after
+        // another: without a total budget this pick ran for minutes, holding up
+        // whatever waited on it. QQ and NetEase searches hang to their caps,
+        // KuGou is clipped to what is left, and no later source - nor the alias
+        // rerun - is started. The song's own line lyrics, whose source sits
+        // after KuGou in the order and was never reached, are still delivered.
+        vi.useFakeTimers();
+        try {
+            const hang = () => new Promise<never>(() => undefined);
+            searchQQLyricsMock.mockImplementation(hang);
+            cloudSearchMock.mockImplementation(hang);
+            const kugouProvider = getOnlineMusicProvider('kugou')!;
+            const kugouSearch = vi.spyOn(kugouProvider.search!, 'searchSongs').mockImplementation(hang);
+            const alias = vi.fn().mockResolvedValue(null);
+            const spotifySong = {
+                id: 'track1', name: 'Song Title', durationMs: 200000,
+                artists: [{ id: 'artist1', name: 'Artist Name' }], album: { id: 'album1', name: '' },
+                sourceRef: { kind: 'online' as const, providerId: 'spotify', mediaId: 'track1' },
+            };
+
+            const pending = autoMatchBestLyric('Song Title', 'Artist Name', 200000, {
+                providerCandidate: {
+                    providerId: 'spotify',
+                    song: spotifySong,
+                    lyricsResult: { lyrics: createLyrics(false), isPureMusic: false },
+                },
+                searchAlias: alias,
+            });
+            await vi.advanceTimersByTimeAsync(21000);
+            const result = await pending;
+
+            expect(result).toMatchObject({ source: 'spotify', id: 'track1', lyrics: { isWordByWord: false } });
+            expect(kugouSearch).toHaveBeenCalledTimes(1);
+            expect(vi.mocked(fetchLrclibLyrics)).not.toHaveBeenCalled();
+            expect(alias).not.toHaveBeenCalled();
+            kugouSearch.mockRestore();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('tries the default QQ preference before a prefetched NetEase word-by-word candidate', async () => {
         const neteaseSong = {
             id: 101,

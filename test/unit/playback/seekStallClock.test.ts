@@ -116,6 +116,84 @@ describe('seek stall clock', () => {
         expect(clock.correct(src, 41.6)).toBeCloseTo(41, 6);
     });
 
+    it('settles without playing when a transient waiting inside the buffer resumes on its own', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 120, 0);
+        // seeking -> waiting -> seeked with plenty buffered, then the audio simply
+        // continues: no `playing` ever fires. Holding for it froze the lyrics for
+        // the whole expiry and then recorded the real playback as drift.
+        clock.noteSeek(src, 40, 0);
+        clock.noteWaiting(src, 40, 0);
+        clock.noteSeeked(src, 40.05, 4, 30, 70.05, 50);
+        const sounding = { readyState: 4, bufferedAheadSec: 29.5, bufferedEndSec: 70.05 };
+        // Not yet proven: a short silent stall is still settled by its `playing`.
+        expect(clock.correct(src, 40.5, 500, sounding)).toBe(40);
+        // Sustained advance with data in hand settles on the advance up to `seeked`
+        // alone; the playback since is heard, not drift.
+        expect(clock.correct(src, 41, 1000, sounding)).toBe(41);
+        expect(clock.correct(src, 42, 2000, sounding)).toBe(42);
+    });
+
+    it('settles without playing at the buffered edge, where little is ahead of the position', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 120, 0);
+        // The seek lands at the edge of the buffer (0.1 s ahead, under the settle
+        // epsilon) and continues seamlessly as the download extends the range:
+        // no `waiting`, no `playing`, and `seeked` alone must not settle it.
+        clock.noteSeek(src, 40, 0);
+        clock.noteSeeked(src, 40.02, 4, 0.1, 40.12, 20);
+        expect(clock.correct(src, 40.4, 400, { readyState: 4, bufferedAheadSec: 0.15, bufferedEndSec: 40.55 })).toBe(40);
+        expect(clock.correct(src, 41, 1000, { readyState: 4, bufferedAheadSec: 0.4, bufferedEndSec: 41.4 })).toBe(41);
+        expect(clock.correct(src, 42, 2000, { readyState: 4, bufferedAheadSec: 1.4, bufferedEndSec: 43.4 })).toBe(42);
+    });
+
+    it('measures the silent advance up to the data arriving, then settles without playing', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 120, 0);
+        // A real fetch: nothing buffered at the position while the clock runs
+        // silently to 41, then the data lands ahead of it and the audio resumes
+        // from the target with no `playing`.
+        clock.noteSeek(src, 40, 0);
+        clock.noteWaiting(src, 40, 0);
+        clock.noteSeeked(src, 40.05, 4, 0, null, 50);
+        const silent = { readyState: 4, bufferedAheadSec: 0, bufferedEndSec: null };
+        expect(clock.correct(src, 40.6, 600, silent)).toBe(40);
+        expect(clock.correct(src, 41, 1000, silent)).toBe(40);
+        const arrived = { readyState: 4, bufferedAheadSec: 9, bufferedEndSec: 50 };
+        expect(clock.correct(src, 41, 1000, arrived)).toBe(40);
+        // Confirmed sounding: drift is the 1 s of silence, not the advance since.
+        expect(clock.correct(src, 41.8, 1800, arrived)).toBeCloseTo(40.8, 6);
+        expect(clock.correct(src, 42.8, 2800, arrived)).toBeCloseTo(41.8, 6);
+    });
+
+    it('does not record real playback as drift when the expiry finds data in hand', () => {
+        const clock = createSeekStallClock();
+        clock.noteSeek(src, 40, 0);
+        clock.noteWaiting(src, 40, 0);
+        clock.noteSeeked(src, 40.05, 4, 30, 70.05, 50);
+        // No reading until past the expiry (a hidden window, say), but the seek
+        // landed in the buffer and the position is still in it: the 12.5 s since
+        // was playback, so the corrected clock stands there, not back at 40.5.
+        const sounding = { readyState: 4, bufferedAheadSec: 17.55, bufferedEndSec: 70.05 };
+        expect(clock.correct(src, 52.5, 12_500, sounding)).toBe(52.5);
+    });
+
+    it('keeps the waiting mark across a second seek during the same stall', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 120);
+        // The first seek stalls for real; dragged again mid-stall, the second
+        // seek's `seeked` must not settle early just because the mark was reset
+        // with the anchor - that was the original fast-lyrics bug, one seek later.
+        clock.noteSeek(src, 40);
+        clock.noteWaiting(src, 40);
+        clock.noteSeeked(src, 40.05, 4, 30);
+        clock.noteSeek(src, 20);
+        clock.noteSeeked(src, 20.02, 4, 30);
+        expect(clock.correct(src, 20.6)).toBe(20);
+        clock.notePlaying(src, 20.6);
+        expect(clock.correct(src, 21.6)).toBeCloseTo(21, 6);
+    });
+
     it('does not settle on a seeked that arrives before future data', () => {
         const clock = createSeekStallClock();
         clock.noteSeek(src, 40);

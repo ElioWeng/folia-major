@@ -19,7 +19,7 @@ import { omni } from '../../../../services/onlineMusic/omni';
 import { tickBeatFx } from '../../../../services/beatFx/beatFxLive';
 import { useBeatFxTrack } from '../../../../hooks/useBeatFxTrack';
 import { readIncomingLyricClock } from './incomingLyricClock';
-import { createSeekStallClockRegistry } from './seekStallClock';
+import { bufferedObservationOf, createSeekStallClockRegistry } from './seekStallClock';
 import type { SeekStallClockRegistry } from './seekStallClock';
 import { shouldHoldDeckClock } from '../start/resetProgressDisplay';
 import { isBackgroundLyricHeld, setHeldLyricTime, useBackgroundLyricHoldStore } from '../../backgroundThrottling/backgroundLyricHoldStore';
@@ -237,32 +237,26 @@ export function usePlaybackVisualizerBridge({
                     // How much data is buffered past the seek position: a `seeked` with
                     // nothing ahead of it is a fetch still silent, whatever readyState
                     // claims, and must not settle the stall anchor early (seekStallClock.ts).
-                    let bufferedAheadSec: number | undefined;
-                    try {
-                        bufferedAheadSec = 0;
-                        for (let i = 0; i < target.buffered.length; i += 1) {
-                            if (target.buffered.start(i) <= target.currentTime && target.currentTime <= target.buffered.end(i)) {
-                                bufferedAheadSec = target.buffered.end(i) - target.currentTime;
-                                break;
-                            }
-                        }
-                    } catch {
-                        bufferedAheadSec = undefined;
-                    }
-                    stallClock.noteSeeked(target.currentSrc, target.currentTime, target.readyState, bufferedAheadSec);
+                    const buffered = bufferedObservationOf(target);
+                    stallClock.noteSeeked(
+                        target.currentSrc,
+                        target.currentTime,
+                        target.readyState,
+                        buffered?.bufferedAheadSec,
+                        buffered?.bufferedEndSec,
+                    );
                 }
                 else if (event.type === 'playing') stallClock.notePlaying(target.currentSrc, target.currentTime);
             }
             // The deck on screen: the outgoing one while a blend holds the picture, else the active one.
             const element = getDisplayElement?.() ?? audioRef.current;
             if (!element || event.target !== element || !element.paused) return;
-            const stallClock = seekStallClocksRef.current.forDeck(element);
             const { ownsClock, lyrics: displayedLyrics } = pausedDeckSyncRef.current;
             // While a blend holds the picture the active deck is the incoming track; only the
             // displayed deck's own paused seek moves the read-head.
             if (!ownsClock || element !== audioRef.current) return;
             const clock = readIncomingLyricClock(
-                stallClock.correct(element.currentSrc, element.currentTime) + lyricClipStartSec(element),
+                seekStallClocksRef.current.correctDeck(element) + lyricClipStartSec(element),
                 displayOffsetMsRef.current,
                 displayedLyrics?.lines,
             );

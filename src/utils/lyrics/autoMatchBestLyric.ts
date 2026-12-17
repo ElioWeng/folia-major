@@ -32,6 +32,16 @@ import { asksBeforeOwnWordTiming, keepsOwnWordTiming } from './ownWordTiming';
 // listener reported. 9 s stays under the web proxy function's ~10 s kill.
 const PROVIDER_SEARCH_TIMEOUT_MS = 8000;
 const PROVIDER_LYRIC_TIMEOUT_MS = 9000;
+// The per-step caps above are not a bound on the pick: the sources are asked one
+// after another, and a miss under the given name is asked again under an alias or
+// another artist name, so a slow network could keep the pick running for minutes.
+// That held up everything waiting on it - a version track's lyrics withheld until
+// the pick gave up, a local song's online-first start, the prefetch of the next
+// song. The whole pick, reruns included, gets one budget instead: each step keeps
+// its own cap, clipped to what is left, and once the budget is spent no further
+// source and no rerun is started. 20 s still clears the measured slow path (the
+// 3.6 s search plus its lyric fetch) with room for a second source to answer.
+const AUTO_MATCH_TOTAL_BUDGET_MS = 20000;
 const AUTO_MATCH_SEARCH_LIMIT = 10;
 const AUTO_MATCH_MIN_SCORE = 75;
 const SHOULD_LOG_MATCH_DETAILS = import.meta.env.DEV;
@@ -175,11 +185,13 @@ function selectBestCandidate(
 }
 
 // Bounds slow remote providers so one source cannot block the whole automatic match.
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string, fallback: T): Promise<T> {
+// The work is a thunk so a step the total budget no longer covers is never started.
+async function withTimeout<T>(work: Promise<T> | (() => Promise<T>), timeoutMs: number, label: string, fallback: T): Promise<T> {
+    if (timeoutMs <= 0) return fallback;
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
         return await Promise.race([
-            promise,
+            typeof work === 'function' ? work() : work,
             new Promise<T>((resolve) => {
                 timer = setTimeout(() => {
                     console.warn(`[autoMatchBestLyric] ${label} timed out after ${timeoutMs}ms`);
@@ -204,8 +216,14 @@ async function matchUnderArtist(
     title: string,
     artist: string,
     durationMs: number,
-    options: AutoMatchBestLyricOptions
+    options: AutoMatchBestLyricOptions,
+    deadlineMs: number
 ): Promise<AutoMatchBestLyricResult> {
+    // One step of the pick, capped by its own limit and by what is left of the
+    // total budget (AUTO_MATCH_TOTAL_BUDGET_MS); spent, the step is not started.
+    const bounded = <T>(work: () => Promise<T>, capMs: number, label: string, fallback: T): Promise<T> => (
+        withTimeout(work, Math.min(capMs, deadlineMs - Date.now()), label, fallback)
+    );
     // A video title ("Artist - Title (Official Video)") is cleaned once here, so every source
     // in this run — the search query, the score target and the title-and-artist lookup — is
     // asked for the song, not the video. A version marker (a DJ cut, a remix) survives the
@@ -283,8 +301,8 @@ async function matchUnderArtist(
             };
         }
 
-        const songs = (await withTimeout(
-            access.search(searchQuery, AUTO_MATCH_SEARCH_LIMIT, targetSong),
+        const songs = (await bounded(
+            () => access.search(searchQuery, AUTO_MATCH_SEARCH_LIMIT, targetSong),
             PROVIDER_SEARCH_TIMEOUT_MS,
             `${source} search`,
             []
@@ -305,8 +323,8 @@ async function matchUnderArtist(
             return providerCandidate.lyricsResult;
         }
 
-        return await withTimeout(
-            access.fetch(song, {
+        return await bounded(
+            () => access.fetch(song, {
                 chorusRanges: activeProviderChorusRanges.length > 0
                     ? activeProviderChorusRanges
                     : sharedChorusRanges,
@@ -346,8 +364,8 @@ async function matchUnderArtist(
         console.log(`[autoMatchBestLyric] Probing AMLLDB ${platform}/${song.id} for "${song.name || title}"`);
         // QQ 要依次试 mid 和数字 ID，每次请求各有超时，外层按 ID 个数放宽，否则第一次慢了第二个 ID 就轮不到
         const musicIds = getAmllDbMusicIds(platform, song);
-        const lyrics = await withTimeout(
-            fetchAmllDbLyrics(platform, musicIds),
+        const lyrics = await bounded(
+            () => fetchAmllDbLyrics(platform, musicIds),
             PROVIDER_LYRIC_TIMEOUT_MS * Math.max(1, musicIds.length),
             `AMLLDB lyric fetch for ${platform}/${song.id}`,
             null
@@ -362,7 +380,7 @@ async function matchUnderArtist(
                 : platform === 'ncm'
                     ? (sharedChorusRanges.length > 0
                         ? sharedChorusRanges
-                        : await getProviderChorusRanges('netease', song))
+                        : await bounded(() => getProviderChorusRanges('netease', song), PROVIDER_SEARCH_TIMEOUT_MS, 'NetEase chorus ranges', []))
                     : []
             : [];
         const decoratedLyrics = chorusRanges.length > 0
@@ -472,12 +490,17 @@ async function matchUnderArtist(
     // so they are kept as the fallback while a word-level match can still win, and the
     // chorus of the song's own provider marks them the way it marks any other winner.
     const tryLrclib = async (): Promise<AutoMatchBestLyricResult> => {
-        const fetched = await fetchLrclibLyrics({
-            title,
-            artist,
-            durationMs: normalizedDurationMs,
-            album: options.album,
-        });
+        const fetched = await bounded(
+            () => fetchLrclibLyrics({
+                title,
+                artist,
+                durationMs: normalizedDurationMs,
+                album: options.album,
+            }),
+            PROVIDER_LYRIC_TIMEOUT_MS,
+            'LRCLIB lyric fetch',
+            null,
+        );
         if (!fetched || !hasRenderableLyrics(fetched.lyrics)) {
             return null;
         }
@@ -551,8 +574,34 @@ async function matchUnderArtist(
     }
 
     for (const source of searchOrder) {
+        if (Date.now() >= deadlineMs) {
+            console.log('[autoMatchBestLyric] Total budget spent; asking no further source.');
+            break;
+        }
         const settled = await trySource(source);
         if (settled) return settled;
+    }
+
+    // The budget running out must not take the song's own lyrics with it: they are
+    // already in hand, and had their source been reached they would have been the
+    // fallback (or, word-by-word, the match). A version track's own line-level
+    // lyric is still not served, exactly as when its source is reached.
+    if (!lineByLineFallback && Date.now() >= deadlineMs && providerCandidate) {
+        const own = providerCandidate.lyricsResult;
+        if (own.isPureMusic && !getLyricSource(providerCandidate.providerId).linesOnly) {
+            return { isPureMusic: true, source: providerCandidate.providerId, id: providerCandidate.song.id };
+        }
+        if (hasRenderableLyrics(own.lyrics) && (own.lyrics.isWordByWord || !isVersionTarget)) {
+            console.log(`[autoMatchBestLyric] Budget spent before ${providerCandidate.providerId} was asked; delivering its own lyrics.`);
+            return {
+                lyrics: own.lyrics,
+                source: providerCandidate.providerId,
+                id: providerCandidate.song.id,
+                song: providerCandidate.song,
+                ...(providerCandidate.song.qqMid ? { qqMid: providerCandidate.song.qqMid } : {}),
+                ...(providerCandidate.song.kgHash ? { kgHash: providerCandidate.song.kgHash } : {}),
+            };
+        }
     }
 
     if (lineByLineFallback) {
@@ -574,7 +623,8 @@ export async function autoMatchBestLyric(
     durationMs: number,
     options: AutoMatchBestLyricOptions = {}
 ): Promise<AutoMatchBestLyricResult> {
-    const match = await matchUnderArtist(title, artist, durationMs, options);
+    const deadlineMs = Date.now() + AUTO_MATCH_TOTAL_BUDGET_MS;
+    const match = await matchUnderArtist(title, artist, durationMs, options, deadlineMs);
     // The song's own word timing is not final while the source asked first may still list the
     // song under its original name (a title in Latin letters, say).
     const ownWordsAfterAsking = match !== null && !match.isPureMusic
@@ -584,8 +634,14 @@ export async function autoMatchBestLyric(
     if (match && (match.isPureMusic || match.lyrics.isWordByWord) && !ownWordsAfterAsking) return match;
     // The alias comes from the song's own provider, not the active Omni one: the caller asks it,
     // since a platform that is not a lyric source has no providerCandidate here.
-    if (options.searchAlias) {
-        const alias = await withTimeout(options.searchAlias().catch(() => null), 10000, 'Song alias', null);
+    const searchAlias = options.searchAlias;
+    if (searchAlias && Date.now() < deadlineMs) {
+        const alias = await withTimeout(
+            () => searchAlias().catch(() => null),
+            Math.min(10000, deadlineMs - Date.now()),
+            'Song alias',
+            null,
+        );
         // An original name leaves the bracketed part out, and that may be what said the song is the
         // backing track: the match score keeps such markers apart, the alias would lose them.
         const dropsInstrumental = alias !== null && INSTRUMENTAL_MARKER.test(title) && !INSTRUMENTAL_MARKER.test(alias.title);
@@ -599,18 +655,19 @@ export async function autoMatchBestLyric(
             && getVersionKind(alias.title) !== getVersionKind(title);
         if (alias && alias.title !== title && !dropsInstrumental && !dropsVersion) {
             console.log(`[autoMatchBestLyric] Searching again as "${alias.title}" by "${alias.artist}"`);
-            const result = await matchUnderArtist(alias.title, alias.artist, durationMs, { ...options, album: alias.album || options.album });
+            const result = await matchUnderArtist(alias.title, alias.artist, durationMs, { ...options, album: alias.album || options.album }, deadlineMs);
             if (result && (!match || (!result.isPureMusic && result.lyrics.isWordByWord))) return result;
         }
     }
-    if (match || !options.alternateArtist) return match;
+    const alternateArtist = options.alternateArtist;
+    if (match || !alternateArtist || Date.now() >= deadlineMs) return match;
     const alternate = await withTimeout(
-        options.alternateArtist().catch(() => null),
-        PROVIDER_SEARCH_TIMEOUT_MS,
+        () => alternateArtist().catch(() => null),
+        Math.min(PROVIDER_SEARCH_TIMEOUT_MS, deadlineMs - Date.now()),
         'Alternate artist name',
         null
     );
     if (!alternate || alternate === artist) return null;
     console.log(`[autoMatchBestLyric] Searching again with the artist as "${alternate}"`);
-    return matchUnderArtist(title, alternate, durationMs, options);
+    return matchUnderArtist(title, alternate, durationMs, options, deadlineMs);
 }

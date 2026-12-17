@@ -1613,13 +1613,17 @@ export function useLibraryPlaybackController({
                     songPatch: updatedLocalSong,
                 });
                 // 快照的 isPureMusic 跟记录走（标记被清掉了），localSongs 也刷新，匹配窗口才不会还显示已标记。
+                // 匹配等了很久（自动匹配总预算 20 秒）：期间切了歌，匹配结果照样存进
+                // 这首歌的记录，但不能把它的歌词写到正在放的另一首歌上。
                 const updatedSong = { ...currentSong, isPureMusic: false };
-                setCurrentSong(prev => isSamePlaybackSong(prev, currentSong) ? updatedSong : prev);
-                setLyrics(bestMatch.lyrics);
-                setActiveLocalLyricsSource('online');
-                setCurrentLineIndex(-1);
+                if (isStillPlaying(currentSong)) {
+                    setCurrentSong(prev => isSamePlaybackSong(prev, currentSong) ? updatedSong : prev);
+                    setLyrics(bestMatch.lyrics);
+                    setActiveLocalLyricsSource('online');
+                    setCurrentLineIndex(-1);
+                    await persistLastPlaybackCache(updatedSong, playQueue);
+                }
                 await loadLocalSongs();
-                await persistLastPlaybackCache(updatedSong, playQueue);
                 setStatusMsg({ type: 'success', text: t('status.bestLyricsMatched') || '' });
                 return true;
             }
@@ -1669,10 +1673,13 @@ export function useLibraryPlaybackController({
                     lyricsSource: 'online' as const,
                     useOnlineLyrics: true,
                 };
-                setCurrentSong(prev => isSamePlaybackSong(prev, currentSong) ? updatedSong : prev);
-                setLyrics(bestMatch.lyrics);
-                setCurrentLineIndex(-1);
-                await persistLastPlaybackCache(updatedSong, playQueue);
+                // 同本地分支：匹配期间切了歌，结果只存缓存，不写正在放的歌。
+                if (isStillPlaying(currentSong)) {
+                    setCurrentSong(prev => isSamePlaybackSong(prev, currentSong) ? updatedSong : prev);
+                    setLyrics(bestMatch.lyrics);
+                    setCurrentLineIndex(-1);
+                    await persistLastPlaybackCache(updatedSong, playQueue);
+                }
                 setStatusMsg({ type: 'success', text: t('status.bestLyricsMatched') || '' });
                 return true;
             }
@@ -1718,10 +1725,13 @@ export function useLibraryPlaybackController({
             await saveOnlineLyricsState(currentSong, nextState);
 
             const updatedSong = { ...currentSong, onlineLyricsState: nextState, isPureMusic: false };
-            setCurrentSong(prev => isSamePlaybackSong(prev, currentSong) ? updatedSong : prev);
-            setLyrics(bestMatch.lyrics);
-            setCurrentLineIndex(-1);
-            await persistLastPlaybackCache(updatedSong, playQueue);
+            // 同本地分支：匹配期间切了歌，结果只存这首歌的状态，不写正在放的歌。
+            if (isStillPlaying(currentSong)) {
+                setCurrentSong(prev => isSamePlaybackSong(prev, currentSong) ? updatedSong : prev);
+                setLyrics(bestMatch.lyrics);
+                setCurrentLineIndex(-1);
+                await persistLastPlaybackCache(updatedSong, playQueue);
+            }
             setStatusMsg({ type: 'success', text: t('status.bestLyricsMatched') || '' });
             return true;
         } catch (error) {
