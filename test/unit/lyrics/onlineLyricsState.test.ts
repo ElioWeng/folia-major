@@ -7,6 +7,8 @@ import {
     guardStructuralVersionLyrics,
     isAutoLyricMatchDue,
     isAutoMatchedLineOnlyOverride,
+    resolveOnlineLyrics,
+    resolveOnlineLyricsPureMusic,
 } from '@/utils/onlineLyricsState';
 
 // test/unit/lyrics/onlineLyricsState.test.ts
@@ -260,25 +262,46 @@ describe('structural-version guard', () => {
     });
 
     it('keeps a lyric the listener picked or imported for the version', () => {
+        const hand = autoLineState({ onlineOverrideChosenByHand: true });
+        expect(guardStructuralVersionLyrics(true, hand, hand.onlineOverrideLyrics)).not.toBeNull();
+        const imported: OnlineLyricsState = { lyricsSource: 'imported', importedLyrics: line('imported') };
+        expect(guardStructuralVersionLyrics(true, imported, imported.importedLyrics)).not.toBeNull();
+    });
+
+    it('does not let base lines in under a hand or imported state', () => {
+        // The pass is by provenance: the platform's stretched line copy does
+        // not become the listener's choice by resolving under their state,
+        // least of all where their choice is empty (a manual pure-music
+        // pick, an empty import).
+        const hand = autoLineState({ onlineOverrideChosenByHand: true });
+        expect(guardStructuralVersionLyrics(true, hand, line('base'))).toBeNull();
         expect(guardStructuralVersionLyrics(
             true,
-            autoLineState({ onlineOverrideChosenByHand: true }),
-            line('hand'),
-        )).not.toBeNull();
+            autoLineState({
+                onlineOverrideLyrics: null,
+                onlineOverrideChosenByHand: true,
+                matchedIsPureMusic: true,
+            }),
+            line('base'),
+        )).toBeNull();
         expect(guardStructuralVersionLyrics(
             true,
-            { lyricsSource: 'imported', importedLyrics: line('imported') },
-            line('imported'),
-        )).not.toBeNull();
+            { lyricsSource: 'imported', importedLyrics: { lines: [], isWordByWord: false } },
+            line('base'),
+        )).toBeNull();
+        const imported: OnlineLyricsState = { lyricsSource: 'imported', importedLyrics: line('imported') };
+        expect(guardStructuralVersionLyrics(true, imported, line('base'))).toBeNull();
     });
 
     it('keeps a legacy hand-picked line lyric for a DJ track', () => {
         // No flag, but the recorded non-pure verdict is the legacy hand-pick
         // signal: the guard honours it the same way the re-search does.
+        const legacyHand = autoLineState({
+            onlineOverrideChosenByHand: undefined,
+            matchedIsPureMusic: false,
+        });
         expect(guardStructuralVersionLyrics(
-            true,
-            autoLineState({ onlineOverrideChosenByHand: undefined, matchedIsPureMusic: false }),
-            line('hand'),
+            true, legacyHand, legacyHand.onlineOverrideLyrics,
         )).not.toBeNull();
         // The explicit automatic flag still wins over the legacy signal.
         expect(guardStructuralVersionLyrics(
@@ -327,5 +350,175 @@ describe('negative cache', () => {
         // A stamp stored before the preference was recorded is stale too.
         const legacy = autoLineState({ autoLyricMatchCheckedAt: checkedAt });
         expect(isAutoLyricMatchDue(legacy, checkedAt + 1, 'qq')).toBe(true);
+    });
+});
+
+describe('an empty automatic choice never hides line lyrics in hand', () => {
+    const empty: LyricData = { lines: [], isWordByWord: false };
+
+    it('falls back to the base lines where an automatic override holds none', () => {
+        // An automatic override entry with no renderable lines (a pure-music
+        // verdict, an emptied write) used to resolve to nothing and hide the
+        // platform's own line lyric for the whole song.
+        expect(resolveOnlineLyrics(
+            autoLineState({ onlineOverrideLyrics: null, matchedIsPureMusic: true }),
+            line('base'),
+        )?.lines[0].fullText).toBe('base');
+        expect(resolveOnlineLyrics(
+            autoLineState({ onlineOverrideLyrics: empty }),
+            line('base'),
+        )?.lines[0].fullText).toBe('base');
+        // The automatic verdict as stored before it recorded the flag: no
+        // matched song named, because no match was ever picked.
+        expect(resolveOnlineLyrics(
+            {
+                lyricsSource: 'online',
+                hasOnlineOverride: true,
+                onlineOverrideLyrics: null,
+                matchedIsPureMusic: true,
+            },
+            line('base'),
+        )?.lines[0].fullText).toBe('base');
+    });
+
+    it('keeps an empty choice of the listener\'s own empty', () => {
+        // A manual pure-music pick and an empty import are choices, not
+        // missing lyrics: base lines must not stand in for them.
+        expect(resolveOnlineLyrics(
+            autoLineState({
+                onlineOverrideLyrics: null,
+                onlineOverrideChosenByHand: true,
+                matchedIsPureMusic: true,
+            }),
+            line('base'),
+        )).toBeNull();
+        // The legacy manual shape names the matched song it was picked from.
+        expect(resolveOnlineLyrics(
+            autoLineState({
+                onlineOverrideLyrics: null,
+                onlineOverrideChosenByHand: undefined,
+                matchedIsPureMusic: true,
+            }),
+            line('base'),
+        )).toBeNull();
+        // An empty override of unknown origin cannot be proven automatic.
+        expect(resolveOnlineLyrics(
+            { lyricsSource: 'online', hasOnlineOverride: true, onlineOverrideLyrics: null },
+            line('base'),
+        )).toBeNull();
+        expect(resolveOnlineLyrics(
+            { lyricsSource: 'imported', importedLyrics: empty },
+            line('base'),
+        )).toBe(empty);
+    });
+
+    it('still prefers a renderable stored choice over the base lines', () => {
+        expect(resolveOnlineLyrics(autoLineState(), line('base'))?.lines[0].fullText).toBe('stored');
+        expect(resolveOnlineLyrics(
+            { lyricsSource: 'imported', importedLyrics: line('imported') },
+            line('base'),
+        )?.lines[0].fullText).toBe('imported');
+        expect(resolveOnlineLyrics(autoLineState({ onlineOverrideLyrics: null }), null)).toBeNull();
+    });
+
+    it('does not call a song pure music while real lines are in hand', () => {
+        const verdict: OnlineLyricsState = {
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: null,
+            matchedIsPureMusic: true,
+        };
+        expect(resolveOnlineLyricsPureMusic(verdict, '半句再见\n谁的思念')).toBe(false);
+        expect(resolveOnlineLyricsPureMusic(verdict, '纯音乐，请欣赏')).toBe(true);
+        expect(resolveOnlineLyricsPureMusic(verdict, '')).toBe(true);
+    });
+
+    it('keeps the base lines where the upgrade search answers empty word lyrics', () => {
+        const result = decide({
+            answer: { lyrics: { lines: [], isWordByWord: true }, source: 'qq', id: 'q1' },
+            baseLyrics: line('base'),
+        });
+        expect(result.accepted).toBe(false);
+        expect(result.lyrics?.lines[0].fullText).toBe('stored');
+        expect(result.stateToSave?.onlineOverrideLyrics?.lines[0].fullText).toBe('stored');
+    });
+});
+
+describe('decideAutoLyricMatch refusal reasons and the floor', () => {
+    it('does not treat turning the pick off mid-search as clearing the choice', () => {
+        // The write is refused, but the selection never changed: lines
+        // already shown stay shown instead of the empty result clearing them.
+        const result = decide({
+            initialState: null,
+            freshState: null,
+            baseLyrics: null,
+            lyricsInHand: line('cached'),
+            answer: { lyrics: word('word'), source: 'netease', id: 'n1' },
+            autoUseBestLyric: () => false,
+        });
+        expect(result.accepted).toBe(false);
+        expect(result.stateToSave).toBeNull();
+        expect(result.selectionChanged).toBe(false);
+        expect(result.lyrics?.lines[0].fullText).toBe('cached');
+    });
+
+    it('respects an empty result where the choice changed mid-search', () => {
+        const result = decide({
+            freshState: null,
+            baseLyrics: null,
+            lyricsInHand: line('cached'),
+            answer: { lyrics: word('word'), source: 'netease', id: 'n1' },
+        });
+        expect(result.selectionChanged).toBe(true);
+        expect(result.lyrics).toBeNull();
+    });
+
+    it('never stores a pure-music verdict over floor lines on screen', () => {
+        // The base and the stored override hold nothing, but cached lines
+        // are showing: storing the verdict would leave the state saying
+        // pure music while the panel shows lines.
+        const result = decide({
+            initialState: null,
+            freshState: null,
+            baseLyrics: null,
+            lyricsInHand: line('cached'),
+            answer: { isPureMusic: true, source: 'qq', id: 'q1' },
+        });
+        expect(result.accepted).toBe(false);
+        expect(result.lyrics?.lines[0].fullText).toBe('cached');
+        expect(result.stateToSave?.matchedIsPureMusic).toBeUndefined();
+        expect(result.stateToSave?.hasOnlineOverride).toBeUndefined();
+        expect(result.stateToSave?.autoLyricMatchCheckedAt).toBe(1_000_000);
+    });
+
+    it('records an accepted pure-music verdict as an automatic choice', () => {
+        const result = decide({
+            initialState: null,
+            freshState: null,
+            baseLyrics: null,
+            answer: { isPureMusic: true, source: 'qq', id: 'q1' },
+        });
+        expect(result.accepted).toBe(true);
+        expect(result.stateToSave?.onlineOverrideChosenByHand).toBe(false);
+        // And so base lines turning up later stand over it, unlike a manual
+        // pure-music pick.
+        expect(resolveOnlineLyrics(result.stateToSave, line('base'))?.lines[0].fullText).toBe('base');
+    });
+
+    it('does not write over a hand pick the search started from', () => {
+        const handState = autoLineState({
+            onlineOverrideLyrics: null,
+            onlineOverrideChosenByHand: true,
+            matchedIsPureMusic: true,
+        });
+        const result = decide({
+            initialState: handState,
+            freshState: handState,
+            answer: { lyrics: word('word'), source: 'netease', id: 'n1' },
+        });
+        expect(result.accepted).toBe(false);
+        expect(result.stateToSave).toBeNull();
+        expect(result.selectionChanged).toBe(false);
+        expect(result.lyrics).toBeNull();
     });
 });

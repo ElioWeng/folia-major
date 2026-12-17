@@ -38,6 +38,40 @@ export const saveOnlineLyricsState = async (song: SongResult, state: OnlineLyric
     await saveToCache(key, migrateOnlineLyricsState(state).value);
 };
 
+/**
+ * Whether an override holding no renderable lines is provably the automatic
+ * pick's doing, so base lines in hand may stand over it. The explicit
+ * automatic flag proves it; so does a flagless pure-music verdict naming no
+ * matched song, which is what the automatic verdict stored before it recorded
+ * the flag (`markOnlineLyricsPureMusic` from no prior state). Anything else
+ * empty - a hand pick (flagged, or the legacy shape that names the matched
+ * song), an empty import, an empty override of unknown origin - is the
+ * listener's choice or cannot be proven not to be, and stands as empty:
+ * falling back to the base lines would undo a manual pure-music pick and,
+ * for a DJ track, leak the wrong version's stretched line lyric past the
+ * structural guard under the listener's name.
+ */
+const isAutomaticEmptyOnlineOverride = (
+    state: OnlineLyricsState,
+): boolean => Boolean(
+    state.hasOnlineOverride
+    && !hasRenderableLyrics(state.onlineOverrideLyrics)
+    && (state.onlineOverrideChosenByHand === false
+        || (state.onlineOverrideChosenByHand === undefined
+            && state.matchedIsPureMusic === true
+            && state.matchedSongId == null
+            && !state.matchedLyricsSource)),
+);
+
+/**
+ * The lyrics a stored choice resolves to over the song's base lyrics. An
+ * automatic choice that holds no renderable lines - a pure-music verdict, an
+ * emptied override - never hides base lines already in hand: the choice
+ * stays stored as it is, but what shows is the line lyric rather than a
+ * blank page for the whole song (2026-12-17). An empty choice of the
+ * listener's own (a hand pick, an imported file) stands empty instead; see
+ * `isAutomaticEmptyOnlineOverride`.
+ */
 export const resolveOnlineLyrics = (
     state: OnlineLyricsState | null | undefined,
     fallbackLyrics: OnlineLyricsState['onlineOverrideLyrics']
@@ -47,11 +81,16 @@ export const resolveOnlineLyrics = (
     }
 
     if (state.lyricsSource === 'imported' && state.importedLyrics) {
+        // The imported file is the selected source even where it holds no
+        // renderable lines; the base lyric does not stand in for it.
         return state.importedLyrics;
     }
 
     if (state.hasOnlineOverride) {
-        return state.onlineOverrideLyrics ?? null;
+        if (hasRenderableLyrics(state.onlineOverrideLyrics)) {
+            return state.onlineOverrideLyrics;
+        }
+        return isAutomaticEmptyOnlineOverride(state) ? fallbackLyrics ?? null : null;
     }
 
     return fallbackLyrics ?? null;
@@ -59,17 +98,21 @@ export const resolveOnlineLyrics = (
 
 /**
  * Whether the stored lyrics mean "instrumental", decided the way cached playback decides it:
- * an online match that recorded a verdict is trusted as-is; anything else (an imported file, or a
- * match from before the verdict was stored) falls back to reading the lyric text.
+ * an online match that recorded a non-pure verdict is trusted as-is, and a pure verdict stands
+ * where no real lines are in hand; real lyric text in hand outranks the verdict, so the panel
+ * never shows the instrumental placeholder over lines it could be showing. Anything else (an
+ * imported file, or a match from before the verdict was stored) falls back to reading the text.
  */
 export const resolveOnlineLyricsPureMusic = (
     state: OnlineLyricsState | null | undefined,
     lyricsText: string,
-): boolean => (
-    state?.lyricsSource === 'online' && typeof state.matchedIsPureMusic === 'boolean'
-        ? state.matchedIsPureMusic
-        : isPureMusicLyricText(lyricsText)
-);
+): boolean => {
+    if (state?.lyricsSource === 'online' && state.matchedIsPureMusic === false) return false;
+    if (state?.lyricsSource === 'online' && state.matchedIsPureMusic === true) {
+        return !lyricsText.trim() || isPureMusicLyricText(lyricsText);
+    }
+    return isPureMusicLyricText(lyricsText);
+};
 
 export const getOnlineLyricsSourceLabel = (state: OnlineLyricsState | null | undefined): 'online' | 'imported' =>
     state?.lyricsSource === 'imported' ? 'imported' : 'online';
@@ -171,9 +214,14 @@ export const isAutoLyricMatchDue = (
  * The lyrics a structural version (DJ/remix) may show: only a word-by-word
  * lyric timed to its own version, never a stored line-only override or the
  * platform's stretched line copy. A lyric the listener picked by hand or
- * imported is their own choice for this version and stands. Callers pass
- * the resolved lyrics, so a stored override cannot slip past the guard the
- * way checking only the platform's own lyrics let it.
+ * imported is their own choice for this version and stands - but only that
+ * lyric itself: the pass is by provenance, so base lines that merely
+ * resolved under a hand or imported state (an empty choice falling back, a
+ * caller handing the platform's copy over directly) do not inherit the
+ * listener's name and stay hidden. Callers pass the resolved lyrics, which
+ * is the stored choice object itself where the choice is what resolved, so
+ * a stored override cannot slip past the guard the way checking only the
+ * platform's own lyrics let it.
  */
 export const guardStructuralVersionLyrics = (
     isStructuralVersion: boolean,
@@ -183,7 +231,8 @@ export const guardStructuralVersionLyrics = (
     if (!lyrics) return null;
     if (!isStructuralVersion || lyrics.isWordByWord) return lyrics;
     const chosenByListener = state?.lyricsSource === 'imported'
-        || isOnlineOverrideChosenByHand(state);
+        ? lyrics === state.importedLyrics
+        : isOnlineOverrideChosenByHand(state) && lyrics === state?.onlineOverrideLyrics;
     return chosenByListener ? lyrics : null;
 };
 
@@ -208,6 +257,10 @@ export const markOnlineLyricsPureMusic = (
     // The override IS "there are none". Spelled out rather than left undefined so the stored state
     // reads the same way `resolveOnlineLyrics` will read it.
     onlineOverrideLyrics: null,
+    // An automatic verdict, recorded as one: an empty override the listener
+    // picked by hand must not read the same as this one, or base lines in
+    // hand would stand over their pure-music pick (and the reverse).
+    onlineOverrideChosenByHand: false,
     matchedIsPureMusic: true,
     // A settled verdict needs no negative-cache stamp standing over it.
     autoLyricMatchCheckedAt: undefined,
@@ -250,6 +303,14 @@ export interface PersistAutoLyricMatchOptions {
      * fresh state holds no choice of its own.
      */
     baseLyrics: LyricData | null | undefined;
+    /**
+     * Renderable line lyrics already in hand and on screen (the stored
+     * automatic override, the cache), already guarded for structural
+     * versions. They are evidence a pure-music verdict must not be stored
+     * over, and the floor a refused or inconclusive search falls back to
+     * where the fresh state resolves to nothing on its own.
+     */
+    lyricsInHand?: LyricData | null;
     /** The preferred source the search ran under, stamped with a negative cache. */
     preferredSource?: LyricProviderSource;
     /**
@@ -275,6 +336,15 @@ export interface PersistAutoLyricMatchResult {
     lyrics: LyricData | null;
     /** True where the answer was accepted and stored. */
     accepted: boolean;
+    /**
+     * True where the stored choice changed under the search (the listener
+     * picked, imported or cleared, or another writer landed first), so an
+     * empty result is that choice standing and lines in hand must not
+     * return over it. Turning the automatic pick off mid-search is not a
+     * selection change: it refuses the write, but the lines already shown
+     * stay shown.
+     */
+    selectionChanged: boolean;
 }
 
 // What of a state decides whose choice it is. Two states with the same
@@ -327,11 +397,27 @@ export const decideAutoLyricMatch = (
         freshState,
         resolveOnlineLyrics(freshState, baseLyrics ?? null),
     );
+    // What stands where the search writes nothing: the fresh choice resolved
+    // over the base, or - where that resolves to nothing although lines are
+    // already shown - those lines. Only a selection change may clear them.
+    const standingLyrics = (selectionChanged: boolean): LyricData | null => {
+        const kept = keptLyrics();
+        if (selectionChanged || hasRenderableLyrics(kept)) return kept;
+        return hasRenderableLyrics(options.lyricsInHand) ? options.lyricsInHand : kept;
+    };
 
+    const selectionChanged = stateFingerprint(freshState) !== stateFingerprint(initialState);
     if (!options.autoUseBestLyric()
         || (freshState?.lyricsSource === 'imported' && freshState.importedLyrics)
-        || stateFingerprint(freshState) !== stateFingerprint(initialState)) {
-        return { state: freshState, stateToSave: null, lyrics: keptLyrics(), accepted: false };
+        || isOnlineOverrideChosenByHand(freshState)
+        || selectionChanged) {
+        return {
+            state: freshState,
+            stateToSave: null,
+            lyrics: standingLyrics(selectionChanged),
+            accepted: false,
+            selectionChanged,
+        };
     }
 
     const upgradingLineOverride = isAutoMatchedLineOnlyOverride(initialState);
@@ -345,7 +431,7 @@ export const decideAutoLyricMatch = (
                 : undefined,
             autoLyricMatchPreferredSource: options.preferredSource,
         };
-        return { state: stamped, stateToSave: stamped, lyrics: keptLyrics(), accepted: false };
+        return { state: stamped, stateToSave: stamped, lyrics: standingLyrics(false), accepted: false, selectionChanged: false };
     };
 
     if (answer && 'lyrics' in answer && hasRenderableLyrics(answer.lyrics)) {
@@ -380,18 +466,27 @@ export const decideAutoLyricMatch = (
             autoLyricMatchRetryMs: undefined,
             autoLyricMatchPreferredSource: undefined,
         };
-        return { state: nextState, stateToSave: nextState, lyrics: answer.lyrics, accepted: true };
+        return { state: nextState, stateToSave: nextState, lyrics: answer.lyrics, accepted: true, selectionChanged: false };
     }
 
     if (answer?.isPureMusic) {
         // A verdict of "instrumental" never deletes line lyrics in hand:
-        // where lines exist the verdict is the suspect answer, not them.
-        if (hasRenderableLyrics(baseLyrics)
-            || hasRenderableLyrics(initialState?.onlineOverrideLyrics)) {
+        // where real lines exist - the base, the stored override, or the
+        // floor already on screen - the verdict is the suspect answer, not
+        // them, and it is not stored over them either: the state would say
+        // pure music while the panel shows lines. A pure-music notice alone
+        // is not real lines and does not block the verdict.
+        const hasRealLines = (lyrics: LyricData | null | undefined): boolean => (
+            hasRenderableLyrics(lyrics)
+            && !isPureMusicLyricText(lyrics.lines.map(line => line.fullText).join('\n'))
+        );
+        if (hasRealLines(baseLyrics)
+            || hasRealLines(initialState?.onlineOverrideLyrics)
+            || hasRealLines(options.lyricsInHand)) {
             return stampNegativeCache();
         }
         const pureMusic = markOnlineLyricsPureMusic(freshState);
-        return { state: pureMusic, stateToSave: pureMusic, lyrics: null, accepted: true };
+        return { state: pureMusic, stateToSave: pureMusic, lyrics: null, accepted: true, selectionChanged: false };
     }
 
     return stampNegativeCache();

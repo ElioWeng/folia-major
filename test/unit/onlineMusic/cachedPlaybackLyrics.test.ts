@@ -85,6 +85,18 @@ describe('readCachedPlaybackLyrics', () => {
         expect(mocks.save).not.toHaveBeenCalled();
     });
 
+    it('keeps a cached word-by-word entry where the fetch brings only line lyrics', async () => {
+        const staleWord = ensureLyricDataRenderHints({
+            lines: [line(0), line(4, { isChorus: true, chorusEffect: 'bars' })],
+            isWordByWord: true,
+        })!;
+        mocks.cached.mockResolvedValue(staleWord);
+        mocks.getLyrics.mockResolvedValue({ lyrics: fresh, isPureMusic: false });
+
+        await expect(readCachedPlaybackLyrics(song)).resolves.toBe(staleWord);
+        expect(mocks.save).not.toHaveBeenCalled();
+    });
+
     it.each([
         ['a chosen lyric', { hasOnlineOverride: true, onlineOverrideLyrics: fresh }],
         ['an imported lyric', { lyricsSource: 'imported', importedLyrics: fresh }],

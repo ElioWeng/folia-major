@@ -2,6 +2,7 @@ import type { LyricData, SongResult } from '../../types';
 import { savedBeforeChorusOrigin } from '../../utils/lyrics/cachedLyrics';
 import { ensureLyricDataRenderHints, migrateLyricDataRenderHints } from '../../utils/lyrics/renderHints';
 import { loadOnlineLyricsState } from '../../utils/onlineLyricsState';
+import { hasRenderableLyrics } from '../../utils/lyrics/validity';
 import { saveToCache } from '../db';
 import { omni } from './omni';
 import { getSongCacheWithLegacyMigration } from './resourceCache';
@@ -18,14 +19,17 @@ const REFRESH_WAIT_MS = 4000;
 // prefetch pass, a restore) waits on the same one, and one that could not be refreshed is not asked every play.
 const refreshes = new Map<string, Promise<LyricData | null>>();
 
-const refreshStaleLyrics = (song: SongResult, cacheKey: string): Promise<LyricData | null> => {
+const refreshStaleLyrics = (song: SongResult, cacheKey: string, cached: LyricData): Promise<LyricData | null> => {
     const known = refreshes.get(cacheKey);
     if (known) return known;
     const pending = (async (): Promise<LyricData | null> => {
         try {
             const fresh = ensureLyricDataRenderHints((await omni.getLyrics(song)).lyrics);
-            if (!fresh || fresh.lines.length === 0) {
-                console.info('[LyricCache] Lyrics saved before chorus origins kept: a new fetch brought none', { song: cacheKey });
+            // Never downgrade the entry: an empty answer, or line lyrics
+            // over a cached word-by-word lyric, keep what is cached.
+            if (!hasRenderableLyrics(fresh)
+                || (hasRenderableLyrics(cached) && cached.isWordByWord && !fresh.isWordByWord)) {
+                console.info('[LyricCache] Lyrics saved before chorus origins kept: a new fetch brought none better', { song: cacheKey });
                 return null;
             }
             await saveToCache(cacheKey, fresh);
@@ -60,7 +64,7 @@ export const readCachedPlaybackLyrics = async (
         timer = setTimeout(() => resolve(null), REFRESH_WAIT_MS);
     });
     try {
-        return (await Promise.race([refreshStaleLyrics(song, getSongResourceCacheKey('lyric', song)), waited])) ?? cached;
+        return (await Promise.race([refreshStaleLyrics(song, getSongResourceCacheKey('lyric', song), cached), waited])) ?? cached;
     } finally {
         clearTimeout(timer);
     }

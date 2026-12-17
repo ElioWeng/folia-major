@@ -23,11 +23,10 @@ import {
     replacePlaybackSongWhereQueued,
 } from '../../../../utils/appPlaybackGuards';
 import { getLocalCoverAssetUrl } from '../../../../services/localCoverAssetUrl';
-import { isPureMusicLyricText } from '../../../../utils/lyrics/pureMusic';
 import { migrateLyricDataRenderHints } from '../../../../utils/lyrics/renderHints';
 import { readCachedPlaybackLyrics } from '../../../../services/onlineMusic/cachedPlaybackLyrics';
 import { resolveLocalSongLyrics } from '../../../../utils/lyrics/localSongLyrics';
-import { guardStructuralVersionLyrics, loadOnlineLyricsState, resolveOnlineLyrics } from '../../../../utils/onlineLyricsState';
+import { guardStructuralVersionLyrics, loadOnlineLyricsState, resolveOnlineLyrics, resolveOnlineLyricsPureMusic } from '../../../../utils/onlineLyricsState';
 import { isStructuralVersionTitle } from '../../../../utils/lyrics/matchScore';
 import type { AudioQualityPreference, MediaId } from '../../../../types/onlineMusic';
 import { omni } from '../../../../services/onlineMusic/omni';
@@ -462,9 +461,8 @@ const restoreSourceForSong = async (
                 if (!prev || !isSamePlaybackSong(prev, song)) return prev;
                 return {
                     ...prev,
-                    isPureMusic: onlineLyricsState?.lyricsSource === 'online' && typeof onlineLyricsState.matchedIsPureMusic === 'boolean'
-                        ? onlineLyricsState.matchedIsPureMusic
-                        : isPureMusicLyricText(cachedText),
+                    // Real lines in hand outrank a stored pure-music verdict.
+                    isPureMusic: resolveOnlineLyricsPureMusic(onlineLyricsState, cachedText),
                 };
             });
             setLyrics(restoredPreferredLyrics);
@@ -485,9 +483,14 @@ const restoreSourceForSong = async (
             if (!prev || !isSamePlaybackSong(prev, song)) return prev;
             return {
                 ...prev,
-                isPureMusic: onlineLyricsState?.lyricsSource === 'online' && typeof onlineLyricsState.matchedIsPureMusic === 'boolean'
-                    ? onlineLyricsState.matchedIsPureMusic
-                    : processed.isPureMusic,
+                isPureMusic: resolvedLyrics
+                    ? resolveOnlineLyricsPureMusic(
+                        onlineLyricsState,
+                        resolvedLyrics.lines.map(line => line.fullText).join('\n'),
+                    )
+                    : onlineLyricsState?.lyricsSource === 'online' && typeof onlineLyricsState.matchedIsPureMusic === 'boolean'
+                        ? onlineLyricsState.matchedIsPureMusic
+                        : processed.isPureMusic,
             };
         });
         setLyrics(resolvedLyrics);

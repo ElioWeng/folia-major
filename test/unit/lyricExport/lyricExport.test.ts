@@ -83,6 +83,34 @@ describe('collectOnlineLyrics', () => {
         expect(result.skipped).toEqual([{ songKey: 'online:netease:2', label: undefined, reason: 'pureMusic' }]);
     });
 
+    it('exports cached lines over an automatic pure-music verdict, not over a manual one', async () => {
+        // Same stored shape, different provenance: the automatic verdict
+        // does not hide real lines playback would show, so they export; the
+        // listener's own pure-music pick stands and the cached base lines
+        // they rejected stay out of the archive.
+        serveCache([
+            entry('lyric_online:netease:11', lyrics('cached lines')),
+            entry('lyric_online:netease:11_state', {
+                lyricsSource: 'online', hasOnlineOverride: true, onlineOverrideLyrics: null,
+                onlineOverrideChosenByHand: false, matchedIsPureMusic: true,
+            }),
+            entry('lyric_online:netease:12', lyrics('rejected lines')),
+            entry('lyric_online:netease:12_state', {
+                lyricsSource: 'online', hasOnlineOverride: true, onlineOverrideLyrics: null,
+                onlineOverrideChosenByHand: true, matchedIsPureMusic: true, matchedSongId: 12,
+            }),
+        ]);
+
+        const result = await collectOnlineLyrics();
+
+        expect(result.entries.map(item => [item.songKey, item.lyrics.lines[0].fullText])).toEqual([
+            ['online:netease:11', 'cached lines'],
+        ]);
+        expect(result.skipped).toEqual([
+            { songKey: 'online:netease:12', label: undefined, reason: 'pureMusic' },
+        ]);
+    });
+
     it('prefers the provider-prefixed entry over a legacy NetEase one', async () => {
         serveCache([
             entry('lyric_online:netease:5', lyrics('current')),

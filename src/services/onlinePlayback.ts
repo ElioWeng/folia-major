@@ -2,6 +2,7 @@ import { LyricData, OnlineLyricsState, ReplayGainInfo, SongResult } from '../typ
 import { saveToCache } from './db';
 import { PrefetchedSongData, isUrlValid, updatePrefetchedAudioUrl } from './prefetchService';
 import { isPureMusicLyricText } from '../utils/lyrics/pureMusic';
+import { hasRenderableLyrics } from '../utils/lyrics/validity';
 import { readCachedPlaybackLyrics } from './onlineMusic/cachedPlaybackLyrics';
 import { decideAutoLyricMatch, guardStructuralVersionLyrics, isAutoLyricMatchDue, isAutoMatchedLineOnlyOverride, loadOnlineLyricsState, resolveOnlineLyrics, resolveOnlineLyricsPureMusic, saveOnlineLyricsState } from '../utils/onlineLyricsState';
 import { autoMatchBestLyric } from '../utils/lyrics/autoMatchBestLyric';
@@ -623,6 +624,43 @@ export async function loadOnlineSongLyrics(
         }, lyricSettings.preferredAlternativeLyricSource);
     };
     const structuralVersion = isStructuralVersionTitle(song.name);
+    // Line lyrics already in hand (the stored automatic override, an import,
+    // the cache) are shown at once and stand until a word-by-word lyric
+    // actually replaces them. The upgrade path below asks the song's own
+    // platform and then every source; neither a slow answer, a failed
+    // request nor an empty search may leave the song with no lyrics while
+    // those lines sit in hand (2026-12-17). The structural guard still
+    // decides what may show: a DJ track's stored lines stay hidden.
+    const lyricsInHand = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, preferredCachedLyrics);
+    const showLyricsInHand = hasRenderableLyrics(lyricsInHand) ? lyricsInHand : null;
+    // The base lyric cache holds the song's own platform lyric, nothing else:
+    // a stored choice (override or import) lives in the state entry, and
+    // writing it here would leave it standing as the base after the choice
+    // is cleared and double-count it in export. A write also never downgrades
+    // the entry: an empty candidate, or line lyrics over a cached
+    // word-by-word lyric, leave the good entry alone. `mayBeStoredChoice`
+    // is for prefetched lyrics, which prefetch resolved from a state this
+    // load did not read, so identity cannot prove they are the base.
+    const saveBaseLyricsToCache = (
+        candidate: LyricData | null | undefined,
+        state: OnlineLyricsState | null | undefined,
+        mayBeStoredChoice = false,
+    ): void => {
+        const cachedRenderable = hasRenderableLyrics(cachedLyrics);
+        if (hasRenderableLyrics(candidate)
+            && candidate !== cachedLyrics
+            && candidate !== state?.onlineOverrideLyrics
+            && candidate !== state?.importedLyrics
+            && !(mayBeStoredChoice && (state?.hasOnlineOverride || state?.lyricsSource === 'imported'))
+            && !(cachedRenderable && cachedLyrics.isWordByWord && !candidate.isWordByWord)) {
+            saveToCache(lyricCacheKey, candidate);
+            saveLyricCacheSongMetadata(song);
+        } else if (cachedRenderable) {
+            // The entry already holds renderable base lyrics; only its
+            // export names may still be missing.
+            saveLyricCacheSongMetadata(song);
+        }
+    };
     if (preferredCachedLyrics && (hasAuthoritativeLyricsSelection || !initialSettingsLyricSettings.autoUseBestLyric
         || (!isAutoLyricMatchDue(onlineLyricsState, Date.now(), initialSettingsLyricSettings.preferredAlternativeLyricSource) && !(autoLineOnlyOverride && cachedLyrics?.isWordByWord)))) {
         const guardedCachedLyrics = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, preferredCachedLyrics);
@@ -641,6 +679,12 @@ export async function loadOnlineSongLyrics(
         return;
     }
 
+    if (showLyricsInHand) {
+        onPureMusicChange?.(isPureMusicLyricText(showLyricsInHand.lines.map(line => line.fullText).join('\n')));
+        onLyrics(showLyricsInHand);
+        onDone();
+    }
+
     if (prefetched?.lyrics) {
         const preferredPrefetchedLyrics = resolveOnlineLyrics(onlineLyricsState, prefetched.lyrics);
         const effectiveLyrics = preferredPrefetchedLyrics ?? prefetched.lyrics;
@@ -652,16 +696,18 @@ export async function loadOnlineSongLyrics(
             && (!keepsOwnWordByWord(prefetched.lyrics) || autoLineOnlyOverride);
 
         if (!shouldAutoMatch && !(autoLineOnlyOverride && prefetched.lyrics.isWordByWord)) {
-            const guardedEffectiveLyrics = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, effectiveLyrics);
+            const guarded = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, effectiveLyrics);
+            const guardedEffectiveLyrics = hasRenderableLyrics(guarded) ? guarded : showLyricsInHand;
             const effectiveText = guardedEffectiveLyrics?.lines.map(line => line.fullText).join('\n') ?? '';
             onPureMusicChange?.(
-                onlineLyricsState?.lyricsSource === 'online' && typeof onlineLyricsState.matchedIsPureMusic === 'boolean'
-                    ? onlineLyricsState.matchedIsPureMusic
-                    : (prefetched.lyricRaw?.isPureMusic || isPureMusicLyricText(effectiveText) || isPureMusicLyricText(prefetched.lyricRaw?.mainLrc))
+                hasRenderableLyrics(guardedEffectiveLyrics) && effectiveText.trim() && !isPureMusicLyricText(effectiveText)
+                    ? false
+                    : onlineLyricsState?.lyricsSource === 'online' && typeof onlineLyricsState.matchedIsPureMusic === 'boolean'
+                        ? onlineLyricsState.matchedIsPureMusic
+                        : (prefetched.lyricRaw?.isPureMusic || isPureMusicLyricText(effectiveText) || isPureMusicLyricText(prefetched.lyricRaw?.mainLrc))
             );
             onLyrics(guardedEffectiveLyrics);
-            saveToCache(lyricCacheKey, prefetched.lyrics);
-            saveLyricCacheSongMetadata(song);
+            saveBaseLyricsToCache(prefetched.lyrics, onlineLyricsState, true);
             onDone();
             return;
         }
@@ -695,6 +741,22 @@ export async function loadOnlineSongLyrics(
                         chorusRanges: [],
                     };
                 }
+                // Lines already in hand outrank this failure: the load goes
+                // on with no base lyrics - the stored lines stay on screen
+                // and the upgrade search still runs - instead of throwing
+                // and leaving the song lyric-less. With nothing in hand the
+                // failure still rejects, so the caller can offer a retry.
+                if (hasRenderableLyrics(preferredCachedLyrics)) {
+                    console.warn('[OnlinePlayback] Own lyric request failed; keeping the lyrics in hand:', error);
+                    return {
+                        mainLrc: null,
+                        yrcLrc: null,
+                        transLrc: null,
+                        isPureMusic: false,
+                        lyrics: null,
+                        chorusRanges: [],
+                    };
+                }
                 throw error;
             }
             return {
@@ -713,6 +775,10 @@ export async function loadOnlineSongLyrics(
     const existingLyrics = resolveOnlineLyrics(onlineLyricsState, parsedLyrics);
     let resolvedLyrics = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, existingLyrics);
     let finalState = onlineLyricsState;
+    // Set where the write-time guard refused the search's answer because the
+    // listener changed the choice while it ran: an empty result then is
+    // their doing and stands, rather than the lines in hand returning.
+    let respectFinalEmpty = false;
 
   const settingsLyricSettings = useLyricSettingsStore.getState();
     const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && onlineLyricsState?.lyricsSource !== 'imported'
@@ -739,9 +805,10 @@ export async function loadOnlineSongLyrics(
         // is what turned a song change into several seconds of silence, and with blended changes
         // the outgoing track has already ended by then, so the silence is all the listener gets.
         // A better match, if one turns up, replaces these below.
-        if (resolvedLyrics) onLyrics(resolvedLyrics);
+        if (hasRenderableLyrics(resolvedLyrics)) onLyrics(resolvedLyrics);
         onDone();
 
+        let searchConcluded = false;
         try {
             onAutoMatchStart?.();
             const metadata = getProviderSongMetadata(song);
@@ -785,6 +852,7 @@ export async function loadOnlineSongLyrics(
             // cannot search still hands this song its own timing, and
             // naming the platform is how the decision recognises the song
             // itself and clears the line override over it.
+            searchConcluded = true;
             const ownWordFallback = autoLineOnlyOverride && parsedLyrics?.isWordByWord && ownProviderId
                 ? {
                     lyrics: parsedLyrics,
@@ -802,6 +870,7 @@ export async function loadOnlineSongLyrics(
                 freshState: await loadOnlineLyricsState(song),
                 answer,
                 baseLyrics: parsedLyrics,
+                lyricsInHand: showLyricsInHand,
                 preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
                 transientFailure,
                 ownProviderId,
@@ -811,9 +880,39 @@ export async function loadOnlineSongLyrics(
             if (persisted.stateToSave) await saveOnlineLyricsState(song, persisted.stateToSave);
             resolvedLyrics = persisted.lyrics;
             finalState = persisted.state;
+            respectFinalEmpty = persisted.selectionChanged;
             onStateChange?.(persisted.state);
         } catch (error) {
             console.warn('[OnlinePlayback] Failed to auto-match best lyric:', error);
+            // A failed search is inconclusive, not a conclusion: stamp the
+            // short transient retry marker (through the same write-time
+            // guard, so a choice changed meanwhile still stands) instead of
+            // leaving the song to pay the full search again on every play -
+            // a DJ track whose line lyrics stay hidden most of all. Only a
+            // search that never concluded earns the marker: a failure while
+            // storing a concluded answer keeps that answer standing.
+            if (!searchConcluded) try {
+                const persisted = decideAutoLyricMatch({
+                    song,
+                    initialState: onlineLyricsState,
+                    freshState: await loadOnlineLyricsState(song),
+                    answer: null,
+                    baseLyrics: parsedLyrics,
+                    lyricsInHand: showLyricsInHand,
+                    preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
+                    transientFailure: true,
+                    ownProviderId: song.sourceRef?.kind === 'online' ? song.sourceRef.providerId : null,
+                    isStructuralVersion: structuralVersion,
+                    autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,
+                });
+                if (persisted.stateToSave) await saveOnlineLyricsState(song, persisted.stateToSave);
+                resolvedLyrics = persisted.lyrics;
+                finalState = persisted.state;
+                respectFinalEmpty = persisted.selectionChanged;
+                onStateChange?.(persisted.state);
+            } catch (stampError) {
+                console.warn('[OnlinePlayback] Failed to stamp the lyric search retry:', stampError);
+            }
         }
     } else if (autoLineOnlyOverride && parsedLyrics?.isWordByWord && settingsLyricSettings.autoUseBestLyric) {
         // No search is due (negative cache, or the own timing settles the
@@ -828,6 +927,7 @@ export async function loadOnlineSongLyrics(
                 freshState: await loadOnlineLyricsState(song),
                 answer: { lyrics: parsedLyrics, source: ownLyricSource?.id ?? ownProviderId, id: song.id, isPureMusic: false },
                 baseLyrics: parsedLyrics,
+                lyricsInHand: showLyricsInHand,
                 preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
                 ownProviderId,
                 isStructuralVersion: structuralVersion,
@@ -836,17 +936,30 @@ export async function loadOnlineSongLyrics(
             if (persisted.stateToSave) await saveOnlineLyricsState(song, persisted.stateToSave);
             resolvedLyrics = persisted.lyrics;
             finalState = persisted.state;
+            respectFinalEmpty = persisted.selectionChanged;
             onStateChange?.(persisted.state);
         }
     }
 
     if (!isCurrent()) return;
 
+    // Whatever the fetch and the search concluded - failure, timeout, no
+    // word-by-word lyric, an empty answer, a pure-music verdict over lines
+    // the decision could not see - the lines in hand are the floor: they
+    // are only ever replaced by renderable lyrics, never cleared by an
+    // empty result. A choice the listener changed mid-search is the one
+    // exception (respectFinalEmpty).
+    if (!hasRenderableLyrics(resolvedLyrics) && showLyricsInHand && !respectFinalEmpty) {
+        resolvedLyrics = showLyricsInHand;
+    }
+
     const resolvedText = resolvedLyrics?.lines.map(line => line.fullText).join('\n') ?? '';
     onPureMusicChange?.(
-        finalState?.lyricsSource === 'online' && typeof finalState.matchedIsPureMusic === 'boolean'
-            ? finalState.matchedIsPureMusic
-            : (resolvedLyrics ? isPureMusicLyricText(resolvedText) : processed.isPureMusic)
+        hasRenderableLyrics(resolvedLyrics) && resolvedText.trim() && !isPureMusicLyricText(resolvedText)
+            ? false
+            : finalState?.lyricsSource === 'online' && typeof finalState.matchedIsPureMusic === 'boolean'
+                ? finalState.matchedIsPureMusic
+                : (resolvedLyrics ? isPureMusicLyricText(resolvedText) : processed.isPureMusic)
     );
 
     if (!resolvedLyrics) {
@@ -856,7 +969,6 @@ export async function loadOnlineSongLyrics(
     }
 
     onLyrics(resolvedLyrics);
-    saveToCache(lyricCacheKey, resolvedLyrics);
-    saveLyricCacheSongMetadata(song);
+    saveBaseLyricsToCache(resolvedLyrics, finalState);
     onDone();
 }

@@ -8,6 +8,7 @@
 import { ReplayGainInfo, SongResult, LyricData, type LyricProviderSource } from '../types';
 import { readCachedPlaybackLyrics } from './onlineMusic/cachedPlaybackLyrics';
 import { isPureMusicLyricText } from '../utils/lyrics/pureMusic';
+import { hasRenderableLyrics } from '../utils/lyrics/validity';
 import { autoMatchBestLyric } from '../utils/lyrics/autoMatchBestLyric';
 import { getTitlePrefixArtist } from '../utils/lyrics/searchQuery';
 import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
@@ -331,7 +332,7 @@ const prefetchSong = async (
   const currentSettingsLyricSettings = useLyricSettingsStore.getState();
     const lyricPreferenceMatches = !currentSettingsLyricSettings.autoUseBestLyric
         || existing?.lyricPreferenceSource === currentSettingsLyricSettings.preferredAlternativeLyricSource;
-    if (existing && lyricPreferenceMatches && existing.audioUrl && isUrlValid(existing.audioUrlFetchedAt) && (existing.lyrics || existing.lyricRaw?.isPureMusic)) {
+    if (existing && lyricPreferenceMatches && existing.audioUrl && isUrlValid(existing.audioUrlFetchedAt) && (hasRenderableLyrics(existing.lyrics) || existing.lyricRaw?.isPureMusic)) {
         console.log(`[Prefetch] Already cached: ${song.name}`);
         touchPrefetchCacheEntry(songKey, existing);
         analyseForAutomix(song, existing.audioUrl);
@@ -347,7 +348,7 @@ const prefetchSong = async (
         audioUrlFetchedAt: existing?.audioUrlFetchedAt || 0,
         audioUrlQuality: existing?.audioUrlQuality || null,
         replayGain: existing?.replayGain ?? song.replayGain,
-        lyrics: existing?.lyrics || null,
+        lyrics: existing?.lyrics && hasRenderableLyrics(existing.lyrics) ? existing.lyrics : null,
         lyricRaw: existing?.lyricRaw || null,
         lyricPreferenceSource: existing?.lyricPreferenceSource || null,
         coverUrl: existing?.coverUrl || null,
@@ -373,7 +374,7 @@ const prefetchSong = async (
         try {
             // Check IndexedDB cache first
             const cachedLyrics = await readCachedPlaybackLyrics(song);
-            if (cachedLyrics) {
+            if (hasRenderableLyrics(cachedLyrics)) {
                 console.log(`[Prefetch] Lyrics in IndexedDB for: ${song.name}`);
                 data.lyrics = cachedLyrics;
                 // The same stamp the fetched path leaves below. Without it a track whose lyrics came
@@ -412,11 +413,18 @@ const prefetchSong = async (
                     isPureMusic: processed.isPureMusic
                 };
 
-                let parsedLyrics = processed.lyrics;
-                let finalLyrics = parsedLyrics;
+                const parsedLyrics = processed.lyrics;
 
                 const onlineLyricsState = await loadOnlineLyricsState(song);
                 const resolvedLyrics = resolveOnlineLyrics(onlineLyricsState, parsedLyrics);
+                // The floor a failed or empty upgrade falls back to: the
+                // lines already in hand, guarded for structural versions.
+                // Starting from the platform's own lyrics alone lost a
+                // stored line override wherever the platform brought none
+                // and the search then failed.
+                let finalLyrics = guardStructuralVersionLyrics(
+                    isStructuralVersionTitle(song.name), onlineLyricsState, resolvedLyrics,
+                );
 
   const settingsAudioSettings = useAudioSettingsStore.getState();
   const settingsAutomixSettings = useAutomixSettingsStore.getState();
@@ -440,6 +448,7 @@ const prefetchSong = async (
                     && (!keepsOwnWordTiming || autoLineOnlyOverride);
 
                 if (shouldAutoMatch) {
+                    let searchConcluded = false;
                     try {
                         const metadata = getProviderSongMetadata(song);
                         const artistName = metadata.artists.map(a => a.name).join(', ');
@@ -474,6 +483,7 @@ const prefetchSong = async (
                         // its own word-by-word lyric to be the upgrade (see
                         // the playback path): naming the platform lets the
                         // decision clear the line override over it.
+                        searchConcluded = true;
                         const ownWordFallback = autoLineOnlyOverride && parsedLyrics?.isWordByWord
                             ? { lyrics: parsedLyrics, source: ownLyricSource?.id ?? sourceRef.providerId, id: song.id, isPureMusic: false as const }
                             : null;
@@ -486,6 +496,7 @@ const prefetchSong = async (
                             freshState: await loadOnlineLyricsState(song),
                             answer,
                             baseLyrics: parsedLyrics,
+                            lyricsInHand: finalLyrics,
                             preferredSource,
                             transientFailure,
                             ownProviderId: sourceRef.providerId,
@@ -499,6 +510,31 @@ const prefetchSong = async (
                         }
                     } catch (error) {
                         console.warn('[Prefetch] Failed to auto-match best lyric:', error);
+                        // As in playback: a search that never concluded stamps
+                        // the short transient retry marker through the same
+                        // write-time guard, rather than leaving every prefetch
+                        // pass to re-run it (a DJ track's hidden line lyrics
+                        // most of all). The floor already in finalLyrics
+                        // stands where the decision resolves to nothing.
+                        if (!searchConcluded) try {
+                            const persisted = decideAutoLyricMatch({
+                                song,
+                                initialState: onlineLyricsState,
+                                freshState: await loadOnlineLyricsState(song),
+                                answer: null,
+                                baseLyrics: parsedLyrics,
+                                lyricsInHand: finalLyrics,
+                                preferredSource,
+                                transientFailure: true,
+                                ownProviderId: sourceRef.providerId,
+                                isStructuralVersion: structuralVersion,
+                                autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,
+                            });
+                            if (persisted.stateToSave) await saveOnlineLyricsState(song, persisted.stateToSave);
+                            finalLyrics = persisted.lyrics;
+                        } catch (stampError) {
+                            console.warn('[Prefetch] Failed to stamp the lyric search retry:', stampError);
+                        }
                     }
                 } else if (autoLineOnlyOverride && parsedLyrics?.isWordByWord && autoUseBest) {
                     // No search due, but the own word-by-word lyric in hand
@@ -510,6 +546,7 @@ const prefetchSong = async (
                         freshState: await loadOnlineLyricsState(song),
                         answer: { lyrics: parsedLyrics, source: ownLyricSource?.id ?? sourceRef.providerId, id: song.id, isPureMusic: false },
                         baseLyrics: parsedLyrics,
+                        lyricsInHand: finalLyrics,
                         preferredSource,
                         ownProviderId: sourceRef.providerId,
                         isStructuralVersion: structuralVersion,
@@ -526,7 +563,7 @@ const prefetchSong = async (
                     finalLyrics = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, resolvedLyrics);
                 }
 
-                data.lyrics = finalLyrics;
+                data.lyrics = hasRenderableLyrics(finalLyrics) ? finalLyrics : null;
                 data.lyricPreferenceSource = autoUseBest ? preferredSource : null;
 
                 if (data.lyrics) {
@@ -535,6 +572,22 @@ const prefetchSong = async (
             }
         } catch (e) {
             console.warn(`[Prefetch] Failed to get lyrics for ${song.name}:`, e);
+            // A failed fetch must not prefetch an empty lyric over lines
+            // already stored for the song: hand playback the stored choice
+            // (guarded for structural versions) instead of nothing.
+            if (!data.lyrics) {
+                try {
+                    const state = await loadOnlineLyricsState(song);
+                    const storedChoice = guardStructuralVersionLyrics(
+                        isStructuralVersionTitle(song.name), state,
+                        resolveOnlineLyrics(state, null),
+                    );
+                    data.lyrics = hasRenderableLyrics(storedChoice) ? storedChoice : null;
+                } catch {
+                    // The stored choice could not be read either; playback
+                    // reads it again on its own path.
+                }
+            }
         }
     }
 
@@ -608,7 +661,7 @@ export const updatePrefetchedAudioUrl = (
         replayGain: replayGain
             ? { ...song.replayGain, ...existing?.replayGain, ...replayGain }
             : existing?.replayGain ?? song.replayGain,
-        lyrics: existing?.lyrics || null,
+        lyrics: existing?.lyrics && hasRenderableLyrics(existing.lyrics) ? existing.lyrics : null,
         lyricRaw: existing?.lyricRaw || null,
         lyricPreferenceSource: existing?.lyricPreferenceSource || null,
         coverUrl: existing?.coverUrl || null,

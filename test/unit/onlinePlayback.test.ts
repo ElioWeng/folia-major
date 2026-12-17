@@ -15,6 +15,7 @@ const markAudioSourceAsWholeMock = vi.hoisted(() => vi.fn());
 const rescueMock = vi.hoisted(() => vi.fn(async (): Promise<CrossSourceAudioMatch | null> => null));
 const aggregateMock = vi.hoisted(() => vi.fn(async (_input?: unknown, _signal?: AbortSignal): Promise<unknown> => null));
 const updatePrefetchedAudioUrlMock = vi.hoisted(() => vi.fn());
+const saveToCacheMock = vi.hoisted(() => vi.fn());
 const lyricSettings = vi.hoisted(() => ({
     autoUseBestLyric: true,
     preferredAlternativeLyricSource: 'qq',
@@ -69,7 +70,6 @@ vi.mock('@/utils/lyrics/autoMatchBestLyric', () => ({
 vi.mock('@/utils/onlineLyricsState', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/utils/onlineLyricsState')>()),
     loadOnlineLyricsState: loadLyricsStateMock,
-    resolveOnlineLyrics: (_state: unknown, lyrics: unknown) => lyrics,
     saveOnlineLyricsState: saveLyricsStateMock,
 }));
 
@@ -79,7 +79,7 @@ vi.mock('@/services/prefetchService', () => ({
 }));
 
 vi.mock('@/services/db', () => ({
-    saveToCache: vi.fn(),
+    saveToCache: saveToCacheMock,
 }));
 
 vi.mock('@/utils/blobGuards', () => ({
@@ -1069,6 +1069,271 @@ describe('online QQ lyric candidate plumbing', () => {
 
         expect(saveLyricsStateMock).not.toHaveBeenCalled();
         expect(onLyrics).toHaveBeenLastCalledWith(stored);
+    });
+});
+
+
+describe('line lyrics in hand survive the word-by-word upgrade', () => {
+    const stored = {
+        lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+        isWordByWord: false,
+    };
+    const autoLineState = {
+        lyricsSource: 'online' as const,
+        hasOnlineOverride: true,
+        onlineOverrideLyrics: stored,
+        onlineOverrideChosenByHand: false,
+        matchedLyricsSource: 'qq' as const,
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        songCacheMock.mockResolvedValue(stored);
+        loadLyricsStateMock.mockResolvedValue(autoLineState);
+        autoMatchMock.mockResolvedValue(null);
+    });
+
+    // The regression (2026-12-17, unlogged full track playing with no lyrics
+    // at all): an automatic line override no longer ends the load from the
+    // cache, so the load went on to ask the song's own platform - and where
+    // that request failed, the whole load threw and the caller cleared the
+    // lyrics, although the stored lines were in hand the whole time.
+    it('keeps the stored lines where the own-platform lyric request fails', async () => {
+        lyricsMock.mockRejectedValue(new OnlineProviderError('unavailable', 'the provider could not be reached', 'kugou'));
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        // The upgrade search still ran; it simply found nothing to replace
+        // the lines with.
+        expect(autoMatchMock).toHaveBeenCalled();
+        expect(onLyrics).toHaveBeenCalledWith(stored);
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(onLyrics).not.toHaveBeenCalledWith(null);
+    });
+
+    it('shows the stored lines at once, before the own-platform request settles', async () => {
+        let finishFetch: (value: unknown) => void = () => { };
+        lyricsMock.mockReturnValue(new Promise(resolve => { finishFetch = resolve; }));
+
+        const onLyrics = vi.fn();
+        const pending = loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        await vi.waitFor(() => expect(lyricsMock).toHaveBeenCalled());
+        expect(onLyrics).toHaveBeenCalledWith(stored);
+
+        finishFetch({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        await pending;
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+    });
+
+    it('keeps the stored lines where the upgrade search itself throws', async () => {
+        lyricsMock.mockResolvedValue({ lyrics: null, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockRejectedValue(new Error('search exploded'));
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(onLyrics).not.toHaveBeenCalledWith(null);
+    });
+
+    it('keeps the stored lines where the upgrade answers empty word lyrics', async () => {
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue({
+            lyrics: { lines: [], isWordByWord: true },
+            source: 'qq',
+            id: 201,
+            song,
+            isPureMusic: false,
+        });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(song, expect.objectContaining({
+            onlineOverrideLyrics: stored,
+        }));
+    });
+
+    it('shows cached lines over a stored pure-music verdict', async () => {
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: null,
+            matchedIsPureMusic: true,
+        });
+
+        const onLyrics = vi.fn();
+        const onPureMusicChange = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, {
+            isCurrent: () => true,
+            onLyrics,
+            onPureMusicChange,
+            onDone: vi.fn(),
+        });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(onPureMusicChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('still shows no line lyric for a DJ track when the own request fails', async () => {
+        const djSong: SongResult = { ...song, name: 'Song (DJ版)' };
+        lyricsMock.mockRejectedValue(new OnlineProviderError('unavailable', 'the provider could not be reached', 'kugou'));
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(djSong, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(autoMatchMock).toHaveBeenCalled();
+        expect(onLyrics).not.toHaveBeenCalledWith(stored);
+        expect(onLyrics).toHaveBeenLastCalledWith(null);
+    });
+
+    const lyricCacheWrites = () => saveToCacheMock.mock.calls
+        .filter(([key]) => typeof key === 'string' && key.startsWith('lyric_') && !key.endsWith('_meta'))
+        .map(([, value]) => value);
+    const wordLyrics = {
+        lines: [{ startTime: 0, endTime: 1, fullText: 'word', words: [{ text: 'word', startTime: 0, endTime: 1 }] }],
+        isWordByWord: true,
+    };
+
+    it('keeps a manual pure-music pick empty over cached lines', async () => {
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: null,
+            onlineOverrideChosenByHand: true,
+            matchedIsPureMusic: true,
+            matchedSongId: 'picked-1',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+
+        const onLyrics = vi.fn();
+        const onPureMusicChange = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, {
+            isCurrent: () => true, onLyrics, onPureMusicChange, onDone: vi.fn(),
+        });
+
+        expect(onLyrics).not.toHaveBeenCalledWith(stored);
+        expect(onLyrics).toHaveBeenLastCalledWith(null);
+        expect(onPureMusicChange).toHaveBeenLastCalledWith(true);
+    });
+
+    it('does not leak base lines for a DJ track under an empty import', async () => {
+        const djSong: SongResult = { ...song, name: 'Song (DJ版)' };
+        const emptyImport = { lines: [], isWordByWord: false };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'imported',
+            importedLyrics: emptyImport,
+            importedLyricsName: 'song.lrc',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(djSong, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).not.toHaveBeenCalledWith(stored);
+        expect(onLyrics).toHaveBeenLastCalledWith(emptyImport);
+    });
+
+    it('keeps shown lines where the pick is turned off mid-search', async () => {
+        loadLyricsStateMock.mockResolvedValue(null);
+        lyricsMock.mockResolvedValue({ lyrics: null, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockImplementation(async () => {
+            lyricSettings.autoUseBestLyric = false;
+            return { lyrics: wordLyrics, source: 'qq', id: 201, song, isPureMusic: false };
+        });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(onLyrics).not.toHaveBeenCalledWith(null);
+        expect(saveLyricsStateMock).not.toHaveBeenCalled();
+    });
+
+    it('does not store a pure-music verdict over floor lines', async () => {
+        loadLyricsStateMock.mockResolvedValue(null);
+        lyricsMock.mockResolvedValue({ lyrics: null, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue({ isPureMusic: true, source: 'qq', id: 201 });
+
+        const onLyrics = vi.fn();
+        const onPureMusicChange = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, {
+            isCurrent: () => true, onLyrics, onPureMusicChange, onDone: vi.fn(),
+        });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(onPureMusicChange).toHaveBeenLastCalledWith(false);
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(song, expect.objectContaining({
+            autoLyricMatchCheckedAt: expect.any(Number),
+        }));
+        expect(saveLyricsStateMock.mock.calls[0][1].matchedIsPureMusic).toBeUndefined();
+    });
+
+    it('does not downgrade a cached word lyric with line lyrics', async () => {
+        loadLyricsStateMock.mockResolvedValue(null);
+        songCacheMock.mockResolvedValue(wordLyrics);
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(lyricCacheWrites()).not.toContain(stored);
+    });
+
+    it('does not write an accepted override into the base lyric cache', async () => {
+        songCacheMock.mockResolvedValue(null);
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue({
+            lyrics: wordLyrics, source: 'qq', id: 201, song, isPureMusic: false,
+        });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(wordLyrics);
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(song, expect.objectContaining({
+            onlineOverrideLyrics: wordLyrics,
+        }));
+        expect(lyricCacheWrites()).not.toContain(wordLyrics);
+    });
+
+    it('does not let empty prefetched lyrics overwrite the cache', async () => {
+        const empty = { lines: [], isWordByWord: false };
+        loadLyricsStateMock.mockResolvedValue({
+            ...autoLineState,
+            autoLyricMatchCheckedAt: Date.now(),
+            autoLyricMatchPreferredSource: 'qq',
+        });
+        songCacheMock.mockResolvedValue(wordLyrics);
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, { lyrics: empty, lyricRaw: null } as any, null, {
+            isCurrent: () => true, onLyrics, onDone: vi.fn(),
+        });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(lyricCacheWrites()).not.toContain(empty);
+        expect(lyricCacheWrites()).not.toContain(stored);
+    });
+
+    it('stamps the transient retry marker where a DJ search throws', async () => {
+        const djSong: SongResult = { ...song, name: 'Song (DJ版)' };
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockRejectedValue(new Error('search exploded'));
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(djSong, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).not.toHaveBeenCalledWith(stored);
+        expect(onLyrics).toHaveBeenLastCalledWith(null);
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(djSong, expect.objectContaining({
+            autoLyricMatchCheckedAt: expect.any(Number),
+            autoLyricMatchRetryMs: 10 * 60 * 1000,
+        }));
     });
 });
 

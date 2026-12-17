@@ -10564,7 +10564,7 @@
       "count": 2
     },
     "@typescript-eslint/no-floating-promises": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
@@ -10622,9 +10622,6 @@
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 4
-    },
-    "prefer-const": {
-      "count": 1
     }
   },
   "src/services/remoteControlActions.ts": {

@@ -44,7 +44,7 @@ import type { AudioQualityPreference, MediaId, ProviderCollection } from '../../
 import type { PlaybackSnapshot, PlaybackNavigationOptions } from '../../../../types/appPlayback';
 import { getNavidromeMatchCacheKey, type NavidromeMatchData, type NavidromeSong } from '../../../../types/navidrome';
 import { applyQueueAddBehavior } from '../../../../utils/queueAddBehavior';
-import { guardStructuralVersionLyrics, loadOnlineLyricsState, resolveOnlineLyrics, saveOnlineLyricsState, getOnlineLyricsStateCacheKey } from '../../../../utils/onlineLyricsState';
+import { guardStructuralVersionLyrics, loadOnlineLyricsState, resolveOnlineLyrics, resolveOnlineLyricsPureMusic, saveOnlineLyricsState, getOnlineLyricsStateCacheKey } from '../../../../utils/onlineLyricsState';
 import { isStructuralVersionTitle } from '../../../../utils/lyrics/matchScore';
 import { hasLocalSongCover } from '../../../../utils/localSongCover';
 import { isSameLocalSongRecord } from '../../../../utils/localSongRecordEquality';
@@ -1497,9 +1497,15 @@ export function useLibraryPlaybackController({
         const updatedSong = {
             ...currentSong,
             onlineLyricsState: resolved.state ?? undefined,
-            isPureMusic: resolved.state?.lyricsSource === 'online' && typeof resolved.state.matchedIsPureMusic === 'boolean'
-                ? resolved.state.matchedIsPureMusic
-                : currentSong.isPureMusic,
+            // Real lines in hand outrank a stored pure-music verdict.
+            isPureMusic: resolved.lyrics
+                ? resolveOnlineLyricsPureMusic(
+                    resolved.state,
+                    resolved.lyrics.lines.map(line => line.fullText).join('\n'),
+                )
+                : resolved.state?.lyricsSource === 'online' && typeof resolved.state.matchedIsPureMusic === 'boolean'
+                    ? resolved.state.matchedIsPureMusic
+                    : currentSong.isPureMusic,
         };
         setCurrentSong(prev => isSamePlaybackSong(prev, currentSong) ? updatedSong : prev);
         setLyrics(resolved.lyrics);
