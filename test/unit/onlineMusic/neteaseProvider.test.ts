@@ -161,27 +161,246 @@ describe('neteaseProvider', () => {
         const seenIds = [...first.items, ...second.items].map(item => item.id);
         expect(new Set(seenIds).size).toBe(60);
 
+        // 池子切完后从上游已取到的位置接着要，一次补满一页。
         vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
-            result: { songs: [poolSong(999, '再见', '某人', 5, 0)], songCount: 303 },
+            result: {
+                songs: Array.from({ length: 30 }, (_, index) => poolSong(900 + index, '再见', '某人', 5, 0)),
+                songCount: 90,
+            },
         } as any);
         const third = await neteaseProvider.search!.searchSongs('一句再见', 30, 60);
         expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('一句再见', 30, 60, 1, undefined, undefined);
-        expect(third.items.map(item => item.id)).toEqual([999]);
-        expect(third).toMatchObject({ total: 303, nextOffset: 61 });
+        expect(third.items).toHaveLength(30);
+        expect(third).toMatchObject({ total: 90, hasMore: false, nextOffset: 90 });
+    });
 
-        // 续要的一块全是已有的歌：这一页空，但上游还没取完，hasMore 保持开着。
+    const poolSongOf = (id: number, name: string, pop = 5) => ({
+        id, name, artists: [{ id, name: '某人' }], album: { id, name },
+        durationMs: 240_000, pop, originCoverType: 0,
+    });
+    const poolOf = (count: number, name: string, startId = 1) => Array.from(
+        { length: count }, (_, index) => poolSongOf(startId + index, name),
+    );
+
+    // 池子按会话分开：别的会话搜别的查询，不顶掉本会话的池子；只要 10 条的
+    // 歌词匹配不放大、不清池。
+    it('keeps search pools apart per session and never pools a 10-item search', async () => {
+        const host = { session: 'pool-host' };
         vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
-            result: { songs: [poolSong(999, '再见', '某人', 5, 0)], songCount: 303 },
+            result: { songs: poolOf(60, '甲歌'), songCount: 60 },
         } as any);
-        const fourth = await neteaseProvider.search!.searchSongs('一句再见', 30, 61);
-        expect(fourth.items).toEqual([]);
-        expect(fourth).toMatchObject({ total: 303, hasMore: true, nextOffset: 61 });
+        await neteaseProvider.search!.searchSongs('甲歌', 30, 0, host);
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '乙歌', 1000), songCount: 60 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('乙歌', 30, 0, { session: 'lyric-match' });
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(10, '丙歌', 2000), songCount: 10 },
+        } as any);
+        const lyricPage = await neteaseProvider.search!.searchSongs('丙歌', 10, 0, host);
+        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('丙歌', 10, 0, 1, undefined, undefined);
+        expect(lyricPage.items).toHaveLength(10);
+
+        const callsBefore = vi.mocked(neteaseApi.cloudSearch).mock.calls.length;
+        const second = await neteaseProvider.search!.searchSongs('甲歌', 30, 30, host);
+        expect(second.items).toHaveLength(30);
+        expect(vi.mocked(neteaseApi.cloudSearch).mock.calls.length).toBe(callsBefore);
+    });
+
+    // 池子被新查询覆盖/过期/重搜报错清掉后，加载更多重新拉一池按重排坐标切，
+    // 不拿重排 offset 直接问上游。
+    it('repulls the pool instead of asking upstream at a reranked offset', async () => {
+        const ctx = { session: 'pool-repull' };
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '甲歌'), songCount: 60 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('甲歌', 30, 0, ctx);
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '乙歌', 1000), songCount: 60 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('乙歌', 30, 0, ctx);
+
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '甲歌'), songCount: 60 },
+        } as any);
+        const repulled = await neteaseProvider.search!.searchSongs('甲歌', 30, 30, ctx);
+        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('甲歌', 100, 0, 1, undefined, undefined);
+        expect(repulled.items.map(item => item.id)).toEqual(poolOf(30, '甲歌', 31).map(item => item.id));
+
+        // 过期同样重拉。
+        const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60_000);
+        try {
+            vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+                result: { songs: poolOf(60, '甲歌'), songCount: 60 },
+            } as any);
+            await neteaseProvider.search!.searchSongs('甲歌', 30, 30, ctx);
+            expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('甲歌', 100, 0, 1, undefined, undefined);
+        } finally {
+            nowSpy.mockRestore();
+        }
+
+        // 重搜报错清旧池：之后加载更多重拉，不切上一轮的歌。
+        vi.mocked(neteaseApi.cloudSearch).mockRejectedValueOnce(new Error('boom'));
+        await expect(neteaseProvider.search!.searchSongs('甲歌', 30, 0, ctx)).rejects.toThrow('boom');
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '甲歌'), songCount: 60 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('甲歌', 30, 30, ctx);
+        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('甲歌', 100, 0, 1, undefined, undefined);
+    });
+
+    // 慢的旧查询晚回来不覆盖新查询的池子。
+    it('does not let a slow older search overwrite a newer pool', async () => {
+        const ctx = { session: 'pool-slow' };
+        let resolveSlow: (value: unknown) => void = () => undefined;
+        vi.mocked(neteaseApi.cloudSearch).mockImplementationOnce(
+            () => new Promise(resolve => { resolveSlow = resolve; }) as any,
+        );
+        const slow = neteaseProvider.search!.searchSongs('旧查询', 30, 0, ctx);
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '新歌', 1000), songCount: 60 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('新歌', 30, 0, ctx);
+        resolveSlow({ result: { songs: poolOf(60, '旧歌'), songCount: 60 } });
+        await slow;
+
+        const callsBefore = vi.mocked(neteaseApi.cloudSearch).mock.calls.length;
+        const second = await neteaseProvider.search!.searchSongs('新歌', 30, 30, ctx);
+        expect(second.items).toHaveLength(30);
+        expect(vi.mocked(neteaseApi.cloudSearch).mock.calls.length).toBe(callsBefore);
+    });
+
+    // 并发加载更多串行续池：同一块上游只问一次，两边拿到同一页。
+    it('serializes concurrent load-more so a chunk is fetched once', async () => {
+        const ctx = { session: 'pool-concurrent' };
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '甲歌'), songCount: 90 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('甲歌', 30, 0, ctx);
+        await neteaseProvider.search!.searchSongs('甲歌', 30, 30, ctx);
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(30, '甲歌', 61), songCount: 90 },
+        } as any);
+        const [a, b] = await Promise.all([
+            neteaseProvider.search!.searchSongs('甲歌', 30, 60, ctx),
+            neteaseProvider.search!.searchSongs('甲歌', 30, 60, ctx),
+        ]);
+        expect(a.items.map(item => item.id)).toEqual(b.items.map(item => item.id));
+        expect(a.items).toHaveLength(30);
+        // 首池 1 次 + 续池 1 次。
+        expect(neteaseApi.cloudSearch).toHaveBeenCalledTimes(2);
+    });
+
+    // 续要的一块全是已有的歌就再要下一块补满一页，不交空页；一块回空则
+    // total 收敛、hasMore 关掉，之后不再空转问上游。
+    it('keeps fetching past duplicate chunks and stops on an empty chunk', async () => {
+        const ctx = { session: 'pool-chunks' };
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '甲歌'), songCount: 303 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('甲歌', 30, 0, ctx);
+        vi.mocked(neteaseApi.cloudSearch)
+            .mockResolvedValueOnce({ result: { songs: poolOf(30, '甲歌', 31), songCount: 303 } } as any)
+            .mockResolvedValueOnce({ result: { songs: poolOf(30, '甲歌', 61), songCount: 303 } } as any);
+        const page = await neteaseProvider.search!.searchSongs('甲歌', 30, 60, ctx);
+        expect(page.items.map(item => item.id)).toEqual(poolOf(30, '甲歌', 61).map(item => item.id));
+        expect(page).toMatchObject({ total: 303, nextOffset: 90 });
+
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: [], songCount: 303 },
+        } as any);
+        const empty = await neteaseProvider.search!.searchSongs('甲歌', 30, 90, ctx);
+        expect(empty.items).toEqual([]);
+        expect(empty).toMatchObject({ total: 90, hasMore: false, nextOffset: 90 });
+        const callsBefore = vi.mocked(neteaseApi.cloudSearch).mock.calls.length;
+        const again = await neteaseProvider.search!.searchSongs('甲歌', 30, 90, ctx);
+        expect(again.items).toEqual([]);
+        expect(vi.mocked(neteaseApi.cloudSearch).mock.calls.length).toBe(callsBefore);
+    });
+
+    // 续要一直给重复歌时单页最多问 8 块，不无限空转。
+    it('caps chunk fetches per page when upstream keeps repeating songs', async () => {
+        const ctx = { session: 'pool-chunk-cap' };
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '甲歌'), songCount: 100_000 },
+        } as any);
+        await neteaseProvider.search!.searchSongs('甲歌', 30, 0, ctx);
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
+            result: { songs: poolOf(30, '甲歌', 31), songCount: 100_000 },
+        } as any);
+        const page = await neteaseProvider.search!.searchSongs('甲歌', 30, 60, ctx);
+        expect(page.items).toEqual([]);
+        expect(page.hasMore).toBe(true);
+        expect(neteaseApi.cloudSearch).toHaveBeenCalledTimes(1 + 8);
+    });
+
+    // 首池去重：同一 id 多条只留一条，分页不重复。
+    it('dedupes the first pool by song id', async () => {
+        const ctx = { session: 'pool-dedupe' };
+        const songs = [...poolOf(40, '甲歌'), ...poolOf(20, '甲歌')];
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs, songCount: 60 },
+        } as any);
+        const first = await neteaseProvider.search!.searchSongs('甲歌', 30, 0, ctx);
+        const second = await neteaseProvider.search!.searchSongs('甲歌', 30, 30, ctx);
+        const ids = [...first.items, ...second.items].map(item => item.id);
+        expect(ids).toHaveLength(40);
+        expect(new Set(ids).size).toBe(40);
+    });
+
+    // limit 100 回空降级原 limit，整条链都用原 limit；降级后写池，
+    // 加载更多从上游已取位置续要。
+    it('degrades to the original limit when the 100-item pool answers empty', async () => {
+        const ctx = { session: 'pool-degrade' };
+        // 100 条回空却报 songCount 90：自相矛盾，立刻降级原 limit 问。
+        vi.mocked(neteaseApi.cloudSearch)
+            .mockResolvedValueOnce({ result: { songs: [], songCount: 90 } } as any)
+            .mockResolvedValueOnce({ result: { songs: poolOf(30, '甲歌'), songCount: 90 } } as any);
+        const first = await neteaseProvider.search!.searchSongs('甲歌', 30, 0, ctx);
+        expect(first.items).toHaveLength(30);
+        expect(vi.mocked(neteaseApi.cloudSearch).mock.calls.map(call => call[1])).toEqual([100, 30]);
+
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: poolOf(30, '甲歌', 31), songCount: 90 },
+        } as any);
+        const second = await neteaseProvider.search!.searchSongs('甲歌', 30, 30, ctx);
+        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('甲歌', 30, 30, 1, undefined, undefined);
+        expect(second.items).toHaveLength(30);
+    });
+
+    // 首池来自旧路线时续页走旧路线；降级后换身份/旧路线也都用原 limit。
+    it('continues a legacy-route pool on the legacy route', async () => {
+        const ctx = { session: 'pool-legacy' };
+        // 100 条回空 songCount 0：走假空重试链，换身份与旧路线都降级原 limit。
+        vi.mocked(neteaseApi.cloudSearch)
+            .mockResolvedValueOnce({ result: { songs: [], songCount: 0 } } as any)
+            .mockResolvedValueOnce({ result: { songs: [], songCount: 0 } } as any);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValueOnce({
+            result: { songs: poolOf(60, '甲歌'), songCount: 90 },
+        } as any);
+        const first = await neteaseProvider.search!.searchSongs('甲歌', 30, 0, ctx);
+        expect(first.items).toHaveLength(30);
+        expect(vi.mocked(neteaseApi.cloudSearch).mock.calls.map(call => call[1])).toEqual([100, 30]);
+        expect(neteaseApi.legacySearch).toHaveBeenLastCalledWith('甲歌', 30, 0, expect.any(Number), undefined);
+
+        const cloudCallsBefore = vi.mocked(neteaseApi.cloudSearch).mock.calls.length;
+        const second = await neteaseProvider.search!.searchSongs('甲歌', 30, 30, ctx);
+        expect(second.items).toHaveLength(30);
+        vi.mocked(neteaseApi.legacySearch).mockResolvedValueOnce({
+            result: { songs: poolOf(30, '甲歌', 61), songCount: 90 },
+        } as any);
+        const third = await neteaseProvider.search!.searchSongs('甲歌', 30, 60, ctx);
+        expect(third.items).toHaveLength(30);
+        expect(neteaseApi.legacySearch).toHaveBeenLastCalledWith('甲歌', 30, 60, undefined, undefined);
+        expect(vi.mocked(neteaseApi.cloudSearch).mock.calls.length).toBe(cloudCallsBefore);
     });
 
     // 歌手的 tns / alias 取自 2026-11-05 cloudsearch type 1 的实测回答。
     it('keeps the other spelling of the artists from cloudsearch for the lyric search', async () => {
+        let nextId = 42;
         const withArtists = (ar: Array<{ name: string; tns?: string[]; alias?: string[] }>) => ({
-            ...song, sourceRef: undefined, ar, artists: ar.map((artist, index) => ({ id: index, name: artist.name })),
+            ...song, id: nextId++, sourceRef: undefined, ar,
+            artists: ar.map((artist, index) => ({ id: index, name: artist.name })),
         });
         vi.mocked(neteaseApi.cloudSearch).mockResolvedValue({
             result: {
@@ -202,7 +421,7 @@ describe('neteaseProvider', () => {
         await expect(other(1)).resolves.toBe('绿洲乐队');
         await expect(other(2)).resolves.toBe('Faye Wong, 那英');
         await expect(other(3)).resolves.toBeNull();
-        expect(page.items[3].sourceRef).toEqual({ kind: 'online', providerId: 'netease', mediaId: '42' });
+        expect(page.items[3].sourceRef).toEqual({ kind: 'online', providerId: 'netease', mediaId: '45' });
         // 缓存水合：正规化过的歌曲再正规化一次，另一种写法还在。
         const hydrated = neteaseProvider.normalizeSong!(page.items[0]);
         expect(hydrated.sourceRef).toEqual(page.items[0].sourceRef);

@@ -220,7 +220,8 @@ describe('useSearchNavigationStore', () => {
 
         const state = useSearchNavigationStore.getState();
 
-        expect(cloudSearchMock).toHaveBeenNthCalledWith(1, 'folio', 30, 0, 1, undefined, expect.any(AbortSignal));
+        // 首屏拉 100 条候选池重排（neteaseProvider），加载更多从池子坐标续要。
+        expect(cloudSearchMock).toHaveBeenNthCalledWith(1, 'folio', 100, 0, 1, undefined, expect.any(AbortSignal));
         expect(cloudSearchMock).toHaveBeenNthCalledWith(2, 'folio', 30, 2, 1, undefined, expect.any(AbortSignal));
         expect(state.searchResults).toHaveLength(4);
         expect(state.hasMore).toBe(false);

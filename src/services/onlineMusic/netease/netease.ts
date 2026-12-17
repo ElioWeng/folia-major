@@ -553,14 +553,38 @@ const normalizeArtistName = (value: any): string => {
   return '';
 };
 
-const normalizeArtists = (source: any): { id: number; name: string }[] => {
+const stringListOf = (value: unknown): string[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const list = value.filter((item): item is string => typeof item === 'string' && item.trim() !== '');
+  return list.length > 0 ? list : undefined;
+};
+
+const recordOf = (value: unknown): Record<string, unknown> => (
+  value && typeof value === 'object' ? value as Record<string, unknown> : {}
+);
+
+const numberOrUndefined = (value: unknown): number | undefined => (
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined
+);
+
+// cloudsearch 附在歌手上的译名（`tns`）和别名（`alias`）要留下来：搜索重排按它们匹配，
+// 歌词匹配也靠它们认另一种写法（neteaseProvider 的 otherArtistNamesOf）。剥掉的话
+// 生产路径上这些信号全是空的，单测里 mock 的原始形态却看不出来。
+const normalizeArtists = (source: any): { id: number; name: string; tns?: string[]; alias?: string[] }[] => {
   if (!source) return [];
   if (Array.isArray(source)) {
     return source
-      .map((artist: any, index: number) => ({
-        id: Number(artist?.id ?? index),
-        name: normalizeArtistName(artist),
-      }))
+      .map((artist: any, index: number) => {
+        const artistRecord = recordOf(artist);
+        const tns = stringListOf(artistRecord.tns);
+        const alias = stringListOf(artistRecord.alias);
+        return {
+          id: Number(artist?.id ?? index),
+          name: normalizeArtistName(artist),
+          ...(tns ? { tns } : {}),
+          ...(alias ? { alias } : {}),
+        };
+      })
       .filter((artist) => artist.name);
   }
 
@@ -704,8 +728,12 @@ const normalizeSongResult = (raw: any): SongResult => {
       coverUrl: picUrl || undefined,
     },
     durationMs: duration,
-    aliases: Array.isArray(base?.alia) ? base.alia : [],
-    translatedNames: Array.isArray(base?.tns) ? base.tns : [],
+    aliases: stringListOf(recordOf(base).alia) ?? stringListOf(recordOf(base).aliases) ?? [],
+    translatedNames: stringListOf(recordOf(base).tns) ?? stringListOf(recordOf(base).translatedNames) ?? [],
+    // 搜索重排要用的热度与原唱/翻唱标记（cloudsearch 实测字段）：正规化时保留，
+    // 否则 provider 拿到的已是剥过的形态，重排读不到、原唱救不回来。
+    pop: numberOrUndefined(recordOf(base).pop ?? recordOf(raw).pop),
+    originCoverType: numberOrUndefined(recordOf(base).originCoverType ?? recordOf(raw).originCoverType),
     t: tValue,
     sourceType,
     sourceRef: {

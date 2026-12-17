@@ -1332,6 +1332,10 @@ export interface StatusMessage {
 export interface Artist {
   id: MediaId;
   name: string;
+  // Other spellings the platform lists for this artist (cloudsearch `tns` / `alias`):
+  // search ranking and the lyric search match on them, so normalization keeps them.
+  tns?: string[];
+  alias?: string[];
   entityId?: string;
   catalogRef?: ProviderCatalogRef;
 }
@@ -1391,6 +1395,11 @@ export interface SongResult {
   /** Identity of the concrete bytes selected for playback; used to reject stale derived media. */
   playbackSourceRevision?: string;
   fee?: number;
+  // Search-ranking signals the platform gave this row (cloudsearch `pop` 0-100 and
+  // `originCoverType` 1 original / 2 cover / 0 unknown). Kept through normalization so the
+  // provider can rerank a candidate pool; absent where the platform gave none.
+  pop?: number;
+  originCoverType?: number;
   // Its audio is a music video's, which may hold an intro, a scene or another mix: rows tag it MV.
   isVideo?: boolean;
   noCopyrightRcmd?: NoCopyrightRecommendation | null;

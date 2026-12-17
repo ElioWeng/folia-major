@@ -122,7 +122,9 @@ async function fetchAmllDbCandidateLyrics(song: SongResult): Promise<LyricSource
 // A platform source is searched and fetched through the provider registered under its id, and
 // knows a song by its id.
 const platformAccess = (providerId: LyricProviderSource): LyricSourceAccess => ({
-    search: async (query, limit) => (await getOnlineMusicProvider(providerId)?.search?.searchSongs(query, limit, 0))?.items ?? [],
+    // 歌词匹配自己的会话：它要的页可能超过 10 条，搜索池按会话分开存，
+    // 不把搜索页的候选池顶掉。
+    search: async (query, limit) => (await getOnlineMusicProvider(providerId)?.search?.searchSongs(query, limit, 0, { session: 'lyric-match' }))?.items ?? [],
     fetch: async song => await getOnlineMusicProvider(providerId)?.lyrics?.getLyrics(song) ?? null,
     songKey: song => String(song.id),
 });

@@ -70,7 +70,7 @@ export const useQishuiSearch = (onPlayTrack: (track: UnifiedSong) => void) => {
         setError('');
         try {
             // 汽水先答，答不上来由另一家能搜的平台顶上；谁答的写谁，不把别家的歌说成汽水的。
-            const { page, providerId: answeredId, primaryError, fallbackError } = await omni.searchProviderSongsWithFallback('qishui', q, { limit: 20, offset: 0 }, undefined, { fallbackAfterMs: QISHUI_SEARCH_FALLBACK_AFTER_MS });
+            const { page, providerId: answeredId, primaryError, fallbackError } = await omni.searchProviderSongsWithFallback('qishui', q, { limit: 20, offset: 0 }, { session: 'soda-search' }, { fallbackAfterMs: QISHUI_SEARCH_FALLBACK_AFTER_MS });
             if (requestId !== searchRequestIdRef.current) return;
             // 新结果从顶上开始：和 submitSearch 一样，落点与 isSearching
             // 翻 false 同一批把 scrollTop 清零；不这样做，列表卸载时
