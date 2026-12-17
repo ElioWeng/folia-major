@@ -133,6 +133,51 @@ describe('neteaseProvider', () => {
         expect(page).toMatchObject({ total: 2, hasMore: true, nextOffset: 1 });
     });
 
+    // 首屏拉 100 条候选池重排、只交一页，加载更多从池子里按重排顺序切，不再问上游；
+    // 池子切完后从上游已取到的位置接着要。
+    it('reranks a first-page pool and serves load-more from it', async () => {
+        const poolSong = (id: number, name: string, artist: string, pop: number, originCoverType: number) => ({
+            id, name, artists: [{ id, name: artist }], album: { id, name },
+            durationMs: 240_000, pop, originCoverType,
+        });
+        const pool = [
+            poolSong(1, '一句再见', '倪宁宇', 10, 2),
+            ...Array.from({ length: 58 }, (_, index) => poolSong(100 + index, '半句再见', `翻唱者${index}`, 10, 2)),
+            poolSong(548556869, '半句再见', '孙燕姿', 100, 1),
+        ];
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: pool, songCount: 303 },
+        } as any);
+        const first = await neteaseProvider.search!.searchSongs('一句再见', 30, 0);
+        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('一句再见', 100, 0, 1, undefined, undefined);
+        expect(first.items).toHaveLength(30);
+        expect(first.items[0]).toMatchObject({ id: 548556869, name: '半句再见' });
+        expect(first).toMatchObject({ total: 303, hasMore: true, nextOffset: 30 });
+
+        const second = await neteaseProvider.search!.searchSongs('一句再见', 30, 30);
+        expect(neteaseApi.cloudSearch).toHaveBeenCalledTimes(1);
+        expect(second.items).toHaveLength(30);
+        expect(second).toMatchObject({ total: 303, hasMore: true, nextOffset: 60 });
+        const seenIds = [...first.items, ...second.items].map(item => item.id);
+        expect(new Set(seenIds).size).toBe(60);
+
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: [poolSong(999, '再见', '某人', 5, 0)], songCount: 303 },
+        } as any);
+        const third = await neteaseProvider.search!.searchSongs('一句再见', 30, 60);
+        expect(neteaseApi.cloudSearch).toHaveBeenLastCalledWith('一句再见', 30, 60, 1, undefined, undefined);
+        expect(third.items.map(item => item.id)).toEqual([999]);
+        expect(third).toMatchObject({ total: 303, nextOffset: 61 });
+
+        // 续要的一块全是已有的歌：这一页空，但上游还没取完，hasMore 保持开着。
+        vi.mocked(neteaseApi.cloudSearch).mockResolvedValueOnce({
+            result: { songs: [poolSong(999, '再见', '某人', 5, 0)], songCount: 303 },
+        } as any);
+        const fourth = await neteaseProvider.search!.searchSongs('一句再见', 30, 61);
+        expect(fourth.items).toEqual([]);
+        expect(fourth).toMatchObject({ total: 303, hasMore: true, nextOffset: 61 });
+    });
+
     // 歌手的 tns / alias 取自 2026-11-05 cloudsearch type 1 的实测回答。
     it('keeps the other spelling of the artists from cloudsearch for the lyric search', async () => {
         const withArtists = (ar: Array<{ name: string; tns?: string[]; alias?: string[] }>) => ({

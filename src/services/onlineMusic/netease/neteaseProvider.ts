@@ -28,6 +28,7 @@ import { describeNeteaseLoginFailure, neteaseCheckFailure } from './neteaseLogin
 import { describeNeteaseFailure, isRefusedNeteaseAnswer, neteaseAnswerError, neteaseNoUrlError, NO_RIGHT_CODE } from './neteaseFailure';
 import { neteaseLocalService, watchNeteaseLocalService } from './neteaseLocalService';
 import { createNeteaseExplore } from './neteaseExplore';
+import { rankNeteaseSearchSongs } from './neteaseSearchRanking';
 import { neteaseRaw } from './neteaseRaw';
 import { noteConfirmedPlaybackStatus } from '../confirmedPlaybackStatus';
 import { LISTENING_RANK_RANGES, listeningRankCollection, listeningRankPage, withListenCount } from '../listeningRank';
@@ -406,6 +407,26 @@ const throwIfUntrustedEmptySearch = (response: unknown, items: unknown): void =>
 const NETEASE_SEARCH_TOTAL_LIMIT_MS = 40_000;
 const NETEASE_SEARCH_RETRY_MIN_MS = 3_000;
 
+// 首屏候选池：上游排序随会话而变（见 neteaseSearchRanking.ts），只拿一页 30 条重排救不回
+// 被上游挤到几十名外的原唱，所以第一页先拉 100 条（cloudsearch 实测上限，200 条回空）、
+// 重排后只交出调用方要的一页，剩下的留在池子里供「加载更多」按重排后的顺序切。
+// 池子只留最近一次查询、十分钟过期；过期或对不上时加载更多退回上游分页，老行为不变。
+const NETEASE_SEARCH_POOL_LIMIT = 100;
+const NETEASE_SEARCH_POOL_TTL_MS = 10 * 60_000;
+interface NeteaseSearchPool {
+    query: string;
+    items: UnifiedSong[];
+    total: number;
+    // 池子里的歌在上游一共占了多少条（去重前）：池子切完后从这个位置继续向上游要。
+    upstreamFetched: number;
+    fetchedAt: number;
+}
+let neteaseSearchPool: NeteaseSearchPool | null = null;
+
+const rankedSearchItems = (query: string, response: { result?: { songs?: unknown[] } | null }): UnifiedSong[] => (
+    rankNeteaseSearchSongs(query, response.result?.songs || []).map(normalizeNeteaseSong)
+);
+
 export const neteaseProvider: OnlineMusicProvider = {
     id: 'netease',
     displayName: 'NetEase Cloud Music',
@@ -461,10 +482,42 @@ export const neteaseProvider: OnlineMusicProvider = {
     search: {
         async searchSongs(query, limit, offset, context) {
             const signal = context?.signal;
+            // 加载更多先切首屏留下的候选池（重排后的顺序），池子切完再从上游接着要；
+            // 池子过期、对不上查询、或 offset 不是池子的续点时，走下面的上游分页。
+            const pool = offset > 0 && neteaseSearchPool?.query === query
+                && Date.now() - neteaseSearchPool.fetchedAt < NETEASE_SEARCH_POOL_TTL_MS
+                ? neteaseSearchPool
+                : null;
+            if (pool && offset <= pool.items.length) {
+                if (offset === pool.items.length && pool.upstreamFetched < pool.total) {
+                    const chunk = await neteaseApi.cloudSearch(query, limit, pool.upstreamFetched, 1, undefined, signal);
+                    if (isRefusedNeteaseAnswer(chunk)) throw neteaseAnswerError(chunk, 'the search');
+                    const knownIds = new Set(pool.items.map(item => String(item.id)));
+                    pool.items.push(...rankedSearchItems(query, chunk)
+                        .filter(item => !knownIds.has(String(item.id))));
+                    pool.upstreamFetched += chunk.result?.songs?.length || 0;
+                    pool.fetchedAt = Date.now();
+                }
+                const pageItems = pool.items.slice(offset, offset + limit);
+                return {
+                    items: pageItems,
+                    total: pool.total,
+                    // 续要的一块全是池子里已有的歌时这一页是空的，但上游还有没取的：
+                    // hasMore 不能就此关掉，下一次加载更多会再往后要一块。
+                    hasMore: offset + pageItems.length < pool.total
+                        && (pageItems.length > 0 || pool.upstreamFetched < pool.total),
+                    nextOffset: offset + pageItems.length,
+                };
+            }
             const startedAt = Date.now();
-            let response = await neteaseApi.cloudSearch(query, limit, offset, 1, undefined, signal);
+            // 第一页拉候选池重排（见 NETEASE_SEARCH_POOL_LIMIT）；要的页本来就大、或只要
+            // 几条（歌词匹配）时不放大请求，只在拿到的这一页内重排。
+            const poolLimit = offset === 0 && query.trim() !== '' && limit >= 10 && limit < NETEASE_SEARCH_POOL_LIMIT
+                ? NETEASE_SEARCH_POOL_LIMIT
+                : limit;
+            let response = await neteaseApi.cloudSearch(query, poolLimit, offset, 1, undefined, signal);
             if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
-            let items = (response.result?.songs || []).map(normalizeNeteaseSong);
+            let items = rankedSearchItems(query, response);
             // An empty first page is not trusted on its own: the upstream sometimes
             // answers 0 songs, with a session, for a query that has hundreds
             // (2026-12-11, China Mobile 5G: "一句再见" empty after about 14 s while
@@ -505,10 +558,10 @@ export const neteaseProvider: OnlineMusicProvider = {
                     const restoreAnonymousIdentity = neteaseApi.beginAnonymousIdentityRefresh(signal);
                     console.log('[NeteaseProvider] Search answered empty: retrying with a fresh anonymous identity');
                     try {
-                        response = await neteaseApi.cloudSearch(query, limit, offset, 1,
+                        response = await neteaseApi.cloudSearch(query, poolLimit, offset, 1,
                             Math.min(NETEASE_SEARCH_REQUEST_LIMIT_MS, remainingMs()), signal);
                         if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
-                        items = (response.result?.songs || []).map(normalizeNeteaseSong);
+                        items = rankedSearchItems(query, response);
                         trustedEmpty = items.length === 0
                             && typeof response.result === 'object' && response.result !== null
                             && Number(response.result.songCount || 0) === 0
@@ -533,7 +586,7 @@ export const neteaseProvider: OnlineMusicProvider = {
                         let legacyAnswered = true;
                         try {
                             signal?.throwIfAborted();
-                            response = await neteaseApi.legacySearch(query, limit, offset,
+                            response = await neteaseApi.legacySearch(query, poolLimit, offset,
                                 Math.min(NETEASE_SEARCH_REQUEST_LIMIT_MS, remainingMs()), signal);
                             if (isRefusedNeteaseAnswer(response)) throw neteaseAnswerError(response, 'the search');
                         } catch (error) {
@@ -545,7 +598,7 @@ export const neteaseProvider: OnlineMusicProvider = {
                             console.warn('[NeteaseProvider] Older-route check of an empty search failed; the fresh identity already answered empty:', error);
                         }
                         if (legacyAnswered) {
-                            items = (response.result?.songs || []).map(normalizeNeteaseSong);
+                            items = rankedSearchItems(query, response);
                             // Still empty, and the answer either did not carry a result
                             // object or says songs exist while listing none: that says
                             // nothing about whether songs exist (a real empty answer
@@ -570,8 +623,25 @@ export const neteaseProvider: OnlineMusicProvider = {
                 }
             }
             throwIfUntrustedEmptySearch(response, items);
-            const total = Number(response.result?.songCount || items.length);
-            return { items, total, hasMore: items.length > 0 && offset + items.length < total, nextOffset: offset + items.length };
+            const reportedTotal = Number(response.result?.songCount || 0);
+            const total = reportedTotal > 0 ? Math.max(reportedTotal, offset + items.length) : items.length;
+            // 候选池比一页大时，余下的留在池子里供加载更多按重排顺序切（见池子注释）。
+            if (poolLimit > limit && items.length > limit) {
+                neteaseSearchPool = {
+                    query,
+                    items,
+                    total,
+                    upstreamFetched: response.result?.songs?.length || items.length,
+                    fetchedAt: Date.now(),
+                };
+            }
+            const pageItems = items.slice(0, limit);
+            return {
+                items: pageItems,
+                total,
+                hasMore: pageItems.length > 0 && offset + pageItems.length < total,
+                nextOffset: offset + pageItems.length,
+            };
         },
         // 专辑和歌单的条目与 `/album`、`/playlist/detail` 读到的同一套字段（2026-10-31 实测），按同样的规则正规化。
         async searchAlbums(query, limit, offset, context) {
