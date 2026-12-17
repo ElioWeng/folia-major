@@ -49,7 +49,7 @@ vi.mock('@/services/beatFx/beatFxLive', () => ({ tickBeatFx: vi.fn() }));
 vi.mock('@/services/automix/transitionCue', () => ({ getTransitionHandoffProgress: () => 0.5 }));
 
 const lyrics: LyricData = { lines: [{ fullText: 'clip', startTime: 30, endTime: 90, words: [] }] };
-const audio = (url: string, time = 2) => ({ currentSrc: url, currentTime: time, paused: false, ended: false }) as HTMLAudioElement;
+const audio = (url: string, time = 2) => ({ currentSrc: url, currentTime: time, paused: false, ended: false, readyState: 4 }) as HTMLAudioElement;
 const mount = (incoming: HTMLAudioElement, displayed: HTMLAudioElement | null = null) => {
     usePlaybackVisualizerBridge({
         audioRef: { current: incoming }, analyserRef: { current: null }, animationFrameRef: { current: 0 },
@@ -78,7 +78,7 @@ const mediaEvents = () => {
         },
         removeEventListener: (type: string, fn: (event: Event) => void) => { listeners.get(type)?.delete(fn); },
     });
-    return (type: 'loadedmetadata' | 'seeked', target: HTMLAudioElement) => {
+    return (type: 'loadedmetadata' | 'seeked' | 'seeking' | 'waiting' | 'playing', target: HTMLAudioElement) => {
         listeners.get(type)?.forEach(fn => fn({ type, target } as unknown as Event));
     };
 };
@@ -227,6 +227,111 @@ describe('preview lyric clock consumers', () => {
         Object.assign(deck, { paused: false });
         frame();
         expect(lyricCurrentTime.get()).toBeCloseTo(70.8, 6);
+    });
+
+    it('keeps the lyric clock on the seek target while the fetch is silent, then corrects the measured drift', () => {
+        const dispatch = mediaEvents();
+        const deck = audio('https://audio.test/full-track', 50);
+        mount(deck);
+        frame();
+        expect(currentTime.get()).toBe(50);
+        expect(lyricCurrentTime.get()).toBe(49.5);
+        // Dragged back to 40, outside the buffer: the element clock runs 0.6 s through
+        // the silent fetch, but the audio resumes from 40, so the lyrics stand there.
+        deck.currentTime = 40;
+        dispatch('seeking', deck);
+        dispatch('waiting', deck);
+        deck.currentTime = 40.6;
+        // The seek finishes before the data arrives: `seeked` alone does not settle.
+        Object.assign(deck, { readyState: 2 });
+        dispatch('seeked', deck);
+        frame();
+        expect(currentTime.get()).toBe(40);
+        expect(lyricCurrentTime.get()).toBe(39.5);
+        Object.assign(deck, { readyState: 4 });
+        dispatch('playing', deck);
+        deck.currentTime = 41.6;
+        frame();
+        expect(currentTime.get()).toBeCloseTo(41, 6);
+        expect(lyricCurrentTime.get()).toBeCloseTo(40.5, 6);
+    });
+
+    it('leaves the lyric clock alone when a seek lands in the buffer', () => {
+        const dispatch = mediaEvents();
+        const deck = audio('https://audio.test/full-track', 50);
+        mount(deck);
+        frame();
+        // Buffered seek while playing: seeking -> seeked, no waiting, no fresh playing.
+        // The anchor must settle on `seeked` or the lyric clock freezes at the target.
+        deck.currentTime = 40;
+        dispatch('seeking', deck);
+        dispatch('seeked', deck);
+        deck.currentTime = 41;
+        frame();
+        expect(currentTime.get()).toBe(41);
+        expect(lyricCurrentTime.get()).toBe(40.5);
+        deck.currentTime = 42;
+        frame();
+        expect(currentTime.get()).toBe(42);
+        expect(lyricCurrentTime.get()).toBe(41.5);
+    });
+
+    it('does not freeze the lyric clock on a single-track loop wrap', () => {
+        const dispatch = mediaEvents();
+        const deck = audio('https://audio.test/full-track', 50);
+        mount(deck);
+        frame();
+        // A measured stall first, so the wrap also has drift to clear.
+        deck.currentTime = 40;
+        dispatch('seeking', deck);
+        dispatch('waiting', deck);
+        deck.currentTime = 40.6;
+        dispatch('playing', deck);
+        deck.currentTime = 179.6;
+        frame();
+        expect(currentTime.get()).toBeCloseTo(179, 6);
+        // Native loop wrap: seeking -> seeked at the top, no `playing` after it.
+        deck.currentTime = 0;
+        dispatch('seeking', deck);
+        dispatch('seeked', deck);
+        deck.currentTime = 1;
+        frame();
+        expect(currentTime.get()).toBe(1);
+        expect(lyricCurrentTime.get()).toBe(0.5);
+        deck.currentTime = 2;
+        frame();
+        expect(currentTime.get()).toBe(2);
+        expect(lyricCurrentTime.get()).toBe(1.5);
+    });
+
+    it('measures a stall on the incoming deck during a blend, even on the same source', () => {
+        const dispatch = mediaEvents();
+        const url = 'https://audio.test/same-track';
+        const outgoing = audio(url, 20);
+        const incoming = audio(url, 3);
+        env.state.transitionDisplay = { lyrics };
+        mount(incoming, outgoing);
+        frame();
+        expect(currentTime.get()).toBe(20);
+        expect(handoffLyricCurrentTime.get()).toBe(2);
+        // The incoming deck rebuffers on its way in: its hand-off clock stands at the
+        // anchor while the outgoing deck's clock, same source, runs on untouched.
+        dispatch('waiting', incoming);
+        incoming.currentTime = 3.6;
+        outgoing.currentTime = 21;
+        frame();
+        expect(currentTime.get()).toBe(21);
+        expect(handoffLyricCurrentTime.get()).toBe(2);
+        dispatch('playing', incoming);
+        incoming.currentTime = 4.6;
+        frame();
+        expect(handoffLyricCurrentTime.get()).toBeCloseTo(3, 6);
+        // At the settle the main clock continues the incoming deck's corrected position.
+        const previous = env.state;
+        env.state = { ...env.state, transitionDisplay: null, transitionEnd: 'handedOver' };
+        env.subscriber!(env.state, previous);
+        expect(currentTime.get()).toBeCloseTo(4, 6);
+        expect(lyricCurrentTime.get()).toBeCloseTo(3, 6);
     });
 
     it('leaves a full song paused at its start where the song-change reset put it', () => {

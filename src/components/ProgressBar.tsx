@@ -31,7 +31,7 @@ interface ProgressBarProps {
      * a 3px track, and a taller invisible hit area so it can still be dragged.
      */
     variant?: 'default' | 'line';
-    /** False for a bar that is not the song on screen: the chorus tick belongs to the lyrics shown. */
+    /** False for a bar that is not the song on screen (the chorus tick belongs to the lyrics shown), and for the bottom player's minimal line, which carries no tick at all. */
     chorusMarker?: boolean;
 }
 
@@ -99,10 +99,10 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
             progressRef.current.style.clipPath = edgeStyle === 'square'
                 ? `inset(0 ${hiddenPercent}% 0 0)`
                 : `inset(0 ${hiddenPercent}% 0 0 round 999px)`;
-            // The thumb is the visible handle on a full bar: a 12px circle centred on the
-            // track (top-1/2 + -translate-1/2), so the progress position reads as a handle
-            // sitting on the track instead of the fill's rounded cap floating above it.
-            // The thin 'line' bar keeps it hidden: a 12px dot on a 3px line is not a handle.
+            // The thumb is the visible handle on a full bar: a small 8px dot centred on the
+            // 3px track (top-1/2 + -translate-1/2), so the progress position reads at a
+            // glance without a heavy knob sitting on the line.
+            // The thin 'line' bar keeps it hidden: even a small dot is not a handle there.
             // A mod can still restyle it through the public progress.thumb part.
             // Its full-width carrier moves by translateX (percent of its own width = the
             // track), so this stays compositor-only.
@@ -216,7 +216,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
             </span>
 
             <div
-                className={`relative flex-1 flex items-center group bg-[var(--folium-progress-track)] ${isLine ? 'h-[3px]' : 'h-1.5'} ${edgeStyle === 'rounded' ? 'rounded-sm md:rounded-full' : ''} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                className={`relative flex-1 flex items-center group bg-[var(--folium-progress-track)] h-[3px] ${edgeStyle === 'rounded' ? 'rounded-sm md:rounded-full' : ''} ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
                 data-folium-part="progress.track"
             >
                 <div
@@ -246,7 +246,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
                     style={{ transform: 'translateX(0%)', willChange: 'transform' }}
                 >
                     <div
-                        className={`absolute top-1/2 left-0 w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--folium-progress-fill)] ${isLine ? 'opacity-0' : 'opacity-100'}`}
+                        className={`absolute top-1/2 left-0 w-2 h-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--folium-progress-fill)] ${isLine ? 'opacity-0' : 'opacity-100'}`}
                         data-folium-part="progress.thumb"
                     />
                 </div>
@@ -263,7 +263,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
                     onInput={handleInput}
                     onChange={() => { }} // React requires this
                     onClick={(e) => e.stopPropagation()}
-                    className={`absolute w-full opacity-0 ${isLine ? 'inset-x-0 -top-1.5 h-[calc(100%+12px)]' : 'inset-0 h-full'} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                    className={`absolute w-full opacity-0 inset-x-0 -top-1.5 h-[calc(100%+12px)] ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
                 />
                 <SongNoteMarks duration={duration} onSeek={onSeek} disabled={disabled} />
                 <FoliumProgressLayers ctx={foliumCtx} />

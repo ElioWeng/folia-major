@@ -137,6 +137,8 @@ import { usePlaybackQueueController } from './components/app/playback/start/useP
 import { usePlaybackTransportController } from './components/app/playback/bridges/usePlaybackTransportController';
 import { useLocalLibraryCatalog } from './hooks/useLocalLibraryCatalog';
 import { usePlaybackVisualizerBridge } from './components/app/playback/bridges/usePlaybackVisualizerBridge';
+import { createSeekStallClockRegistry } from './components/app/playback/bridges/seekStallClock';
+import type { SeekStallClockRegistry } from './components/app/playback/bridges/seekStallClock';
 import { useLyricReadHead } from './components/app/playback/bridges/useLyricReadHead';
 import { useRandomVisualizerMode } from './hooks/useRandomVisualizerMode';
 import { useObsBrowserSourcePublisher } from './hooks/useObsBrowserSourcePublisher';
@@ -1232,10 +1234,19 @@ export default function App() {
     // the beginning and stayed there until the OUTGOING deck's next timeupdate put it back - a song
     // change that visibly happened and then visibly un-happened, while the title never moved.
     const getDisplayElement = automix.getDisplayElement;
+    // The per-deck stall clocks (seekStallClock.ts), shared with the visualizer bridge: the
+    // deck handlers below write the progress bar between frames, and writing the element's
+    // raw position there would flash the bar ahead of the bridge's corrected position by
+    // the measured stall drift until the next frame overwrote it. The remaining raw writes
+    // are seek targets and resets, which name the position themselves. The lyric clock has
+    // no such second writer: only the bridge writes it.
+    const seekStallClocksRef = useRef<SeekStallClockRegistry | null>(null);
+    seekStallClocksRef.current ??= createSeekStallClockRegistry();
+    const seekStallClocks = seekStallClocksRef.current;
     useEffect(() => {
         const element = isShowingTail ? getDisplayElement() : audioRef.current;
-        if (element) currentTime.set(element.currentTime);
-    }, [audioRef, currentTime, getDisplayElement, isShowingTail]);
+        if (element) currentTime.set(seekStallClocks.correctDeck(element));
+    }, [audioRef, currentTime, getDisplayElement, isShowingTail, seekStallClocks]);
 
     // Restores the displayed song's offset and resets its read-head, unless a blend handed it over.
     const incomingLyricTimelineOffsetMs = useLyricReadHead(globalLyricTimelineOffsetMs);
@@ -1575,6 +1586,7 @@ export default function App() {
         syncNowPlayingClock,
         lyricTimelineOffsetMs: effectiveLyricTimelineOffsetMs,
         incomingLyricTimelineOffsetMs,
+        seekStallClocks,
     });
 
     const {
@@ -2561,14 +2573,14 @@ export default function App() {
                 // The same split onTimeUpdate, onSeeked and onLoadedMetadata all make, and the two
                 // handlers that were missing it: while the picture is held this deck is the track
                 // ARRIVING, so its position belongs to a song whose title nobody can see yet.
-                if (!isShowingTail) currentTime.set(e.currentTarget.currentTime);
+                if (!isShowingTail) currentTime.set(seekStallClocks.correctDeck(e.currentTarget));
                 setPlayerState(PlayerState.PLAYING);
             }}
             onPlaying={(e) => {
                 if (isHifiRoute()) return;
                 if (!automix.isActiveDeck(e.currentTarget)) return;
                 shouldAutoPlay.current = false;
-                if (!isShowingTail) currentTime.set(e.currentTarget.currentTime);
+                if (!isShowingTail) currentTime.set(seekStallClocks.correctDeck(e.currentTarget));
                 setupAudioAnalyzer();
                 playbackAutoSkipCountRef.current = 0;
                 // The source plays, so a later TTL refresh of the same media is legitimate again.
@@ -2622,7 +2634,7 @@ export default function App() {
                 // the title of yet, and left on it the bar jumps to zero the moment a blend arms.
                 // Only two decks exist and both render this handler, so "not active" is the tail.
                 if (isShowingTail ? !isActive : isActive) {
-                    if (!audioElement.paused && !audioElement.ended) currentTime.set(audioElement.currentTime);
+                    if (!audioElement.paused && !audioElement.ended) currentTime.set(seekStallClocks.correctDeck(audioElement));
                 }
                 // Everything below stays on the active deck whatever the picture is doing: player
                 // state describes what the app is playing, and the transition check has to read
@@ -2664,7 +2676,7 @@ export default function App() {
                 // Same split as onTimeUpdate: whichever deck the bar is showing is the one a seek
                 // on it has to be reflected from.
                 const isActive = automix.isActiveDeck(e.currentTarget);
-                if (isShowingTail ? !isActive : isActive) currentTime.set(e.currentTarget.currentTime);
+                if (isShowingTail ? !isActive : isActive) currentTime.set(seekStallClocks.correctDeck(e.currentTarget));
             }}
             // Buffer progress debug helper. Uncomment to inspect how much of
             // the current source the browser has actually buffered.

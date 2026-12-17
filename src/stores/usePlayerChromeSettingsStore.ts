@@ -53,7 +53,7 @@ const readStoredPlayerControlSlot = (
 
 export type PlayerChromeSettingsState = {
     hidePlayerProgressBar: boolean;
-    /** A small notch in the progress bar where the chorus starts, for lyrics whose source marked it. */
+    /** A small notch in the Lattice progress bar where the chorus starts, for lyrics whose source marked it. The bottom player's minimal line carries no tick, so this switch does not reach it. */
     progressBarChorusMarker: boolean;
     playerBottomBarOffset: number;
     playerControlSlotPrimary: PlayerControlSlotActionId;

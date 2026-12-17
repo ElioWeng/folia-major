@@ -1044,6 +1044,7 @@ const ExpandedView: React.FC<ExpandedViewProps> = ({
             secondaryColor={secondaryColor}
             trackColor={trackColor}
             disabled={controlsDisabled}
+            chorusMarker={false}
         />
     );
 
@@ -1177,6 +1178,7 @@ const CollapsedView: React.FC<CollapsedViewProps> = ({
                     trackColor={trackColor}
                     disabled={controlsDisabled}
                     collapsed
+                    chorusMarker={false}
                 />
             </div>
         </div>

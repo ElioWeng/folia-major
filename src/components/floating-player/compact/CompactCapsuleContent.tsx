@@ -115,6 +115,7 @@ const CompactCapsuleContent: React.FC<CompactCapsuleContentProps> = ({
             disabled={controlsDisabled}
             collapsed={collapsed}
             variant={variant === 'line' ? 'line' : 'default'}
+            chorusMarker={false}
         />
     );
 

@@ -19,6 +19,8 @@ import { omni } from '../../../../services/onlineMusic/omni';
 import { tickBeatFx } from '../../../../services/beatFx/beatFxLive';
 import { useBeatFxTrack } from '../../../../hooks/useBeatFxTrack';
 import { readIncomingLyricClock } from './incomingLyricClock';
+import { createSeekStallClockRegistry } from './seekStallClock';
+import type { SeekStallClockRegistry } from './seekStallClock';
 import { shouldHoldDeckClock } from '../start/resetProgressDisplay';
 import { isBackgroundLyricHeld, setHeldLyricTime, useBackgroundLyricHoldStore } from '../../backgroundThrottling/backgroundLyricHoldStore';
 import { getHifiPosition } from '../../../../services/hifi/hifiPlayback';
@@ -72,6 +74,12 @@ type UsePlaybackVisualizerBridgeParams = {
      * read-head near zero under a song that is three minutes in.
      */
     getDisplayElement?: () => HTMLAudioElement | null;
+    /**
+     * The per-deck stall clocks (seekStallClock.ts), shared with the deck event handlers in
+     * App.tsx so their progress-bar writes read the same corrected position this loop does.
+     * Left out, this bridge keeps its own registry.
+     */
+    seekStallClocks?: SeekStallClockRegistry;
 };
 
 // Runs the requestAnimationFrame loop for audio-reactive visuals and lyric timing.
@@ -94,6 +102,7 @@ export function usePlaybackVisualizerBridge({
     incomingLyricTimelineOffsetMs = lyricTimelineOffsetMs,
     isTransitionAudible,
     getDisplayElement,
+    seekStallClocks,
 }: UsePlaybackVisualizerBridgeParams) {
     // Read here rather than passed in: store fields and the module-level motion signals.
     const activePlaybackContext = usePlaybackStore(state => state.activePlaybackContext);
@@ -111,6 +120,14 @@ export function usePlaybackVisualizerBridge({
     const incomingLyrics = usePlaybackStore(state => state.lyrics);
 
     const currentLineIndexRef = useRef(-1);
+    // Each deck's clock corrected for silent seek/rebuffer stalls (seekStallClock.ts): the
+    // progress bar and the lyric read-head both read the corrected position, so a seek whose
+    // fetch took half a second does not leave the lyrics half a second ahead. One clock per
+    // deck element, so the incoming deck's stall is measured on its own clock (and a blend
+    // into the same source cannot inherit the outgoing deck's drift).
+    const ownSeekStallClocksRef = useRef<SeekStallClockRegistry | null>(null);
+    ownSeekStallClocksRef.current ??= createSeekStallClockRegistry();
+    const seekStallClocksRef = useRef(seekStallClocks ?? ownSeekStallClocksRef.current);
     // 智能动感模式: loads the track's beats while it is on; the clock is stepped below. A ref, so
     // switching it does not rebuild the frame loop.
     const beatFxWantedRef = useRef(false);
@@ -174,13 +191,14 @@ export function usePlaybackVisualizerBridge({
         // and a set here would snap it to the end first.
         const incoming = audioRef.current;
         if (state.transitionEnd !== 'handedOver' || !incoming) return;
+        const incomingTime = seekStallClocksRef.current.correctDeck(incoming);
         const clock = readIncomingLyricClock(
-            incoming.currentTime + lyricClipStartSec(incoming),
+            incomingTime + lyricClipStartSec(incoming),
             incomingOffsetMsRef.current,
             state.lyrics?.lines,
         );
         displayOffsetMsRef.current = incomingOffsetMsRef.current;
-        currentTime.set(incoming.currentTime);
+        currentTime.set(incomingTime);
         lyricCurrentTime.set(clock.lyricTimeSec);
         currentLineIndexRef.current = clock.lineIndex;
         setCurrentLineIndex(clock.lineIndex);
@@ -203,13 +221,31 @@ export function usePlaybackVisualizerBridge({
     useEffect(() => {
         if (typeof document === 'undefined') return undefined;
         const syncPausedDeck = (event: Event) => {
-            const element = audioRef.current;
+            // Stall bookkeeping first, for whichever media element fired: the warm/incoming
+            // deck's seek and rebuffer are measured on its own clock before it becomes the
+            // display deck, not only once it is on screen. It runs whether the deck is
+            // playing or paused: a seek asked for while paused still anchors where the
+            // audio resumes from. `seeked` settles a buffered seek / loop wrap that may
+            // never be followed by a fresh `playing` (seekStallClock.ts).
+            const target = event.target as HTMLAudioElement | null;
+            if (target && typeof target.currentSrc === 'string' && typeof target.currentTime === 'number') {
+                const stallClock = seekStallClocksRef.current.forDeck(target);
+                if (event.type === 'loadedmetadata') stallClock.reset(target.currentSrc);
+                else if (event.type === 'seeking') stallClock.noteSeek(target.currentSrc, target.currentTime);
+                else if (event.type === 'waiting') stallClock.noteWaiting(target.currentSrc, target.currentTime);
+                else if (event.type === 'seeked') stallClock.noteSeeked(target.currentSrc, target.currentTime, target.readyState);
+                else if (event.type === 'playing') stallClock.notePlaying(target.currentSrc, target.currentTime);
+            }
+            // The deck on screen: the outgoing one while a blend holds the picture, else the active one.
+            const element = getDisplayElement?.() ?? audioRef.current;
             if (!element || event.target !== element || !element.paused) return;
+            const stallClock = seekStallClocksRef.current.forDeck(element);
             const { ownsClock, lyrics: displayedLyrics } = pausedDeckSyncRef.current;
-            // While a blend holds the picture this deck is the incoming track, not the one on screen.
-            if (!ownsClock || getDisplayElement?.()) return;
+            // While a blend holds the picture the active deck is the incoming track; only the
+            // displayed deck's own paused seek moves the read-head.
+            if (!ownsClock || element !== audioRef.current) return;
             const clock = readIncomingLyricClock(
-                element.currentTime + lyricClipStartSec(element),
+                stallClock.correct(element.currentSrc, element.currentTime) + lyricClipStartSec(element),
                 displayOffsetMsRef.current,
                 displayedLyrics?.lines,
             );
@@ -219,11 +255,10 @@ export function usePlaybackVisualizerBridge({
                 setCurrentLineIndex(clock.lineIndex);
             }
         };
-        document.addEventListener('loadedmetadata', syncPausedDeck, true);
-        document.addEventListener('seeked', syncPausedDeck, true);
+        const events = ['loadedmetadata', 'seeked', 'seeking', 'waiting', 'playing'];
+        events.forEach(type => document.addEventListener(type, syncPausedDeck, true));
         return () => {
-            document.removeEventListener('loadedmetadata', syncPausedDeck, true);
-            document.removeEventListener('seeked', syncPausedDeck, true);
+            events.forEach(type => document.removeEventListener(type, syncPausedDeck, true));
         };
     }, [audioRef, getDisplayElement, lyricClipStartSec]);
 
@@ -330,7 +365,9 @@ export function usePlaybackVisualizerBridge({
                 showLine(findLatestActiveLineIndex(lyrics.lines, effectiveLyricTime));
             }
         } else if (isActuallyPlaying && audioElement) {
-            const time = audioElement.currentTime;
+            // Corrected for any silent stall the element clock ran through (seekStallClock.ts);
+            // the bar and the lyrics below both stand on the position actually being heard.
+            const time = seekStallClocksRef.current.correctDeck(audioElement);
             // While a new song is loading to play its clock has not started yet: the deck still
             // sounds the song before it, and writing its time here would put that song's time back
             // onto a bar the request-start reset already cleared for the incoming song. Held only
@@ -410,7 +447,7 @@ export function usePlaybackVisualizerBridge({
         if (!backgroundHold && incomingElement && incomingElement !== heldElement) {
             handoffProgress.set(getTransitionHandoffProgress());
             const incomingClock = readIncomingLyricClock(
-                incomingElement.currentTime + lyricClipStartSec(incomingElement),
+                seekStallClocksRef.current.correctDeck(incomingElement) + lyricClipStartSec(incomingElement),
                 incomingOffsetMsRef.current,
                 incomingLyrics?.lines,
             );
