@@ -166,12 +166,42 @@ export const createNeteaseProxyHandler = (fetchImpl = (input, init) => fetch(inp
             params.delete(key);
     }
     const path = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
-    if (!NETEASE_PROXY_PATHS.has(path))
+    // 聚合兜底子路由 `/api/music-data/gd`：并进本函数（12 个函数上限，不新增文件），
+    // 转发公开聚合接口（GDStudio music-api）的匿名搜索/播放地址——会员歌在本平台
+    // 只有试听或无地址时，前端靠它拿同名全曲（见 aggregateAudioFallback.ts）。
+    // 参数白名单：types 只放行 search/url，source 只放行 netease/joox；
+    // 不转发 cookie 等任何凭据，上游域名固定，防 SSRF。
+    const isAggregate = path === '/gd';
+    if (isAggregate) {
+        const types = params.get('types') ?? '';
+        const source = params.get('source') ?? '';
+        if (!['search', 'url'].includes(types) || !['netease', 'joox'].includes(source)) {
+            return jsonError(400, 'invalid aggregate request');
+        }
+        const clean = new URLSearchParams({ types, source });
+        for (const key of ['name', 'id', 'count', 'br']) {
+            const value = params.get(key);
+            if (value !== null) {
+                if (value.length > 200)
+                    return jsonError(400, 'invalid aggregate request');
+                clean.set(key, value);
+            }
+        }
+        params.delete('path');
+        for (const key of [...params.keys()])
+            params.delete(key);
+        for (const [key, value] of clean)
+            params.set(key, value);
+    }
+    else if (!NETEASE_PROXY_PATHS.has(path)) {
         return jsonError(404, 'unknown netease path');
+    }
     const search = params.toString();
-    const target = `${resolveUpstream(upstreamEnv)}${path}${search ? `?${search}` : ''}`;
+    const target = isAggregate
+        ? `https://music-api.gdstudio.xyz/api.php${search ? `?${search}` : ''}`
+        : `${resolveUpstream(upstreamEnv)}${path}${search ? `?${search}` : ''}`;
     const headers = new Headers();
-    for (const name of ['accept', 'content-type', 'cookie', 'user-agent']) {
+    for (const name of isAggregate ? ['accept', 'user-agent'] : ['accept', 'content-type', 'cookie', 'user-agent']) {
         const value = request.headers.get(name);
         if (value)
             headers.set(name, value);
@@ -219,7 +249,7 @@ export const createNeteaseProxyHandler = (fetchImpl = (input, init) => fetch(inp
     const contentType = upstream.headers.get('content-type');
     if (contentType)
         responseHeaders.set('content-type', contentType);
-    const setCookies = typeof upstream.headers.getSetCookie === 'function'
+    const setCookies = isAggregate ? [] : typeof upstream.headers.getSetCookie === 'function'
         ? upstream.headers.getSetCookie()
         : [upstream.headers.get('set-cookie')].filter((v) => Boolean(v));
     for (const cookie of setCookies)

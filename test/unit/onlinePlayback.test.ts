@@ -12,6 +12,7 @@ const saveLyricsStateMock = vi.hoisted(() => vi.fn());
 const isUrlValidMock = vi.hoisted(() => vi.fn(() => true));
 const isPreviewAudioSourceMock: Mock<(url: string) => boolean> = vi.hoisted(() => vi.fn(() => false));
 const rescueMock = vi.hoisted(() => vi.fn(async (): Promise<CrossSourceAudioMatch | null> => null));
+const aggregateMock = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
 const updatePrefetchedAudioUrlMock = vi.hoisted(() => vi.fn());
 const lyricSettings = vi.hoisted(() => ({
     autoUseBestLyric: true,
@@ -38,6 +39,10 @@ vi.mock('@/services/onlineMusic/omni', () => ({
 
 vi.mock('@/services/onlineMusic/crossSourceAudioMatch', () => ({
     decideTrialToFullRescue: rescueMock,
+}));
+
+vi.mock('@/services/onlineMusic/aggregateAudioFallback', () => ({
+    findAggregateFullTrack: aggregateMock,
 }));
 
 afterEach(() => {
@@ -234,6 +239,7 @@ describe('trial-to-full rescue', () => {
         // The registry knows the trial URL as a clip and the rescued URL as a whole track.
         isPreviewAudioSourceMock.mockImplementation((url: string) => url === trialUrl);
         rescueMock.mockResolvedValue(null);
+        aggregateMock.mockResolvedValue(null);
         resetOnlineRequestCooldowns();
         useOnlineProviderAccountStore.setState({ accounts: {} });
     });
@@ -879,5 +885,51 @@ describe('lyrics a provider keeps as its own timing', () => {
         await load();
 
         expect(autoMatchMock).toHaveBeenCalledWith('Song', '', 1000, expect.objectContaining({ keepOwnWordTiming: false }));
+    });
+});
+
+
+describe('aggregate anonymous fallback', () => {
+    const aggregateMatch = {
+        audioUrl: 'https://audio.test/aggregate-full.mp3',
+        providerId: 'aggregate-netease',
+        matchedSongId: 'agg-1',
+        score: 100,
+        estimatedSeconds: 242,
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        cachedAudioMock.mockResolvedValue(null);
+        isUrlValidMock.mockReturnValue(true);
+        isPreviewAudioSourceMock.mockImplementation((url: string) => url === 'https://audio.test/trial.mp3');
+        rescueMock.mockResolvedValue(null);
+        aggregateMock.mockResolvedValue(aggregateMatch);
+        resetOnlineRequestCooldowns();
+        useOnlineProviderAccountStore.setState({ accounts: {} });
+    });
+
+    it('plays the aggregate whole copy instead of a trial, labelled as rescued', async () => {
+        sourceMock.mockResolvedValue({ url: 'https://audio.test/trial.mp3', fetchedAt: 1, quality: 'high', preview: true });
+        const result = await loadOnlineSongAudioSource(song, 'high', null);
+        expect(result).toEqual({
+            kind: 'ok',
+            audioSrc: aggregateMatch.audioUrl,
+            preview: false,
+            rescuedFrom: { providerId: 'aggregate-netease', matchedSongId: 'agg-1', score: 100 },
+        });
+    });
+
+    it('plays the aggregate whole copy when the provider gives no address', async () => {
+        sourceMock.mockResolvedValue(null);
+        const result = await loadOnlineSongAudioSource(song, 'high', null);
+        expect(result).toMatchObject({ kind: 'ok', audioSrc: aggregateMatch.audioUrl, preview: false });
+    });
+
+    it('does not ask the aggregate for a whole track from the own provider', async () => {
+        sourceMock.mockResolvedValue({ url: 'https://audio.test/full.mp3', fetchedAt: 1, quality: 'high' });
+        const result = await loadOnlineSongAudioSource(song, 'high', null);
+        expect(result).toMatchObject({ kind: 'ok', audioSrc: 'https://audio.test/full.mp3' });
+        expect(aggregateMock).not.toHaveBeenCalled();
     });
 });

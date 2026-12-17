@@ -11,6 +11,7 @@ import { settlesOnOwnWordTiming } from '../utils/lyrics/ownWordTiming';
 import { createSafeObjectUrl } from '../utils/blobGuards';
 import type { AudioQualityPreference, MediaId, OmniProviderId, OnlineFailureStage, ProviderAudioSource } from '../types/onlineMusic';
 import { decideTrialToFullRescue, type CrossSourceAudioMatch } from './onlineMusic/crossSourceAudioMatch';
+import { findAggregateFullTrack } from './onlineMusic/aggregateAudioFallback';
 import { OnlineProviderError } from '../types/onlineMusic';
 import { getTitlePrefixArtist } from '../utils/lyrics/searchQuery';
 import { omni } from './onlineMusic/omni';
@@ -179,8 +180,48 @@ export async function loadOnlineSongAudioSource(
         });
     };
 
+    // The anonymous aggregate fallback (aggregateAudioFallback.ts): a public
+    // catalogue answers a whole-track address with no account at all, so a
+    // membership song that only trials (or has no address) here can still play
+    // whole on this play, not just the next one. Unlike the cross-provider rescue
+    // above it is one fast search+probe, so it is awaited — but capped: past the
+    // cap the trial (or the failure) stands and the cross-provider rescue still
+    // runs behind it. A signed-in member's whole track never reaches here: this
+    // only runs where the own provider gave a trial or nothing.
+    const AGGREGATE_RESCUE_CAP_MS = 6_000;
+    const rescueViaAggregate = async (): Promise<OnlineAudioSourceResult | null> => {
+        if (options.allowCrossSourceRescue === false) return null;
+        if (options.isCurrent && !options.isCurrent()) return null;
+        const metadata = getProviderSongMetadata(song);
+        if (metadata.durationMs <= 0) return null;
+        const match = await Promise.race([
+            findAggregateFullTrack({
+                title: song.name,
+                artist: metadata.artists.map(artist => artist.name).join(', '),
+                durationMs: metadata.durationMs,
+                album: metadata.album.name || undefined,
+            }).catch((error: unknown) => {
+                console.warn('[OnlinePlayback] Aggregate fallback failed; keeping the original route', error);
+                return null;
+            }),
+            new Promise<null>(resolve => { globalThis.setTimeout(() => resolve(null), AGGREGATE_RESCUE_CAP_MS); }),
+        ]);
+        if (!match) return null;
+        if (options.isCurrent && !options.isCurrent()) return null;
+        console.log(`[OnlinePlayback] Aggregate fallback found a whole copy of "${song.name}" from ${match.providerId} (score ${match.score})`);
+        updatePrefetchedAudioUrl(song, match.audioUrl, audioQuality, undefined);
+        return {
+            kind: 'ok',
+            audioSrc: match.audioUrl,
+            preview: false,
+            rescuedFrom: { providerId: match.providerId, matchedSongId: match.matchedSongId, score: match.score },
+        };
+    };
+
     if (prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB' && isUrlValid(prefetched.audioUrlFetchedAt)) {
         if (omni.isPreviewAudioSource(prefetched.audioUrl)) {
+            const rescued = await rescueViaAggregate();
+            if (rescued) return rescued;
             startTrialToFullRescueInBackground();
         }
         return {
@@ -199,6 +240,15 @@ export async function loadOnlineSongAudioSource(
         return { ...failure, facts: { ...failure.facts, stage } };
     };
     const unavailable = async (failure: OnlineFailure, error?: unknown) => {
+        // No address from the own provider (a membership song signed out, a
+        // preview-only refusal): the anonymous aggregate fallback gets its
+        // capped chance before the song is given up on. Cooldowns and network
+        // failures keep their existing route — the aggregate is not a retry.
+        if (['no-audio', 'preview-only', 'no-full-track'].includes(failure.case)) {
+            const rescued = await rescueViaAggregate();
+            if (rescued) return rescued;
+            startTrialToFullRescueInBackground();
+        }
         logOnlineFailure(failure, error);
         return await playCopyOfAnyLevel() ?? { kind: 'unavailable' as const, failure: withLinkStage(failure) };
     };
@@ -230,9 +280,12 @@ export async function loadOnlineSongAudioSource(
         if (url) {
             const replayGain = applyOnlineAudioSourceMetadata(song, source?.replayGain).replayGain;
             if (source?.preview === true) {
-                // Only a trial clip came back: the trial plays at once, and the
-                // look for a free whole copy runs behind it (see above) instead
-                // of holding the song for up to 25 s first.
+                // Only a trial clip came back: the fast anonymous aggregate
+                // fallback gets a capped chance to supply the whole song for
+                // this play; failing that, the trial plays and the slower
+                // cross-provider look runs behind it (see above).
+                const rescued = await rescueViaAggregate();
+                if (rescued) return rescued;
                 startTrialToFullRescueInBackground();
             }
             updatePrefetchedAudioUrl(song, url, audioQuality, replayGain);

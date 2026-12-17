@@ -52,6 +52,13 @@ export const useRescuedAudioProviderId = (): string | null => {
     return sourceProviderId;
 };
 
+/** Display name for a rescued audio source, aggregate fallback identities included. */
+const rescuedProviderLabel = (providerId: string): string => {
+    if (providerId === 'aggregate-netease') return '网易云（聚合）';
+    if (providerId === 'aggregate-joox') return 'JOOX（聚合）';
+    return omni.getProviderLabel(providerId);
+};
+
 /** The full line, for a row of its own under a title or above a progress bar. */
 export const RescuedAudioLabel: React.FC<{ className?: string }> = ({ className = '' }) => {
     const { t } = useTranslation();
@@ -59,7 +66,7 @@ export const RescuedAudioLabel: React.FC<{ className?: string }> = ({ className 
     if (!sourceProviderId) return null;
     return (
         <span className={`flex items-center justify-center gap-1 text-[11px] leading-4 opacity-70 select-none ${className}`}>
-            <span className="truncate">{t('player.playingFullTrackFrom', { provider: omni.getProviderLabel(sourceProviderId) })}</span>
+            <span className="truncate">{t('player.playingFullTrackFrom', { provider: rescuedProviderLabel(sourceProviderId) })}</span>
         </span>
     );
 };
@@ -71,7 +78,7 @@ export const RescuedAudioBadge: React.FC = () => {
     if (!sourceProviderId) return null;
     return (
         <span className="shrink-0 rounded-full bg-current/10 px-1.5 py-px text-[10px] font-semibold leading-4 select-none">
-            {t('player.playingFullTrackFrom', { provider: omni.getProviderLabel(sourceProviderId) })}
+            {t('player.playingFullTrackFrom', { provider: rescuedProviderLabel(sourceProviderId) })}
         </span>
     );
 };

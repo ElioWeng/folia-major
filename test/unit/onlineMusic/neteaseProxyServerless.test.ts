@@ -64,6 +64,29 @@ describe('netease node proxy', () => {
         expect(res.status).toBe(405);
         expect(fetchImpl).not.toHaveBeenCalled();
     });
+    it('forwards the aggregate sub-route with whitelisted params and no cookie', async () => {
+        const fetchImpl = vi.fn(async () => ok([{ id: '1' }]));
+        const handler = createNeteaseProxyHandler(fetchImpl as never, 1000, undefined);
+        const res = await handler(new Request(
+            'https://preview.example/api/music-data/gd?path=/gd&types=search&source=joox&name=x&count=8&cookie=SECRET',
+            { headers: { cookie: 'MUSIC_U=SECRET' } },
+        ));
+        expect(res.status).toBe(200);
+        const [target, init] = (fetchImpl.mock.calls as unknown as [string, RequestInit][])[0];
+        expect(target).toBe('https://music-api.gdstudio.xyz/api.php?types=search&source=joox&name=x&count=8');
+        expect(new Headers(init.headers).get('cookie')).toBeNull();
+    });
+
+    it('rejects aggregate requests outside the whitelist without forwarding', async () => {
+        const fetchImpl = vi.fn(async () => ok({}));
+        const handler = createNeteaseProxyHandler(fetchImpl as never, 1000, undefined);
+        for (const query of ['types=pic&source=netease', 'types=url&source=tencent&id=1']) {
+            const res = await handler(new Request(`https://preview.example/api/music-data/gd?path=/gd&${query}`));
+            expect(res.status).toBe(400);
+        }
+        expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
     it('node adapter bridges (req, res) to the proxy core', async () => {
         const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ code: 200 }), {
             status: 200,

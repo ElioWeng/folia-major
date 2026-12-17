@@ -1,0 +1,215 @@
+// src/services/onlineMusic/aggregateAudioFallback.ts
+// Anonymous full-track fallback via a public aggregate catalogue (GDStudio music-api),
+// reached only through Folia's own same-origin proxy (`/api/music-data/gd`, merged into
+// the existing netease serverless function — no new function, no token/Cookie forwarded).
+// This is the Coda web player's trick: the aggregate answers a whole-track address
+// without any account, so a membership song whose own provider hands out only a trial
+// (or no address at all) can still play whole. It is NOT an official route: the
+// aggregate may be blocked or change at any time, so every failure here reads as
+// "no fallback" and the caller keeps its existing behaviour (trial / unavailable).
+//
+// Matching is strict, because a wrong song played aloud is worse than a trial:
+// title and artist must both match (traditional/simplified variants tolerated by
+// character similarity), version markers (live/DJ/remix/cover/伴奏…) must agree, and
+// the probed address must measure as the whole song — its byte size over its bitrate
+// estimates the play length, which must land near the song's stated duration and
+// well past any trial clip.
+
+export interface AggregateFallbackInput {
+title: string;
+artist: string;
+durationMs: number;
+album?: string;
+}
+
+export interface AggregateFallbackMatch {
+audioUrl: string;
+/** Label identity for the player: `aggregate-netease` / `aggregate-joox`. */
+providerId: string;
+matchedSongId: string;
+score: number;
+/** Estimated play length of the probed address, seconds. */
+estimatedSeconds: number;
+}
+
+interface AggregateCandidate {
+id: string;
+name: string;
+artist: string[];
+album?: string;
+source: string;
+}
+
+// NetEase first: its catalogue names are simplified Chinese and match exactly, and
+// the anonymous address is the same 320k whole track Coda plays. JOOX second: its
+// names are traditional Chinese, matched by similarity below.
+const AGGREGATE_SOURCES = ['netease', 'joox'] as const;
+
+const SEARCH_COUNT = 8;
+const REQUEST_TIMEOUT_MS = 5_000;
+
+// A trial clip is never longer than about a minute; a whole song estimate must clear
+// this floor and agree with the stated duration (when known) within the tolerance.
+const MIN_FULL_SECONDS = 75;
+const DURATION_TOLERANCE_RATIO = 0.12;
+const DURATION_TOLERANCE_SECONDS = 20;
+
+const VERSION_MARKERS = [
+'live', 'dj', 'remix', 'cover', '伴奏', '翻唱', '现场', '現場', '混音',
+'instrumental', 'off vocal', 'karaoke', '加速', '慢速', '抖音', '片段',
+];
+
+const normalize = (value: string): string => value
+.toLowerCase()
+.replace(/[\s\-_·・,，.。!！?？'"“”‘’()（）[\]/\\:：;；&＆+＋~～]/g, '');
+
+/** Core title without a trailing version note in brackets, for similarity scoring. */
+const coreTitle = (value: string): string => normalize(
+value.replace(/[（(][^）)]*[）)]/g, '').replace(/\s*-\s*.*$/, ''),
+);
+
+const versionMarkersOf = (value: string): string[] => {
+const lower = value.toLowerCase();
+return VERSION_MARKERS.filter(marker => lower.includes(marker));
+};
+
+const sameVersionMarkers = (a: string, b: string): boolean => {
+const markersA = versionMarkersOf(a);
+const markersB = versionMarkersOf(b);
+return markersA.length === markersB.length && markersA.every(marker => markersB.includes(marker));
+};
+
+/** Character-set Jaccard similarity; tolerates traditional/simplified variants. */
+export const aggregateTextSimilarity = (a: string, b: string): number => {
+const setA = new Set([...a]);
+const setB = new Set([...b]);
+if (!setA.size ||!setB.size) return 0;
+let common = 0;
+for (const ch of setA) if (setB.has(ch)) common += 1;
+return common / new Set([...setA,...setB]).size;
+};
+
+/**
+* How well a candidate names the wanted song, 0 when it must not stand in for it:
+* title similarity at least 0.6, artist similarity at least 0.5 (or an exact album
+* match alongside a strong title), and identical version markers.
+*/
+export const scoreAggregateCandidate = (
+wanted: AggregateFallbackInput,
+candidate: { name: string; artist: string[]; album?: string},
+): number => {
+if (!sameVersionMarkers(wanted.title, candidate.name)) return 0;
+const titleSimilarity = aggregateTextSimilarity(coreTitle(wanted.title), coreTitle(candidate.name));
+if (titleSimilarity < 0.6) return 0;
+const wantedArtist = normalize(wanted.artist.split(/[,，/、&＆]/)[0]?? wanted.artist);
+const artistSimilarity = Math.max(
+0,
+...candidate.artist.map(name => aggregateTextSimilarity(wantedArtist, normalize(name))),
+);
+const albumMatched = Boolean(wanted.album && candidate.album
+&& aggregateTextSimilarity(normalize(wanted.album), normalize(candidate.album)) >= 0.8);
+if (artistSimilarity < 0.5 &&!(albumMatched && titleSimilarity >= 0.9)) return 0;
+return Math.round(titleSimilarity * 60 + artistSimilarity * 40);
+};
+
+/** Estimated play length from a probed address's size and bitrate, seconds. */
+export const estimateAggregateSeconds = (sizeBytes: number, bitrateKbps: number): number => {
+if (!Number.isFinite(sizeBytes) ||!Number.isFinite(bitrateKbps) || sizeBytes <= 0 || bitrateKbps <= 0) return 0;
+return sizeBytes / (bitrateKbps * 125);
+};
+
+/** Whether an estimated length is the whole song, not a trial clip or another cut. */
+export const isAggregateWholeSong = (estimatedSeconds: number, durationMs: number): boolean => {
+if (estimatedSeconds < MIN_FULL_SECONDS) return false;
+if (durationMs <= 0) return true;
+const wantedSeconds = durationMs / 1000;
+const tolerance = Math.max(DURATION_TOLERANCE_SECONDS, wantedSeconds * DURATION_TOLERANCE_RATIO);
+return Math.abs(estimatedSeconds - wantedSeconds) <= tolerance;
+};
+
+const fetchJson = async (path: string): Promise<unknown> => {
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+try {
+const res = await fetch(path, { signal: controller.signal, headers: { accept: 'application/json'}});
+if (!res.ok) return null;
+return await res.json() as unknown;
+} catch {
+return null;
+} finally {
+clearTimeout(timer);
+}
+};
+
+const searchAggregate = async (source: string, wanted: AggregateFallbackInput): Promise<AggregateCandidate[]> => {
+const query = `${wanted.title} ${wanted.artist}`.trim();
+const data = await fetchJson(
+`/api/music-data/gd?types=search&source=${source}&count=${SEARCH_COUNT}&name=${encodeURIComponent(query)}`,
+);
+if (!Array.isArray(data)) return [];
+return data.flatMap((item): AggregateCandidate[] => {
+if (!item || typeof item!== 'object') return [];
+const row = item as Record<string, unknown>;
+const id = typeof row.id === 'string' || typeof row.id === 'number'? String(row.id): '';
+const name = typeof row.name === 'string'? row.name: '';
+if (!id ||!name) return [];
+return [{
+id,
+name,
+artist: Array.isArray(row.artist)? row.artist.filter((a): a is string => typeof a === 'string'): [],
+album: typeof row.album === 'string'? row.album: undefined,
+source,
+}];
+});
+};
+
+const probeAggregate = async (
+candidate: AggregateCandidate,
+wanted: AggregateFallbackInput,
+score: number,
+): Promise<AggregateFallbackMatch | null> => {
+const data = await fetchJson(
+`/api/music-data/gd?types=url&source=${candidate.source}&br=320&id=${encodeURIComponent(candidate.id)}`,
+);
+if (!data || typeof data!== 'object') return null;
+const row = data as Record<string, unknown>;
+const audioUrl = typeof row.url === 'string'? row.url: '';
+if (!/^https:\/\//.test(audioUrl)) return null;
+const estimatedSeconds = estimateAggregateSeconds(Number(row.size), Number(row.br));
+if (!isAggregateWholeSong(estimatedSeconds, wanted.durationMs)) return null;
+return {
+audioUrl,
+providerId: `aggregate-${candidate.source}`,
+matchedSongId: candidate.id,
+score,
+estimatedSeconds: Math.round(estimatedSeconds),
+};
+};
+
+/**
+* The anonymous whole-track copy of a song from the aggregate catalogue, or null.
+* Sources are tried in order, best-scoring candidates first; the first address that
+* measures as the whole song wins. Never throws.
+*/
+export const findAggregateFullTrack = async (
+wanted: AggregateFallbackInput,
+): Promise<AggregateFallbackMatch | null> => {
+if (!wanted.title.trim() ||!wanted.artist.trim()) return null;
+for (const source of AGGREGATE_SOURCES) {
+const candidates = await searchAggregate(source, wanted);
+const eligible = candidates
+.map(candidate => ({ candidate, score: scoreAggregateCandidate(wanted, candidate)}))
+.filter(item => item.score > 0)
+.sort((a, b) => b.score - a.score)
+.slice(0, 3);
+for (const { candidate, score} of eligible) {
+const match = await probeAggregate(candidate, wanted, score);
+if (match) {
+console.log(`[AggregateFallback] Whole copy of "${wanted.title}" from ${match.providerId} (score ${score}, ~${match.estimatedSeconds}s)`);
+return match;
+}
+}
+}
+console.log(`[AggregateFallback] No anonymous whole copy for "${wanted.title}" by ${wanted.artist}`);
+return null;
+};
