@@ -1,7 +1,10 @@
 // src/services/onlineMusic/aggregateAudioFallback.ts
 // Anonymous full-track fallback via a public aggregate catalogue (GDStudio music-api),
-// reached only through Folia's own same-origin proxy (`/api/music-data/gd`, merged into
-// the existing netease serverless function — no new function, no token/Cookie forwarded).
+// reached browser-direct first (the aggregate sends CORS `*`; its Cloudflare front
+// challenges Vercel's egress IPs with a 403 "Just a moment" page, verified 2026-12-17
+// on Ma's phone — the same-origin proxy route alone never answered), with Folia's own
+// same-origin proxy (`/api/music-data/gd`, merged into the existing netease serverless
+// function — no new function, no token/Cookie forwarded) as the fallback.
 // This is the Coda web player's trick: the aggregate answers a whole-track address
 // without any account, so a membership song whose own provider hands out only a trial
 // (or no address at all) can still play whole. It is NOT an official route: the
@@ -46,7 +49,11 @@ source: string;
 const AGGREGATE_SOURCES = ['netease', 'joox'] as const;
 
 const SEARCH_COUNT = 8;
-const REQUEST_TIMEOUT_MS = 5_000;
+const DIRECT_TIMEOUT_MS = 4_000;
+const PROXY_TIMEOUT_MS = 6_000;
+// After a direct failure the proxy route is remembered for a while, so the
+// probe does not pay the direct timeout a second time within one rescue.
+let directRouteDownUntil = 0;
 
 // A trial clip is never longer than about a minute; a whole song estimate must clear
 // this floor and agree with the stated duration (when known) within the tolerance.
@@ -127,24 +134,48 @@ const tolerance = Math.max(DURATION_TOLERANCE_SECONDS, wantedSeconds * DURATION_
 return Math.abs(estimatedSeconds - wantedSeconds) <= tolerance;
 };
 
-const fetchJson = async (path: string): Promise<unknown> => {
+const fetchJsonOnce = async (url: string, timeoutMs: number, route: string): Promise<unknown> => {
 const controller = new AbortController();
-const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+const timer = setTimeout(() => controller.abort(), timeoutMs);
 try {
-const res = await fetch(path, { signal: controller.signal, headers: { accept: 'application/json'}});
-if (!res.ok) return null;
+const res = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json'}});
+if (!res.ok) {
+console.log(`[AggregateFallback] ${route} route answered HTTP ${res.status}`);
+return null;
+}
 return await res.json() as unknown;
-} catch {
+} catch (error) {
+console.log(`[AggregateFallback] ${route} route failed (${error instanceof Error ? error.name : 'error'})`);
 return null;
 } finally {
 clearTimeout(timer);
 }
 };
 
+const isEmptyPayload = (data: unknown): boolean =>
+data === null || (Array.isArray(data) && data.length === 0)
+|| (typeof data === 'object' && data !== null && Object.keys(data).length === 0);
+
+// Browser-direct first: the aggregate's Cloudflare front lets a phone browser
+// through but challenges the serverless proxy's egress IP (403 challenge page),
+// so the proxy-only route silently returned nothing on a real phone. The proxy
+// stays as fallback for networks where the aggregate host itself is unreachable
+// or answers empty; a direct failure is remembered so later probes in the same
+// rescue go straight to the proxy instead of paying the direct timeout again.
+const fetchJson = async (query: string): Promise<unknown> => {
+if (Date.now() >= directRouteDownUntil) {
+const direct = await fetchJsonOnce(`https://music-api.gdstudio.xyz/api.php?${query}`, DIRECT_TIMEOUT_MS, 'direct');
+if (!isEmptyPayload(direct)) return direct;
+directRouteDownUntil = Date.now() + 5 * 60_000;
+console.log('[AggregateFallback] Direct route down or empty; using the proxy route');
+}
+return fetchJsonOnce(`/api/music-data/gd?${query}`, PROXY_TIMEOUT_MS, 'proxy');
+};
+
 const searchAggregate = async (source: string, wanted: AggregateFallbackInput): Promise<AggregateCandidate[]> => {
 const query = `${wanted.title} ${wanted.artist}`.trim();
 const data = await fetchJson(
-`/api/music-data/gd?types=search&source=${source}&count=${SEARCH_COUNT}&name=${encodeURIComponent(query)}`,
+`types=search&source=${source}&count=${SEARCH_COUNT}&name=${encodeURIComponent(query)}`,
 );
 if (!Array.isArray(data)) return [];
 return data.flatMap((item): AggregateCandidate[] => {
@@ -169,7 +200,7 @@ wanted: AggregateFallbackInput,
 score: number,
 ): Promise<AggregateFallbackMatch | null> => {
 const data = await fetchJson(
-`/api/music-data/gd?types=url&source=${candidate.source}&br=320&id=${encodeURIComponent(candidate.id)}`,
+`types=url&source=${candidate.source}&br=320&id=${encodeURIComponent(candidate.id)}`,
 );
 if (!data || typeof data!== 'object') return null;
 const row = data as Record<string, unknown>;

@@ -188,7 +188,7 @@ export async function loadOnlineSongAudioSource(
     // cap the trial (or the failure) stands and the cross-provider rescue still
     // runs behind it. A signed-in member's whole track never reaches here: this
     // only runs where the own provider gave a trial or nothing.
-    const AGGREGATE_RESCUE_CAP_MS = 6_000;
+    const AGGREGATE_RESCUE_CAP_MS = 12_000;
     const rescueViaAggregate = async (): Promise<OnlineAudioSourceResult | null> => {
         if (options.allowCrossSourceRescue === false) return null;
         if (options.isCurrent && !options.isCurrent()) return null;

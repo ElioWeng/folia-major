@@ -48,7 +48,7 @@ describe('aggregate whole-song estimate', () => {
 });
 
 describe('findAggregateFullTrack', () => {
-    it('searches and probes through the same-origin proxy only', async () => {
+    it('searches and probes browser-direct first (proxy egress is Cloudflare-challenged)', async () => {
         const fetchMock = vi.fn(async (url: string) => {
             if (url.includes('types=search')) {
                 return new Response(JSON.stringify([
@@ -69,8 +69,27 @@ describe('findAggregateFullTrack', () => {
             matchedSongId: '548556869',
         });
         for (const call of fetchMock.mock.calls) {
-            expect(String(call[0])).toMatch(/^\/api\/music-data\/gd\?/);
+            expect(String(call[0])).toMatch(/^https:\/\/music-api\.gdstudio\.xyz\/api\.php\?/);
         }
+    });
+
+    it('falls back to the same-origin proxy when the direct route is refused', async () => {
+        const fetchMock = vi.fn(async (url: string) => {
+            if (url.startsWith('https://music-api.gdstudio.xyz')) {
+                return new Response('Just a moment...', { status: 403 });
+            }
+            return new Response(JSON.stringify(
+                url.includes('types=search')
+                    ? [{ id: '548556869', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                    : { url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921 },
+            ), { status: 200, headers: { 'content-type': 'application/json' } });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+
+        const match = await findAggregateFullTrack(wanted);
+
+        expect(match?.providerId).toBe('aggregate-netease');
+        expect(fetchMock.mock.calls.some(call => String(call[0]).startsWith('/api/music-data/gd?'))).toBe(true);
     });
 
     it('returns null when the probed address is only a trial', async () => {
