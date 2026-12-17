@@ -19,6 +19,7 @@ vi.mock('@/services/onlineMusic/omni', () => ({
         canPlayExternally: () => false,
         prefersOwnWordByWordLyrics: () => false,
         resolveAudioQuality: (_providerId: string, quality: string) => quality,
+        isPreviewAudioSource: (url: string) => url.includes('trial'),
     },
 }));
 vi.mock('@/services/onlineMusic/resourceCache', async (importOriginal) => ({
@@ -221,5 +222,36 @@ describe('resolvePrefetchAudioUrl', () => {
 
         await expect(resolvePrefetchAudioUrl(song, 'high', controller.signal)).resolves.toBeNull();
         expect(mocks.getAudioSource).not.toHaveBeenCalled();
+    });
+});
+
+describe('a late copy writing into the prefetch cache', () => {
+    beforeEach(() => clearPrefetchRuntime());
+
+    it('does not overwrite a newer whole address', () => {
+        const lookupStartedAtMs = Date.now() - 5_000;
+        updatePrefetchedAudioUrl(song, 'https://audio.test/own-full.flac', 'lossless');
+        updatePrefetchedAudioUrl(
+            song, 'https://audio.test/aggregate.mp3', 'high', undefined, { lookupStartedAtMs },
+        );
+        expect(getPrefetchedData(song)?.audioUrl).toBe('https://audio.test/own-full.flac');
+    });
+
+    it('does not overwrite a higher-quality whole address, however old', () => {
+        updatePrefetchedAudioUrl(song, 'https://audio.test/own-full.flac', 'lossless');
+        updatePrefetchedAudioUrl(
+            song, 'https://audio.test/aggregate.mp3', 'high', undefined,
+            { lookupStartedAtMs: Date.now() + 60_000 },
+        );
+        expect(getPrefetchedData(song)?.audioUrl).toBe('https://audio.test/own-full.flac');
+    });
+
+    it('still replaces a trial address', () => {
+        updatePrefetchedAudioUrl(song, 'https://audio.test/trial.mp3', 'high');
+        updatePrefetchedAudioUrl(
+            song, 'https://audio.test/aggregate.mp3', 'high', undefined,
+            { lookupStartedAtMs: Date.now() - 5_000 },
+        );
+        expect(getPrefetchedData(song)?.audioUrl).toBe('https://audio.test/aggregate.mp3');
     });
 });

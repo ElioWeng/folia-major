@@ -2762,6 +2762,19 @@ export default function App() {
 
                 currentTime.set(0); // Ensure currentTime is reset when new audio loads
             }}
+            onDurationChange={(e) => {
+                if (isHifiRoute()) return;
+                const audioElement = e.currentTarget;
+                if (!automix.isActiveDeck(audioElement)) return;
+                // The duration can grow after `loadedmetadata`: a trial file
+                // first reports its segment length, then the whole file's as
+                // more arrives. Follow it, and let the preview mark follow
+                // too, so a whole track is not left labelled a trial.
+                if (Number.isFinite(audioElement.duration) && audioElement.duration > 0) {
+                    setDuration(audioElement.duration);
+                }
+                noteUnmarkedTrialClip(currentSong, audioElement.currentSrc, audioElement.duration);
+            }}
             onError={(e) => {
                 if (isHifiRoute()) return;
                 const audioElement = e.currentTarget;

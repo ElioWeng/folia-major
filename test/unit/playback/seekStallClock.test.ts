@@ -147,6 +147,73 @@ describe('seek stall clock', () => {
         expect(clock.correct(src, 42, 2000, { readyState: 4, bufferedAheadSec: 1.4, bufferedEndSec: 43.4 })).toBe(42);
     });
 
+    it('settles without playing when waiting lands after seeked at the buffered edge', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 120, 0);
+        // seeking -> seeked at the edge (0.1 s ahead) -> waiting -> the download
+        // extends the range and the audio continues seamlessly: no `playing`.
+        // The waiting clears the buffered-since-seeked mark, and with under the
+        // epsilon ahead the data-in-hand proof could never start, so the anchor
+        // froze the lyrics until the expiry and then left them behind.
+        clock.noteSeek(src, 40, 0);
+        clock.noteSeeked(src, 40.02, 4, 0.1, 40.12, 20);
+        clock.noteWaiting(src, 40.05, 50);
+        const edge = (timeSec: number) => ({
+            readyState: 3, bufferedAheadSec: 0.1, bufferedEndSec: timeSec + 0.1,
+        });
+        expect(clock.correct(src, 40.4, 400, edge(40.4))).toBe(40);
+        // Sustained advance inside the buffer settles on the advance up to the
+        // first inside reading (0.4 s), not the whole advance since the seek.
+        expect(clock.correct(src, 41.2, 1200, edge(41.2))).toBeCloseTo(40.8, 6);
+        expect(clock.correct(src, 42.2, 2200, edge(42.2))).toBeCloseTo(41.8, 6);
+    });
+
+    it('settles without playing when a rebuffer waits at the buffered edge', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 50, 0);
+        // Mid-song rebuffer at the edge: no seek, so no buffered-since-seeked
+        // mark ever existed, and little is buffered ahead while the download
+        // keeps pace. Same freeze-then-lag as the seek case.
+        clock.noteWaiting(src, 50, 0);
+        const edge = (timeSec: number) => ({
+            readyState: 2, bufferedAheadSec: 0.05, bufferedEndSec: timeSec + 0.05,
+        });
+        expect(clock.correct(src, 50.3, 300, edge(50.3))).toBe(50);
+        expect(clock.correct(src, 51.1, 1100, edge(51.1))).toBeCloseTo(50.8, 6);
+        expect(clock.correct(src, 52.1, 2100, edge(52.1))).toBeCloseTo(51.8, 6);
+    });
+
+    it('does not settle at the buffered edge while the buffered end stands still', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 50, 0);
+        clock.noteWaiting(src, 50, 0);
+        // The clock runs through a static buffered end: the amount ahead is
+        // claimed again at each reading, but the end never moves, so nothing
+        // proves the download is extending under the advance. No settle.
+        const statik = { readyState: 3, bufferedAheadSec: 0.05, bufferedEndSec: 50.35 };
+        expect(clock.correct(src, 50.3, 300, statik)).toBe(50);
+        expect(clock.correct(src, 51.1, 1100, statik)).toBe(50);
+        expect(clock.correct(src, 52.1, 2100, statik)).toBe(50);
+        // Once the end actually extends past where the candidate started, the
+        // same sustained advance settles on the first inside reading (0.3 s).
+        expect(clock.correct(src, 52.1, 2200, {
+            readyState: 3, bufferedAheadSec: 0.05, bufferedEndSec: 52.15,
+        })).toBeCloseTo(51.8, 6);
+    });
+
+    it('still holds while the position is outside every buffered range', () => {
+        const clock = createSeekStallClock();
+        clock.correct(src, 50, 0);
+        clock.noteWaiting(src, 50, 0);
+        // The silent advance: nothing buffered at the position, however long
+        // the clock runs. No candidate starts; `playing` settles it.
+        const silent = { readyState: 4, bufferedAheadSec: 0, bufferedEndSec: null };
+        expect(clock.correct(src, 51, 1000, silent)).toBe(50);
+        expect(clock.correct(src, 52, 2000, silent)).toBe(50);
+        clock.notePlaying(src, 52);
+        expect(clock.correct(src, 53, 3000, silent)).toBeCloseTo(51, 6);
+    });
+
     it('measures the silent advance up to the data arriving, then settles without playing', () => {
         const clock = createSeekStallClock();
         clock.correct(src, 120, 0);

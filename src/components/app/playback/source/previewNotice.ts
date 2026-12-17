@@ -1,8 +1,8 @@
 import { omni } from '../../../../services/onlineMusic/omni';
 import { noteConfirmedPlaybackStatus } from '../../../../services/onlineMusic/confirmedPlaybackStatus';
-import { TRIAL_CLIP_MAX_SECONDS, whyNotTheSongPlayed } from '../../../../services/wholeSongCheck';
+import { isProvenWholeSongLength, TRIAL_CLIP_MAX_SECONDS, whyNotTheSongPlayed } from '../../../../services/wholeSongCheck';
 import { usePlaybackStore } from '../../../../stores/usePlaybackStore';
-import { setStatusMessage } from '../../../../stores/useStatusMessageStore';
+import { setStatusMessage, useStatusMessageStore } from '../../../../stores/useStatusMessageStore';
 import type { SongResult } from '../../../../types';
 import { getOnlineProviderIdForSong, getPlaybackSongKey } from '../../../../utils/appPlaybackGuards';
 import { askedSongKeyRef, startOfAskedSong } from '../currentSong';
@@ -22,6 +22,11 @@ import { askedSongKeyRef, startOfAskedSong } from '../currentSong';
 // The start of each song the notice was told for, a few songs back: a cancelled blend puts back the
 // song before the one it was going to.
 const told = new Map<string, number>();
+// The preview notice last told, bound to its song and start, so a duration that
+// later proves that same play whole can take that exact toast back down
+// (noteUnmarkedTrialClip) — and no other song's correction can, however alike
+// the texts are.
+let lastPreviewNotice: { songKey: string; start: number; text: string; providerId?: string } | null = null;
 const TOLD_LIMIT = 8;
 
 const addressOf = (url: string): string => {
@@ -51,17 +56,34 @@ export const notePreviewPlaying = (src: string, t: (key: string) => string): voi
         told.delete(oldest);
     }
     const providerId = getOnlineProviderIdForSong(currentSong);
+    const text = t(providerId ? omni.previewNoticeKey(providerId) : 'status.songPreviewOnly');
+    lastPreviewNotice = { songKey, start, text, ...(providerId ? { providerId } : {}) };
     setStatusMessage({
         type: 'info',
-        text: t(providerId ? omni.previewNoticeKey(providerId) : 'status.songPreviewOnly'),
+        text,
         ...(providerId ? { providerId } : {}),
     });
 };
 
-// The start of each song the unmarked-trial correction ran for: once per start, not
-// once per `loadedmetadata` refire.
-const corrected = new Map<string, number>();
+// The last correction direction per song start: once per direction, not once per
+// `loadedmetadata`/`durationchange` refire — but a reversal is a new correction.
+// A duration that first proves a trial (36 s) and later the whole song (242 s),
+// or the other way round, must be followed both ways; a shared once-per-start
+// mark blocked exactly that second, correcting, step.
+const corrected = new Map<string, { start: number; direction: 'trial' | 'whole' }>();
 const CORRECTED_LIMIT = 8;
+const noteCorrection = (songKey: string, start: number, direction: 'trial' | 'whole'): boolean => {
+    const last = corrected.get(songKey);
+    if (last?.start === start && last.direction === direction) return false;
+    corrected.delete(songKey);
+    corrected.set(songKey, { start, direction });
+    while (corrected.size > CORRECTED_LIMIT) {
+        const oldest = corrected.keys().next().value;
+        if (oldest === undefined) break;
+        corrected.delete(oldest);
+    }
+    return true;
+};
 
 /**
  * A supposedly whole address that turns out to be a trial clip: the element's duration
@@ -84,6 +106,45 @@ export const noteUnmarkedTrialClip = (song: SongResult | null, src: string, play
     // Below 60 s a "clip" is indistinguishable from the song itself (a 30 s song's trial
     // *is* the song), and the harm of mislabelling outweighs the notice.
     if (!song.durationMs || song.durationMs / 1000 < 60) return;
+    // Only the play the store shows and asks for, from the address it names —
+    // the same guard as the notice itself. A `durationchange` from the deck
+    // before, or for a song already superseded, must not re-mark the new song's
+    // verdict, registry entry or toast.
+    const songKey = getPlaybackSongKey(song);
+    const { currentSong, audioSrc } = usePlaybackStore.getState();
+    if (songKey !== askedSongKeyRef.current
+        || !currentSong || getPlaybackSongKey(currentSong) !== songKey
+        || !audioSrc || addressOf(audioSrc) !== addressOf(src)) return;
+    const start = startOfAskedSong();
+    // The other direction: an address noted as a trial whose element duration
+    // proves the whole song. A trial file can first report its segment length
+    // (00:36) and only later the file's whole length (04:02) as more of it
+    // arrives; the preview mark, the session verdict and the notice must
+    // follow the duration, or the player keeps calling a whole track a trial
+    // (reported 2026-12-17). Called on `durationchange` as well as
+    // `loadedmetadata` for exactly that late update.
+    if (omni.isPreviewAudioSource(src) && playLength > TRIAL_CLIP_MAX_SECONDS
+        && isProvenWholeSongLength(song, playLength)) {
+        if (!noteCorrection(songKey, start, 'whole')) return;
+        noteConfirmedPlaybackStatus(song, 'free-full');
+        omni.markAudioSourceAsWhole(src);
+        // The notice for this start is spent in reverse: if the duration later
+        // proves a trial again, the listener is told again.
+        if (told.get(songKey) === start) told.delete(songKey);
+        const message = useStatusMessageStore.getState().message;
+        if (lastPreviewNotice?.songKey === songKey && lastPreviewNotice.start === start
+            && message && message.text === lastPreviewNotice.text
+            && message.providerId === lastPreviewNotice.providerId) {
+            setStatusMessage(null);
+        }
+        if (lastPreviewNotice?.songKey === songKey && lastPreviewNotice.start === start) {
+            lastPreviewNotice = null;
+        }
+        console.log('[Audio] trial mark corrected to whole track by duration', {
+            songKey, playLength, statedLength: song.durationMs / 1000, src: src.slice(-40),
+        });
+        return;
+    }
     // The 0.5× rule alone misfires when `durationMs` names another version (a 150 s radio
     // edit of a 326 s stated song is 0.46×). No provider trial is longer than ~60 s.
     if (playLength > TRIAL_CLIP_MAX_SECONDS) return;
@@ -93,16 +154,7 @@ export const noteUnmarkedTrialClip = (song: SongResult | null, src: string, play
     if (omni.isPreviewAudioSource(src)) return;
     const reason = whyNotTheSongPlayed(song, src, playLength);
     if (reason === null) return;
-    const songKey = getPlaybackSongKey(song);
-    const start = startOfAskedSong();
-    if (corrected.get(songKey) === start) return;
-    corrected.delete(songKey);
-    corrected.set(songKey, start);
-    while (corrected.size > CORRECTED_LIMIT) {
-        const oldest = corrected.keys().next().value;
-        if (oldest === undefined) break;
-        corrected.delete(oldest);
-    }
+    if (!noteCorrection(songKey, start, 'trial')) return;
     noteConfirmedPlaybackStatus(song, 'premium-required');
     omni.markAudioSourceAsPreview(src);
     console.warn('[Audio] unmarked trial clip corrected', {

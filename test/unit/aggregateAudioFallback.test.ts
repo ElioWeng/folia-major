@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // test/unit/aggregateAudioFallback.test.ts
 // 匿名聚合全曲兜底：匹配（歌名+歌手+版本标记）、整曲判定（大小/码率估时长）、
@@ -8,10 +8,15 @@ import {
     estimateAggregateSeconds,
     findAggregateFullTrack,
     isAggregateWholeSong,
+    resetAggregateDirectRoute,
     scoreAggregateCandidate,
 } from '@/services/onlineMusic/aggregateAudioFallback';
 
 const wanted = { title: '半句再见', artist: '孙燕姿', durationMs: 242_000, album: '半句再见' };
+
+beforeEach(() => {
+    resetAggregateDirectRoute();
+});
 
 afterEach(() => {
     vi.unstubAllGlobals();
@@ -67,6 +72,7 @@ describe('findAggregateFullTrack', () => {
             audioUrl: 'https://m701.music.126.net/x.mp3',
             providerId: 'aggregate-netease',
             matchedSongId: '548556869',
+            bitrateKbps: 320,
         });
         for (const call of fetchMock.mock.calls) {
             expect(String(call[0])).toMatch(/^https:\/\/music-api\.gdstudio\.xyz\/api\.php\?/);
@@ -92,6 +98,42 @@ describe('findAggregateFullTrack', () => {
         expect(fetchMock.mock.calls.some(call => String(call[0]).startsWith('/api/music-data/gd?'))).toBe(true);
     });
 
+    it('takes the first qualified copy instead of waiting for the slowest source', async () => {
+        const calls: string[] = [];
+        let releaseNeteaseSearch = () => {};
+        const neteaseSearch = new Promise<void>(resolve => { releaseNeteaseSearch = resolve; });
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            calls.push(url);
+            if (url.includes('types=search') && url.includes('source=netease')) {
+                await neteaseSearch;
+                return new Response(JSON.stringify([
+                    { id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' },
+                ]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            if (url.includes('types=search')) {
+                return new Response(JSON.stringify([
+                    { id: 'j1', name: '半句再見', artist: ['孫燕姿'], source: 'joox' },
+                ]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({
+                url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const pending = findAggregateFullTrack(wanted);
+        // The JOOX search is already out while the NetEase search is still held:
+        // serially it would only start after NetEase answered and probed.
+        await vi.waitFor(() => {
+            expect(calls.some(call => call.includes('types=search') && call.includes('source=joox'))).toBe(true);
+        });
+        // The JOOX copy is qualified (strict match, whole length) while the
+        // NetEase search is still held: it wins now, not after the slowest
+        // source answers to compare scores among qualified copies.
+        const match = await pending;
+        expect(match?.providerId).toBe('aggregate-joox');
+        releaseNeteaseSearch();
+    });
+
     it('returns null when the probed address is only a trial', async () => {
         vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
             url.includes('types=search')
@@ -100,5 +142,74 @@ describe('findAggregateFullTrack', () => {
         ), { status: 200, headers: { 'content-type': 'application/json' } })));
 
         await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
+    });
+
+    it('probes at most three candidates per source', async () => {
+        const probeIds: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.includes('types=search') && url.includes('source=netease')) {
+                return new Response(JSON.stringify([1, 2, 3, 4].map(n => ({
+                    id: `n${n}`, name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease',
+                }))), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            if (url.includes('types=search')) {
+                return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            probeIds.push(new URLSearchParams(url.split('?')[1]).get('id') ?? '');
+            // Only the fourth candidate would measure whole; it is never probed.
+            const whole = url.includes('id=n4');
+            return new Response(JSON.stringify({
+                url: 'https://m701.music.126.net/x.mp3', br: 320,
+                size: whole ? 9_701_921 : 1_200_000,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
+        expect(probeIds).toEqual(['n1', 'n2', 'n3']);
+    });
+
+    it('does not poison the direct route with an empty result', async () => {
+        let directSearches = 0;
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const direct = url.startsWith('https://music-api.gdstudio.xyz');
+            if (url.includes('types=search')) {
+                if (direct) directSearches += 1;
+                // First lookup: the direct route answers empty (a valid answer),
+                // the proxy too. Second lookup: the direct route has the song.
+                const found = direct && directSearches > 2 && url.includes('source=netease');
+                return new Response(JSON.stringify(found
+                    ? [{ id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                    : []), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({
+                url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
+        const match = await findAggregateFullTrack(wanted);
+        // The empty answer did not mark the route down: the second lookup went
+        // direct again and found the copy there.
+        expect(match?.providerId).toBe('aggregate-netease');
+        expect(directSearches).toBeGreaterThan(2);
+    });
+
+    it('aborts in-flight requests when the caller cancels, without trying the proxy', async () => {
+        const calls: string[] = [];
+        vi.stubGlobal('fetch', vi.fn((url: string, init?: { signal?: AbortSignal }) => {
+            calls.push(url);
+            return new Promise<Response>((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => {
+                    reject(new DOMException('aborted', 'AbortError'));
+                }, { once: true });
+            });
+        }));
+        const controller = new AbortController();
+        const pending = findAggregateFullTrack(wanted, controller.signal);
+        await vi.waitFor(() => expect(calls.length).toBe(2));
+        controller.abort();
+        await expect(pending).resolves.toBeNull();
+        // No proxy round after the abort: only the two direct searches went out.
+        expect(calls.every(call => call.startsWith('https://music-api.gdstudio.xyz'))).toBe(true);
     });
 });

@@ -657,6 +657,34 @@ describe('the level an audio URL was handed out at', () => {
     });
 });
 
+// Marking an address whole after the fact (the aggregate copy, a duration that
+// proved the whole song) must not invent or downgrade its quality level.
+describe('marking an audio URL whole after the fact', () => {
+    it('keeps an unknown level unknown instead of fabricating standard', () => {
+        const url = 'https://aggregate.test/unknown-level.mp3';
+        omni.markAudioSourceAsWhole(url);
+        expect(omni.isPreviewAudioSource(url)).toBe(false);
+        expect(omni.levelOfAudioSource(url)).toBeUndefined();
+    });
+
+    it('records the aggregate tier it is told', () => {
+        const url = 'https://aggregate.test/320k.mp3';
+        omni.markAudioSourceAsWhole(url, 'high');
+        expect(omni.levelOfAudioSource(url)).toBe('high');
+    });
+
+    it('never downgrades a recorded lossless level', async () => {
+        const url = 'https://aggregate.test/lossless.mp3';
+        omni.markAudioSourceAsWhole(url, 'lossless');
+        omni.markAudioSourceAsPreview(url);
+        expect(omni.isPreviewAudioSource(url)).toBe(true);
+        expect(omni.levelOfAudioSource(url)).toBe('lossless');
+        omni.markAudioSourceAsWhole(url, 'high');
+        expect(omni.isPreviewAudioSource(url)).toBe(false);
+        expect(omni.levelOfAudioSource(url)).toBe('lossless');
+    });
+});
+
 // A preview clip may begin somewhere inside its song rather than at its start. Playback reads the
 // start by the URL its deck holds, the same way it reads whether the URL is a clip at all.
 describe('where a preview clip starts in its song', () => {

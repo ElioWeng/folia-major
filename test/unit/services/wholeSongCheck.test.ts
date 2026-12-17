@@ -15,7 +15,7 @@ vi.mock('@/services/onlineMusic/omni', () => ({
     omni: { isPreviewAudioSource: (url: string) => url.includes('trial') },
 }));
 
-const { mayStoreSongAudio, whyNotTheSong, whyNotTheSongPlayed } = await import('@/services/wholeSongCheck');
+const { isProvenWholeSongLength, mayStoreSongAudio, whyNotTheSong, whyNotTheSongPlayed } = await import('@/services/wholeSongCheck');
 
 const song = { id: '1', name: 'Song', durationMs: 200_000 } as unknown as SongResult;
 const src = 'https://cdn.test/song.mp3';
@@ -52,6 +52,10 @@ describe('the two shares', () => {
         [100, true, false, false],
         [179, true, false, false],
         [180, true, true, false],
+        // Past 1.5x the stated length it is some other, longer thing: kept
+        // where there is no copy, never proof enough to write over one.
+        [300, true, true, false],
+        [301, true, false, false],
     ])('a file that plays for %d seconds of 200: a first copy %s, over a copy %s, not the song %s', async (seconds, first, over, notTheSong) => {
         withHeader(seconds);
         const blob = new Blob(['x']);
@@ -60,6 +64,14 @@ describe('the two shares', () => {
         expect((await mayStoreSongAudio(song, src, blob, true)).store).toBe(over);
         expect(Boolean(await whyNotTheSong(song, null, blob))).toBe(notTheSong);
         expect(Boolean(whyNotTheSongPlayed(song, null, seconds))).toBe(notTheSong);
+    });
+
+    it('proves the whole song only between 90% and 150% of the stated length', () => {
+        expect(isProvenWholeSongLength(song, 179)).toBe(false);
+        expect(isProvenWholeSongLength(song, 180)).toBe(true);
+        expect(isProvenWholeSongLength(song, 300)).toBe(true);
+        expect(isProvenWholeSongLength(song, 301)).toBe(false);
+        expect(isProvenWholeSongLength(song, 2000)).toBe(false);
     });
 
     it('takes a whole song for the song where the platform states another version\'s length', async () => {

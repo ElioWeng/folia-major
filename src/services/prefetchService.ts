@@ -535,14 +535,38 @@ const prefetchSong = async (
     analyseForAutomix(song, data.audioUrl);
 };
 
+const AUDIO_QUALITY_RANK: Record<string, number> = {
+    standard: 0, high: 1, ultra: 2, lossless: 3, hires: 4,
+};
+
+/**
+ * Writes a resolved address into the prefetch cache. `guard` is for a lookup
+ * that started earlier and lands late (the aggregate / cross-source rescue):
+ * where the cache meanwhile gained a whole-track address that is newer than
+ * the lookup's start, or of a higher quality tier than the late copy, the
+ * cached entry stands — a late 320k aggregate copy must not overwrite the own
+ * provider's fresh lossless address for the next play. A trial, an expired
+ * address, or an older entry of no better tier is replaced as before.
+ */
 export const updatePrefetchedAudioUrl = (
     song: SongResult,
     audioUrl: string,
     audioQuality: string,
     replayGain?: ReplayGainInfo,
+    guard?: { lookupStartedAtMs: number },
 ): void => {
     const songKey = getPrefetchSongKey(song);
     const existing = prefetchCache.get(songKey);
+    if (guard && existing?.audioUrl && existing.audioUrl !== 'CACHED_IN_DB'
+        && existing.audioUrl !== audioUrl && isUrlValid(existing.audioUrlFetchedAt)
+        && !omni.isPreviewAudioSource(existing.audioUrl)) {
+        const existingRank = AUDIO_QUALITY_RANK[existing.audioUrlQuality ?? ''] ?? -1;
+        const incomingRank = AUDIO_QUALITY_RANK[audioQuality] ?? -1;
+        if (existing.audioUrlFetchedAt > guard.lookupStartedAtMs || existingRank > incomingRank) {
+            console.log(`[Prefetch] Keeping the cached whole address for ${song.name}; a late copy does not overwrite a newer or higher-quality one`);
+            return;
+        }
+    }
 
     const nextData: PrefetchedSongData = {
         songKey,

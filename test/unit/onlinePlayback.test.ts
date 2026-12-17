@@ -11,8 +11,9 @@ const loadLyricsStateMock = vi.hoisted(() => vi.fn());
 const saveLyricsStateMock = vi.hoisted(() => vi.fn());
 const isUrlValidMock = vi.hoisted(() => vi.fn(() => true));
 const isPreviewAudioSourceMock: Mock<(url: string) => boolean> = vi.hoisted(() => vi.fn(() => false));
+const markAudioSourceAsWholeMock = vi.hoisted(() => vi.fn());
 const rescueMock = vi.hoisted(() => vi.fn(async (): Promise<CrossSourceAudioMatch | null> => null));
-const aggregateMock = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
+const aggregateMock = vi.hoisted(() => vi.fn(async (_input?: unknown, _signal?: AbortSignal): Promise<unknown> => null));
 const updatePrefetchedAudioUrlMock = vi.hoisted(() => vi.fn());
 const lyricSettings = vi.hoisted(() => ({
     autoUseBestLyric: true,
@@ -33,6 +34,7 @@ vi.mock('@/services/onlineMusic/omni', () => ({
         getAlternateArtistName: otherArtistNameMock,
         resolveAudioQuality: (_providerId: string, preference: string) => preference,
         isPreviewAudioSource: isPreviewAudioSourceMock,
+        markAudioSourceAsWhole: markAudioSourceAsWholeMock,
         prefersOwnWordByWordLyrics: prefersOwnWordByWordMock,
     },
 }));
@@ -89,6 +91,7 @@ import { markOnlineLyricsPureMusic } from '@/utils/onlineLyricsState';
 import type { SongResult } from '@/types';
 import { OnlineProviderError } from '@/types/onlineMusic';
 import { useOnlineProviderAccountStore } from '@/stores/useOnlineProviderAccountStore';
+import { clearConfirmedPlaybackStatuses, noteConfirmedPlaybackStatus } from '@/services/onlineMusic/confirmedPlaybackStatus';
 import { resetOnlineRequestCooldowns } from '@/services/onlineMusic/failure/onlineRequestCooldown';
 import { OnlineRequestTimeout } from '@/services/onlineMusic/failure/onlineRequestLimit';
 import { clearCachedSongAudioDistrust, distrustCachedSongAudio } from '@/services/playbackRecovery/mediaCacheGuard';
@@ -260,7 +263,7 @@ describe('trial-to-full rescue', () => {
         // found is written to the prefetch cache, for the next play.
         await vi.waitFor(() => {
             expect(rescueMock).toHaveBeenCalledWith(song, 'high');
-            expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 });
+            expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 }, { lookupStartedAtMs: expect.any(Number) });
         });
         // The rescue is on the record, so a trial that plays is distinguishable afterwards.
         expect(log.mock.calls.some(call => String(call[0]).includes('Trial-to-full rescue found a whole copy') && String(call[0]).includes('qq'))).toBe(true);
@@ -358,7 +361,7 @@ describe('trial-to-full rescue', () => {
         expect(result).toEqual({ kind: 'ok', audioSrc: trialUrl, preview: true });
         expect(sourceMock).not.toHaveBeenCalled();
         await vi.waitFor(() => {
-            expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 });
+            expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(song, fullUrl, 'high', { trackGain: -5 }, { lookupStartedAtMs: expect.any(Number) });
         });
     });
 
@@ -896,6 +899,12 @@ describe('aggregate anonymous fallback', () => {
         matchedSongId: 'agg-1',
         score: 100,
         estimatedSeconds: 242,
+        bitrateKbps: 320,
+    };
+    const aggSong: SongResult = {
+        ...song,
+        artists: [{ id: 'artist', name: 'Artist' }],
+        durationMs: 242_000,
     };
 
     beforeEach(() => {
@@ -905,31 +914,237 @@ describe('aggregate anonymous fallback', () => {
         isPreviewAudioSourceMock.mockImplementation((url: string) => url === 'https://audio.test/trial.mp3');
         rescueMock.mockResolvedValue(null);
         aggregateMock.mockResolvedValue(aggregateMatch);
+        clearConfirmedPlaybackStatuses();
         resetOnlineRequestCooldowns();
         useOnlineProviderAccountStore.setState({ accounts: {} });
     });
 
     it('plays the aggregate whole copy instead of a trial, labelled as rescued', async () => {
         sourceMock.mockResolvedValue({ url: 'https://audio.test/trial.mp3', fetchedAt: 1, quality: 'high', preview: true });
-        const result = await loadOnlineSongAudioSource(song, 'high', null);
+        const result = await loadOnlineSongAudioSource(aggSong, 'high', null);
         expect(result).toEqual({
             kind: 'ok',
             audioSrc: aggregateMatch.audioUrl,
             preview: false,
             rescuedFrom: { providerId: 'aggregate-netease', matchedSongId: 'agg-1', score: 100 },
         });
+        // The aggregate address is noted whole, so no preview mark can linger on it.
+        expect(markAudioSourceAsWholeMock).toHaveBeenCalledWith(aggregateMatch.audioUrl, 'high');
+        // Written at the aggregate copy's own tier, guarded against overwriting
+        // a newer or higher-quality cached whole address.
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(
+            aggSong, aggregateMatch.audioUrl, 'high', undefined,
+            { lookupStartedAtMs: expect.any(Number) },
+        );
     });
 
     it('plays the aggregate whole copy when the provider gives no address', async () => {
         sourceMock.mockResolvedValue(null);
-        const result = await loadOnlineSongAudioSource(song, 'high', null);
+        const result = await loadOnlineSongAudioSource(aggSong, 'high', null);
         expect(result).toMatchObject({ kind: 'ok', audioSrc: aggregateMatch.audioUrl, preview: false });
     });
 
-    it('does not ask the aggregate for a whole track from the own provider', async () => {
+    it('starts the aggregate lookup in parallel with the own provider request', async () => {
+        let releaseOwn = () => {};
+        sourceMock.mockReturnValue(new Promise(resolve => {
+            releaseOwn = () => resolve({ url: 'https://audio.test/trial.mp3', fetchedAt: 1, quality: 'high', preview: true });
+        }));
+        const pending = loadOnlineSongAudioSource(aggSong, 'high', null);
+        // Both are out before either answers: serially the aggregate would only
+        // start after the own trial verdict landed.
+        await vi.waitFor(() => {
+            expect(sourceMock).toHaveBeenCalled();
+            expect(aggregateMock).toHaveBeenCalled();
+        });
+        releaseOwn();
+        await expect(pending).resolves.toMatchObject({ kind: 'ok', audioSrc: aggregateMatch.audioUrl, preview: false });
+    });
+
+    it('never takes the aggregate copy over a whole track from the own provider', async () => {
+        // A signed-in member's whole track: the lookup may run in parallel, but
+        // the own source is what plays and what is prefetched.
+        useOnlineProviderAccountStore.getState().updateAccount('kugou', { status: 'authenticated' });
         sourceMock.mockResolvedValue({ url: 'https://audio.test/full.mp3', fetchedAt: 1, quality: 'high' });
-        const result = await loadOnlineSongAudioSource(song, 'high', null);
+        const result = await loadOnlineSongAudioSource(aggSong, 'high', null);
         expect(result).toMatchObject({ kind: 'ok', audioSrc: 'https://audio.test/full.mp3' });
-        expect(aggregateMock).not.toHaveBeenCalled();
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledTimes(1);
+        expect(updatePrefetchedAudioUrlMock).toHaveBeenCalledWith(aggSong, 'https://audio.test/full.mp3', 'high', undefined);
+        expect(markAudioSourceAsWholeMock).not.toHaveBeenCalled();
+    });
+
+    it('starts the aggregate copy when a likely-trial own provider does not answer within the grace', async () => {
+        vi.useFakeTimers();
+        try {
+            useOnlineProviderAccountStore.getState().updateAccount('kugou', { status: 'anonymous' });
+            // Explicitly signed out and a trial actually suspected (a confirmed
+            // premium verdict): the only conditions an early take may run under.
+            noteConfirmedPlaybackStatus(aggSong, 'premium-required');
+            sourceMock.mockReturnValue(new Promise(() => {}));
+            const pending = loadOnlineSongAudioSource(aggSong, 'high', null);
+            await vi.advanceTimersByTimeAsync(4_000);
+            await expect(pending).resolves.toMatchObject({
+                kind: 'ok', audioSrc: aggregateMatch.audioUrl, preview: false,
+            });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('plays the trial past the wait cap and aborts the lookup instead of writing late', async () => {
+        vi.useFakeTimers();
+        try {
+            let releaseAggregate = () => {};
+            let aggregateSignal: AbortSignal | undefined;
+            aggregateMock.mockImplementation((_input: unknown, signal?: AbortSignal) => {
+                aggregateSignal = signal;
+                return new Promise(resolve => {
+                    releaseAggregate = () => resolve(aggregateMatch);
+                });
+            });
+            sourceMock.mockResolvedValue({ url: 'https://audio.test/trial.mp3', fetchedAt: 1, quality: 'high', preview: true });
+            const pending = loadOnlineSongAudioSource(aggSong, 'high', null);
+            await vi.advanceTimersByTimeAsync(8_000);
+            // The trial stands for this play: it never sounds, then jumps.
+            await expect(pending).resolves.toEqual({
+                kind: 'ok', audioSrc: 'https://audio.test/trial.mp3', preview: true,
+            });
+            // Past the cap the lookup is aborted, not left running to write a
+            // late copy over whatever the cache gained meanwhile.
+            expect(aggregateSignal?.aborted).toBe(true);
+            releaseAggregate();
+            await vi.advanceTimersByTimeAsync(0);
+            expect(updatePrefetchedAudioUrlMock).not.toHaveBeenCalledWith(
+                aggSong, aggregateMatch.audioUrl, expect.anything(), expect.anything(), expect.anything(),
+            );
+            expect(markAudioSourceAsWholeMock).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('never speculates or early-takes for a signed-in account, however premium the song', async () => {
+        vi.useFakeTimers();
+        try {
+            useOnlineProviderAccountStore.getState().updateAccount('kugou', { status: 'authenticated' });
+            noteConfirmedPlaybackStatus(aggSong, 'premium-required');
+            let releaseOwn = () => {};
+            sourceMock.mockReturnValue(new Promise(resolve => {
+                releaseOwn = () => resolve({ url: 'https://audio.test/full.mp3', fetchedAt: 1, quality: 'lossless' });
+            }));
+            const pending = loadOnlineSongAudioSource(aggSong, 'lossless', null);
+            await vi.advanceTimersByTimeAsync(10_000);
+            // No speculative lookup, no early take: the member's own answer,
+            // however slow, is the one that plays.
+            expect(aggregateMock).not.toHaveBeenCalled();
+            releaseOwn();
+            await expect(pending).resolves.toMatchObject({ kind: 'ok', audioSrc: 'https://audio.test/full.mp3' });
+            expect(aggregateMock).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('never early-takes over a confirmed whole track, but still rescues a trial verdict', async () => {
+        vi.useFakeTimers();
+        try {
+            useOnlineProviderAccountStore.getState().updateAccount('kugou', { status: 'anonymous' });
+            noteConfirmedPlaybackStatus(aggSong, 'free-full');
+            let releaseOwn = () => {};
+            sourceMock.mockReturnValue(new Promise(resolve => {
+                releaseOwn = () => resolve({ url: 'https://audio.test/trial.mp3', fetchedAt: 1, quality: 'high', preview: true });
+            }));
+            const pending = loadOnlineSongAudioSource(aggSong, 'high', null);
+            await vi.advanceTimersByTimeAsync(10_000);
+            // Known whole: no speculation, and the ready aggregate copy does
+            // not start over the slow own provider.
+            expect(aggregateMock).not.toHaveBeenCalled();
+            releaseOwn();
+            // The verdict turned out to be a trial after all: the rescue runs
+            // then, and the aggregate copy plays.
+            await expect(pending).resolves.toMatchObject({ kind: 'ok', audioSrc: aggregateMatch.audioUrl });
+            expect(aggregateMock).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('aborts the aggregate lookup the moment the own whole track wins', async () => {
+        useOnlineProviderAccountStore.getState().updateAccount('kugou', { status: 'anonymous' });
+        noteConfirmedPlaybackStatus(aggSong, 'premium-required');
+        let aggregateSignal: AbortSignal | undefined;
+        aggregateMock.mockImplementation((_input: unknown, signal?: AbortSignal) => {
+            aggregateSignal = signal;
+            return new Promise(() => {});
+        });
+        sourceMock.mockResolvedValue({ url: 'https://audio.test/full.mp3', fetchedAt: 1, quality: 'high' });
+        const result = await loadOnlineSongAudioSource(aggSong, 'high', null);
+        expect(result).toMatchObject({ kind: 'ok', audioSrc: 'https://audio.test/full.mp3' });
+        expect(aggregateSignal?.aborted).toBe(true);
+    });
+
+    it('aborts the aggregate lookup when the song changes under it', async () => {
+        vi.useFakeTimers();
+        try {
+            let current = true;
+            let aggregateSignal: AbortSignal | undefined;
+            aggregateMock.mockImplementation((_input: unknown, signal?: AbortSignal) => {
+                aggregateSignal = signal;
+                return new Promise(() => {});
+            });
+            let releaseOwn = () => {};
+            sourceMock.mockReturnValue(new Promise(resolve => {
+                releaseOwn = () => resolve({ url: 'https://audio.test/full.mp3', fetchedAt: 1, quality: 'high' });
+            }));
+            const pending = loadOnlineSongAudioSource(aggSong, 'high', null, { isCurrent: () => current });
+            await vi.advanceTimersByTimeAsync(0);
+            expect(aggregateMock).toHaveBeenCalled();
+            current = false;
+            await vi.advanceTimersByTimeAsync(500);
+            expect(aggregateSignal?.aborted).toBe(true);
+            releaseOwn();
+            await pending;
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('does not take the aggregate copy during a retry wait, and the retry gets a fresh grace', async () => {
+        vi.useFakeTimers();
+        try {
+            useOnlineProviderAccountStore.getState().updateAccount('kugou', { status: 'anonymous' });
+            noteConfirmedPlaybackStatus(aggSong, 'premium-required');
+            let releaseAggregate = () => {};
+            aggregateMock.mockReturnValue(new Promise(resolve => {
+                releaseAggregate = () => resolve(aggregateMatch);
+            }));
+            let releaseOwnRetry = () => {};
+            sourceMock
+                .mockRejectedValueOnce(new OnlineProviderError('network', 'offline', 'kugou'))
+                .mockReturnValueOnce(new Promise(resolve => {
+                    releaseOwnRetry = () => resolve({ url: 'https://audio.test/full.mp3', fetchedAt: 1, quality: 'high' });
+                }));
+            let releaseSleep = () => {};
+            const sleep = vi.fn(() => new Promise<void>(resolve => { releaseSleep = resolve; }));
+            const pending = loadOnlineSongAudioSource(aggSong, 'high', null, {
+                retry: { isCurrent: () => true, sleep },
+            });
+            await vi.advanceTimersByTimeAsync(0);
+            expect(sleep).toHaveBeenCalledWith(1000);
+            // The aggregate copy lands during the retry wait and the first
+            // attempt's grace runs out: still no take, no cache write. The own
+            // failure was transient, not a trial verdict.
+            releaseAggregate();
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(updatePrefetchedAudioUrlMock).not.toHaveBeenCalled();
+            expect(markAudioSourceAsWholeMock).not.toHaveBeenCalled();
+            // The retry attempt gets its own full grace before any early take.
+            releaseSleep();
+            await vi.advanceTimersByTimeAsync(3_999);
+            expect(updatePrefetchedAudioUrlMock).not.toHaveBeenCalled();
+            releaseOwnRetry();
+            await expect(pending).resolves.toMatchObject({ kind: 'ok', audioSrc: 'https://audio.test/full.mp3' });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

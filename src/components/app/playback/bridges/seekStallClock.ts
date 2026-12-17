@@ -50,7 +50,20 @@
 // the whole time would settle early - bounded by the stall, where the freeze and
 // the permanent lag it replaced were not. The expiry likewise settles on that
 // measured drift when an observation shows data in hand, not on the raw advance.
-//
+// The buffered edge is the remaining hole in that proof: a `waiting` that lands
+// after `seeked` clears the buffered-since-seeked mark, and a rebuffer never had
+// one, so at the edge (nothing, or under the epsilon, buffered ahead) neither
+// proof could start - the anchor froze the lyrics until the expiry, which then
+// recorded the real playback as drift and left them behind for good. A position
+// inside a buffered range with current data, advancing, is sounding by the same
+// reasoning as the buffered-since-seeked proof, so it starts the same candidate,
+// with the drift measured up to that first inside reading. A silent advance runs
+// with nothing buffered at the position, so it still starts no candidate. An
+// edge candidate must also show the buffer extending while it confirms — the
+// buffered end moving forward, or the amount ahead holding up as the position
+// advances, which is the same fact read the other way. A static buffered end
+// with the clock running through it is the silent advance wearing the edge's
+// clothes, and confirms nothing.
 // A pending anchor also cannot hold forever. It expires after
 // PENDING_TIMEOUT_MS of wall time, or once the element clock has advanced
 // MAX_DRIFT_SEC past the anchor, whichever comes first, settling with the
@@ -138,7 +151,17 @@ export const createSeekStallClock = (): SeekStallClock => {
          * Playback apparently resumed without `playing`: the drift to settle with (the
          * advance up to where data was in hand), and where the confirmation started.
          */
-        resumeCandidate: { driftAdvanceSec: number; startAdvanceSec: number; sinceMs: number } | null;
+        resumeCandidate: {
+            driftAdvanceSec: number;
+            startAdvanceSec: number;
+            sinceMs: number;
+            /** Started at the buffered edge: confirmation needs the buffer to extend (header). */
+            edgeStarted: boolean;
+            startBufferedEndSec: number | null;
+            startBufferedAheadSec: number;
+            latestBufferedEndSec: number | null;
+            latestBufferedAheadSec: number;
+        } | null;
     }
     let pendingAnchor: PendingAnchor | null = null;
     let lastRawSec: number | null = null;
@@ -262,6 +285,19 @@ export const createSeekStallClock = (): SeekStallClock => {
                         pendingAnchor.seekedInsideBuffer = false;
                     }
                     if (pendingAnchor.resumeCandidate === null) {
+                        const anchor = pendingAnchor;
+                        const startCandidate = (driftAdvanceSec: number, sinceMs: number) => {
+                            anchor.resumeCandidate = {
+                                driftAdvanceSec,
+                                startAdvanceSec: driftAdvanceSec,
+                                sinceMs,
+                                edgeStarted: bufferedAheadSec <= BUFFERED_AHEAD_EPSILON_SEC,
+                                startBufferedEndSec: observation.bufferedEndSec ?? null,
+                                startBufferedAheadSec: bufferedAheadSec,
+                                latestBufferedEndSec: observation.bufferedEndSec ?? null,
+                                latestBufferedAheadSec: bufferedAheadSec,
+                            };
+                        };
                         if (pendingAnchor.seekedInsideBuffer && insideBuffer
                             && (observation.readyState ?? 0) >= READY_CURRENT_DATA
                             && pendingAnchor.seekedAdvanceSec !== null) {
@@ -269,27 +305,41 @@ export const createSeekStallClock = (): SeekStallClock => {
                             // so the drift is only the advance up to `seeked`. At the
                             // buffered edge this holds while the download extends the
                             // range ahead of the position, however little is ahead.
-                            pendingAnchor.resumeCandidate = {
-                                driftAdvanceSec: pendingAnchor.seekedAdvanceSec,
-                                startAdvanceSec: pendingAnchor.seekedAdvanceSec,
-                                sinceMs: pendingAnchor.seekedAtMs,
-                            };
-                        } else if (dataInHand) {
+                            startCandidate(pendingAnchor.seekedAdvanceSec, pendingAnchor.seekedAtMs);
+                        } else if (dataInHand
+                            || (insideBuffer
+                                && (observation.readyState ?? 0) >= READY_CURRENT_DATA)) {
                             // Data arrived ahead of the position after the silence (or was
                             // there at a rebuffer): sounding from here at the earliest,
-                            // so the advance up to this reading is the silent part.
-                            pendingAnchor.resumeCandidate = {
-                                driftAdvanceSec: advanceSec,
-                                startAdvanceSec: advanceSec,
-                                sinceMs: nowMs,
-                            };
+                            // so the advance up to this reading is the silent part. The
+                            // inside-buffer arm is the buffered edge: a `waiting` after
+                            // `seeked` cleared the mark above and a rebuffer never had
+                            // one, and with under the epsilon ahead the data-in-hand
+                            // proof could never start (see header).
+                            startCandidate(advanceSec, nowMs);
                         }
                     }
                     const candidate = pendingAnchor.resumeCandidate;
-                    if (candidate !== null
-                        && advanceSec - candidate.startAdvanceSec >= RESUME_CONFIRM_SEC
-                        && nowMs - candidate.sinceMs >= RESUME_CONFIRM_MS) {
-                        settleWithAdvance(timeSec, candidate.driftAdvanceSec);
+                    if (candidate !== null) {
+                        candidate.latestBufferedEndSec = observation.bufferedEndSec ?? candidate.latestBufferedEndSec;
+                        candidate.latestBufferedAheadSec = bufferedAheadSec;
+                        // The edge proof needs the buffer extending under the advance:
+                        // its end moved forward, or what is ahead held up while the
+                        // position moved (only a moving end can do that). A static
+                        // end confirms nothing, however far the clock ran.
+                        const bufferExtended = !candidate.edgeStarted
+                            || (candidate.startBufferedEndSec !== null
+                                && candidate.latestBufferedEndSec !== null
+                                && candidate.latestBufferedEndSec
+                                    > candidate.startBufferedEndSec + BUFFERED_AHEAD_EPSILON_SEC)
+                            || (candidate.startBufferedEndSec === null
+                                && candidate.latestBufferedAheadSec
+                                    >= candidate.startBufferedAheadSec - DRIFT_EPSILON_SEC);
+                        if (bufferExtended
+                            && advanceSec - candidate.startAdvanceSec >= RESUME_CONFIRM_SEC
+                            && nowMs - candidate.sinceMs >= RESUME_CONFIRM_MS) {
+                            settleWithAdvance(timeSec, candidate.driftAdvanceSec);
+                        }
                     }
                 }
             }

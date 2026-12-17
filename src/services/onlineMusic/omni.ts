@@ -132,7 +132,10 @@ const audioQualityFor = (providerId: OmniProviderId, preference: AudioQualityPre
 // pass, or its own request). In memory and bounded; a URL that has dropped out is of an unknown
 // level and not known to be a clip.
 const AUDIO_SOURCE_LEVEL_LIMIT = 200;
-type HandedOutAudioSource = { level: AudioQualityPreference; preview: boolean; clipStartMs?: number };
+// `level` is absent where it is genuinely unknown (an address noted whole or as a
+// clip after the fact, with no handed-out record): inventing 'standard' there
+// would file a possibly-lossless copy under the lowest tier in the media cache.
+type HandedOutAudioSource = { level?: AudioQualityPreference; preview: boolean; clipStartMs?: number };
 const audioSourceLevels = new Map<string, HandedOutAudioSource>();
 let audioSourceMetadataVersion = 0;
 // One spelling per URL: the form playback holds (`toSafePlaybackUrl`), written as the URL parser
@@ -1428,9 +1431,30 @@ export const omni = {
     markAudioSourceAsPreview(url: string): void {
         const recorded = audioSourceLevels.get(audioSourceLevelKey(url));
         noteAudioSourceLevel(url, {
-            level: recorded?.level ?? 'standard',
+            ...(recorded?.level ? { level: recorded.level } : {}),
             preview: true,
             ...(recorded?.clipStartMs !== undefined ? { clipStartMs: recorded.clipStartMs } : {}),
+        });
+    },
+
+    // Marks a URL as a whole track, after the fact: the aggregate fallback's
+    // address (which bypasses getAudioSource, so nothing noted it), or an
+    // address noted as a trial whose element duration proved it is the whole
+    // song (previewNotice.ts). The level is the higher of the recorded one and
+    // `knownLevel` (the aggregate's, from its bitrate): marking whole must
+    // never downgrade a lossless record to a fabricated 'standard', and where
+    // neither is known the level stays unknown. The preview flag and any clip
+    // start go, so the player's preview mark, no-loop and no-cache guards all
+    // stop treating it as a clip.
+    markAudioSourceAsWhole(url: string, knownLevel?: AudioQualityPreference): void {
+        const recorded = audioSourceLevels.get(audioSourceLevelKey(url));
+        const level = [recorded?.level, knownLevel]
+            .filter((candidate): candidate is AudioQualityPreference => candidate !== undefined)
+            .sort((a, b) => AUDIO_QUALITY_LEVELS.indexOf(b) - AUDIO_QUALITY_LEVELS.indexOf(a))
+            .at(0);
+        noteAudioSourceLevel(url, {
+            ...(level ? { level } : {}),
+            preview: false,
         });
     },
 

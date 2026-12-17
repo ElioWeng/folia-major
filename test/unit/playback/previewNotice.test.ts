@@ -9,11 +9,14 @@ import type { SongResult } from '@/types';
 // a new song is being set up, is not the new song's start.
 
 const markedPreviews = vi.hoisted(() => new Set<string>());
+const markedWholes = vi.hoisted(() => new Set<string>());
 vi.mock('@/services/onlineMusic/omni', () => ({
     omni: {
-        isPreviewAudioSource: (url: string) => url.includes('trial') || markedPreviews.has(url),
+        isPreviewAudioSource: (url: string) => !markedWholes.has(url)
+            && (url.includes('trial') || markedPreviews.has(url)),
         previewNoticeKey: () => 'status.songPreviewOnly',
-        markAudioSourceAsPreview: (url: string) => { markedPreviews.add(url); },
+        markAudioSourceAsPreview: (url: string) => { markedPreviews.add(url); markedWholes.delete(url); },
+        markAudioSourceAsWhole: (url: string) => { markedWholes.add(url); markedPreviews.delete(url); },
     },
 }));
 
@@ -111,7 +114,7 @@ describe('notePreviewPlaying', () => {
 });
 
 describe('noteUnmarkedTrialClip', () => {
-    beforeEach(() => { setStatusMessage(null); markedPreviews.clear(); });
+    beforeEach(() => { setStatusMessage(null); markedPreviews.clear(); markedWholes.clear(); });
     const qqSongOf = (id: string, durationMs?: number) => ({
         ...songOf(id), durationMs,
         sourceRef: { kind: 'online', providerId: 'qq', mediaId: id },
@@ -166,10 +169,89 @@ describe('noteUnmarkedTrialClip', () => {
         expect(confirmedPlaybackStatusOf(song)).toBeNull();
     });
 
+    it('takes the trial mark back when the duration later proves the whole song', () => {
+        // The phone report: the trial first reports its segment length (36 s of
+        // a 242 s song), then the whole file's length (242 s) as more arrives,
+        // and the player kept calling the whole track a trial.
+        const song = { ...songOf('w1'), durationMs: 242_000 } as SongResult;
+        const url = clipOf('w1');
+        play(song, url);
+        expect(told()).toMatchObject({ text: 'status.songPreviewOnly' });
+        setStatusMessage({ type: 'info', text: 'status.songPreviewOnly', providerId: 'netease' });
+
+        noteUnmarkedTrialClip(song, url, 36);
+        expect(confirmedPlaybackStatusOf(song)).toBeNull();
+        expect(useStatusMessageStore.getState().message).not.toBeNull();
+
+        noteUnmarkedTrialClip(song, url, 242);
+        expect(confirmedPlaybackStatusOf(song)).toBe('free-full');
+        // The preview toast is taken back down, and playing says nothing more.
+        expect(useStatusMessageStore.getState().message).toBeNull();
+        notePreviewPlaying(url, t);
+        expect(told()).toBeNull();
+    });
+
     it('does not correct a 20s file of a 40s song', () => {
         const song = qqSongOf('q6', 40_000);
         play(song, wholeOf('q6'));
         noteUnmarkedTrialClip(song, wholeOf('q6'), 20);
         expect(confirmedPlaybackStatusOf(song)).toBeNull();
+    });
+
+    it('follows the duration both ways: marked trial, then whole, then trial again', () => {
+        // First the segment length marks an unmarked address a trial; then the
+        // whole length takes the mark back; then a short length marks it again.
+        // A shared once-per-start correction record blocked the second step.
+        const song = { ...songOf('r1'), durationMs: 242_000 } as SongResult;
+        const url = wholeOf('r1');
+        play(song, url);
+
+        noteUnmarkedTrialClip(song, url, 36);
+        expect(confirmedPlaybackStatusOf(song)).toBe('premium-required');
+        notePreviewPlaying(url, t);
+        expect(told()).toMatchObject({ text: 'status.songPreviewOnly' });
+        setStatusMessage({ type: 'info', text: 'status.songPreviewOnly', providerId: 'netease' });
+
+        noteUnmarkedTrialClip(song, url, 242);
+        expect(confirmedPlaybackStatusOf(song)).toBe('free-full');
+        expect(useStatusMessageStore.getState().message).toBeNull();
+
+        noteUnmarkedTrialClip(song, url, 36);
+        expect(confirmedPlaybackStatusOf(song)).toBe('premium-required');
+        // And the listener is told again: the earlier notice was taken back.
+        notePreviewPlaying(url, t);
+        expect(told()).toMatchObject({ text: 'status.songPreviewOnly' });
+    });
+
+    it('does not take the trial mark back for a length far past the song', () => {
+        const song = { ...songOf('r2'), durationMs: 242_000 } as SongResult;
+        const url = clipOf('r2');
+        play(song, url);
+        told();
+        // 500 s is not this 242 s song whole; it is some other, longer thing.
+        noteUnmarkedTrialClip(song, url, 500);
+        expect(confirmedPlaybackStatusOf(song)).toBeNull();
+    });
+
+    it('ignores a correction for a superseded song or a different address', () => {
+        const stale = { ...songOf('r3'), durationMs: 242_000 } as SongResult;
+        const staleUrl = clipOf('r3');
+        play(stale, staleUrl);
+        told();
+
+        const current = { ...songOf('r4'), durationMs: 242_000 } as SongResult;
+        const currentUrl = wholeOf('r4');
+        play(current, currentUrl);
+        // A toast with the same text, but not the stale song's notice.
+        setStatusMessage({ type: 'info', text: 'status.songPreviewOnly', providerId: 'netease' });
+
+        noteUnmarkedTrialClip(stale, staleUrl, 242);
+        expect(confirmedPlaybackStatusOf(stale)).toBeNull();
+        expect(useStatusMessageStore.getState().message).not.toBeNull();
+
+        // Right song, wrong address: also not this play's correction.
+        noteUnmarkedTrialClip(current, clipOf('r4'), 242);
+        expect(confirmedPlaybackStatusOf(current)).toBeNull();
+        expect(useStatusMessageStore.getState().message).not.toBeNull();
     });
 });

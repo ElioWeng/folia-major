@@ -11,7 +11,9 @@ import { settlesOnOwnWordTiming } from '../utils/lyrics/ownWordTiming';
 import { createSafeObjectUrl } from '../utils/blobGuards';
 import type { AudioQualityPreference, MediaId, OmniProviderId, OnlineFailureStage, ProviderAudioSource } from '../types/onlineMusic';
 import { decideTrialToFullRescue, type CrossSourceAudioMatch } from './onlineMusic/crossSourceAudioMatch';
-import { findAggregateFullTrack } from './onlineMusic/aggregateAudioFallback';
+import { findAggregateFullTrack, type AggregateFallbackMatch } from './onlineMusic/aggregateAudioFallback';
+import { confirmedPlaybackStatusOf } from './onlineMusic/confirmedPlaybackStatus';
+import { getPlaybackStatus } from './onlineMusic/songAvailability';
 import { OnlineProviderError } from '../types/onlineMusic';
 import { getTitlePrefixArtist } from '../utils/lyrics/searchQuery';
 import { omni } from './onlineMusic/omni';
@@ -140,6 +142,7 @@ export async function loadOnlineSongAudioSource(
     const rescueTrialToFull = async (): Promise<OnlineAudioSourceResult | null> => {
         if (options.allowCrossSourceRescue === false) return null;
         if (options.isCurrent && !options.isCurrent()) return null;
+        const lookupStartedAtMs = Date.now();
         let match: CrossSourceAudioMatch | null;
         try {
             match = await decideTrialToFullRescue(song, audioQuality);
@@ -156,7 +159,7 @@ export async function loadOnlineSongAudioSource(
         }
         if (options.isCurrent && !options.isCurrent()) return null;
         console.log(`[OnlinePlayback] Trial-to-full rescue found a whole copy of "${song.name}" from ${match.providerId} (score ${match.score}); saved for the next play`);
-        updatePrefetchedAudioUrl(song, match.audioUrl, audioQuality, match.replayGain);
+        updatePrefetchedAudioUrl(song, match.audioUrl, audioQuality, match.replayGain, { lookupStartedAtMs });
         return {
             kind: 'ok',
             audioSrc: match.audioUrl,
@@ -183,33 +186,139 @@ export async function loadOnlineSongAudioSource(
     // The anonymous aggregate fallback (aggregateAudioFallback.ts): a public
     // catalogue answers a whole-track address with no account at all, so a
     // membership song that only trials (or has no address) here can still play
-    // whole on this play, not just the next one. Unlike the cross-provider rescue
-    // above it is one fast search+probe, so it is awaited — but capped: past the
-    // cap the trial (or the failure) stands and the cross-provider rescue still
-    // runs behind it. A signed-in member's whole track never reaches here: this
-    // only runs where the own provider gave a trial or nothing.
-    const AGGREGATE_RESCUE_CAP_MS = 12_000;
-    const rescueViaAggregate = async (): Promise<OnlineAudioSourceResult | null> => {
-        if (options.allowCrossSourceRescue === false) return null;
-        if (options.isCurrent && !options.isCurrent()) return null;
-        const metadata = getProviderSongMetadata(song);
-        if (metadata.durationMs <= 0) return null;
-        const match = await Promise.race([
-            findAggregateFullTrack({
-                title: song.name,
-                artist: metadata.artists.map(artist => artist.name).join(', '),
-                durationMs: metadata.durationMs,
-                album: metadata.album.name || undefined,
-            }).catch((error: unknown) => {
-                console.warn('[OnlinePlayback] Aggregate fallback failed; keeping the original route', error);
-                return null;
-            }),
-            new Promise<null>(resolve => { globalThis.setTimeout(() => resolve(null), AGGREGATE_RESCUE_CAP_MS); }),
-        ]);
-        if (!match) return null;
-        if (options.isCurrent && !options.isCurrent()) return null;
-        console.log(`[OnlinePlayback] Aggregate fallback found a whole copy of "${song.name}" from ${match.providerId} (score ${match.score})`);
-        updatePrefetchedAudioUrl(song, match.audioUrl, audioQuality, undefined);
+    // whole on this play, not just the next one.
+    //
+    // The lookup may start in parallel with the own provider's address request,
+    // not after it: serially, a slow own answer plus the aggregate search and
+    // probe stacked up to tens of seconds of silence before a trial even
+    // sounded (reported 2026-12-17, ~35 s on a phone). Speculation is kept
+    // narrow, though: never where this session already knows the own provider
+    // gives the whole track, never for a signed-in account (a member's whole
+    // track must not be raced, and the requests are wasted on it), and never
+    // where a whole prefetched address is about to play. A trial verdict still
+    // starts the lookup then (rescueViaAggregate), for every account.
+    //
+    // The decision stays serial: a whole track from the own provider always
+    // wins, however ready the aggregate copy is. Only a trial, a membership
+    // refusal or no address at all takes the aggregate copy. The one early
+    // take — a ready aggregate copy starting before the own provider answers —
+    // is narrower still: only where the account is explicitly signed out AND
+    // a trial is actually suspected (a preview address in hand, a confirmed
+    // premium verdict, or a provider whose status for a signed-out listener
+    // is premium/preview). A provider's declared default status alone says
+    // nothing about a signed-in member, and a confirmed whole track is
+    // never taken over, so
+    // neither ever qualifies. The grace is measured from the own attempt's
+    // start, so a retry gets its own full grace instead of being robbed the
+    // moment it begins, and no early take runs during a retry wait at all.
+    //
+    // Waiting for the aggregate is capped from when the lookup started, so a
+    // trial never sounds first and then jumps to the whole track: either the
+    // whole copy is in hand within the cap and plays from the start, or the
+    // trial (or the failure) stands for this play. Past the cap the lookup is
+    // aborted, not left running to write a late copy over whatever the cache
+    // gained meanwhile; the same abort fires on a song change and the moment
+    // the own provider's whole track wins.
+    const AGGREGATE_WAIT_CAP_MS = 8_000;
+    const AGGREGATE_EARLY_TAKE_MS = 4_000;
+    const prefetchedUsable = Boolean(
+        prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB'
+        && isUrlValid(prefetched.audioUrlFetchedAt),
+    );
+    const prefetchedPreview = Boolean(
+        prefetchedUsable && prefetched?.audioUrl && omni.isPreviewAudioSource(prefetched.audioUrl),
+    );
+    const prefetchedWhole = prefetchedUsable && !prefetchedPreview;
+    const accounts = useOnlineProviderAccountStore.getState().accounts;
+    const accountStatus = providerId && providerId in accounts
+        ? accounts[providerId].status
+        : undefined;
+    const signedIn = accountStatus === 'authenticated';
+    const confirmedStatus = confirmedPlaybackStatusOf(song);
+    const knownWhole = confirmedStatus === 'free-full' || prefetchedWhole;
+    const playbackStatus = getPlaybackStatus(song);
+    const trialSuspected = prefetchedPreview
+        || confirmedStatus === 'premium-required'
+        || playbackStatus === 'premium-required'
+        || playbackStatus === 'free-preview';
+    const earlyTakeAllowed = !knownWhole && !signedIn
+        && accountStatus === 'anonymous' && trialSuspected;
+    // A preview address in hand is not speculation: the rescue below is about
+    // to ask for it whatever the account is.
+    const speculationAllowed = prefetchedPreview || (!knownWhole && !signedIn);
+
+    let aggregateStartedAtMs: number | null = null;
+    let aggregateLookup: Promise<AggregateFallbackMatch | null> | null = null;
+    let aggregateController: AbortController | null = null;
+    let aggregateWatcher: ReturnType<typeof globalThis.setInterval> | null = null;
+    let aggregateEarlyTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+    let aggregateEarlyTimerResolve: (() => void) | null = null;
+    let aggregateEarlySettle: ((result: OnlineAudioSourceResult | null) => void) | null = null;
+    let aggregateCancelled = false;
+    // Bumped whenever an attempt's early take is settled from outside (own
+    // answer, cancellation, a rescue take): the async early take checks it
+    // after every wait, so a settled take can never land late over a retry
+    // or a verdict that already decided.
+    let aggregateEarlyGeneration = 0;
+    let aggregateCopyWritten = false;
+
+    const clearAggregateTimers = (): void => {
+        if (aggregateWatcher !== null) globalThis.clearInterval(aggregateWatcher);
+        aggregateWatcher = null;
+        if (aggregateEarlyTimer !== null) globalThis.clearTimeout(aggregateEarlyTimer);
+        aggregateEarlyTimer = null;
+        aggregateEarlyTimerResolve?.();
+        aggregateEarlyTimerResolve = null;
+    };
+    // The lookup is no longer wanted (cap, song change, the own whole track, a
+    // verdict the aggregate may not rescue): abort its requests, stop its
+    // timers, and settle any early take still counting its grace with null.
+    const cancelAggregateLookup = (): void => {
+        aggregateCancelled = true;
+        aggregateEarlyGeneration += 1;
+        clearAggregateTimers();
+        aggregateController?.abort();
+        aggregateEarlySettle?.(null);
+        aggregateEarlySettle = null;
+    };
+
+    // The own answer for an attempt is in: that attempt's early take is over
+    // (its grace timer stopped, its promise settled), while the lookup itself
+    // may still serve the rescue below.
+    const isAggregateCancelled = (): boolean => aggregateCancelled;
+    const settleEarlyTake = (): void => {
+        aggregateEarlyGeneration += 1;
+        if (aggregateEarlyTimer !== null) globalThis.clearTimeout(aggregateEarlyTimer);
+        aggregateEarlyTimer = null;
+        aggregateEarlyTimerResolve?.();
+        aggregateEarlyTimerResolve = null;
+        aggregateEarlySettle?.(null);
+        aggregateEarlySettle = null;
+    };
+
+    const takeAggregateMatch = (match: AggregateFallbackMatch): OnlineAudioSourceResult => {
+        aggregateEarlyGeneration += 1;
+        clearAggregateTimers();
+        aggregateController?.abort();
+        if (!aggregateCopyWritten) {
+            aggregateCopyWritten = true;
+            console.log(`[OnlinePlayback] Aggregate fallback found a whole copy of "${song.name}" from ${match.providerId} (score ${match.score})`);
+            // The address is a whole track at the tier its bitrate says (320k is
+            // 'high'), whatever an earlier trial at the same address was noted
+            // as: the player's preview mark and the media cache's level read
+            // the registry, and neither may claim a tier the copy is not.
+            const aggregateLevel = Number.isFinite(match.bitrateKbps) && match.bitrateKbps > 0
+                ? (match.bitrateKbps >= 192 ? 'high' as const : 'standard' as const)
+                : undefined;
+            omni.markAudioSourceAsWhole(match.audioUrl, aggregateLevel);
+            updatePrefetchedAudioUrl(
+                song,
+                match.audioUrl,
+                aggregateLevel ?? audioQuality,
+                undefined,
+                { lookupStartedAtMs: aggregateStartedAtMs ?? Date.now() },
+            );
+        }
         return {
             kind: 'ok',
             audioSrc: match.audioUrl,
@@ -218,12 +327,125 @@ export async function loadOnlineSongAudioSource(
         };
     };
 
+    const startAggregateLookup = (): Promise<AggregateFallbackMatch | null> | null => {
+        if (aggregateLookup) return aggregateLookup;
+        if (aggregateCancelled) return null;
+        if (options.allowCrossSourceRescue === false) return null;
+        if (options.isCurrent && !options.isCurrent()) return null;
+        const metadata = getProviderSongMetadata(song);
+        const artist = metadata.artists.map(entry => entry.name).join(', ');
+        if (metadata.durationMs <= 0 || !artist.trim()) return null;
+        aggregateStartedAtMs = Date.now();
+        aggregateController = new AbortController();
+        aggregateLookup = findAggregateFullTrack({
+            title: song.name,
+            artist,
+            durationMs: metadata.durationMs,
+            album: metadata.album.name || undefined,
+        }, aggregateController.signal).catch((error: unknown) => {
+            console.warn('[OnlinePlayback] Aggregate fallback failed; keeping the original route', error);
+            return null;
+        });
+        // A song change has no event to hook: poll the caller's currency while
+        // the lookup (or an early take's grace) is outstanding, and abort the
+        // moment this play is superseded. Every exit path below cancels too,
+        // which is what stops the watcher.
+        if (options.isCurrent) {
+            aggregateWatcher = globalThis.setInterval(() => {
+                if (options.isCurrent && !options.isCurrent()) cancelAggregateLookup();
+            }, 500);
+        }
+        return aggregateLookup;
+    };
+
+    // The aggregate whole copy, waited for up to the cap from the lookup's
+    // start (the own provider's answer time already counts against it, since
+    // the two ran in parallel). Null past the cap, where there is none, the
+    // rescue is not allowed, or the play was superseded; past the cap the
+    // lookup is aborted rather than left to land late (see the header).
+    const rescueViaAggregate = async (): Promise<OnlineAudioSourceResult | null> => {
+        const lookup = startAggregateLookup();
+        if (!lookup || aggregateStartedAtMs === null) return null;
+        const remainingMs = AGGREGATE_WAIT_CAP_MS - (Date.now() - aggregateStartedAtMs);
+        let capTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+        const match = await Promise.race([
+            lookup,
+            remainingMs <= 0
+                ? Promise.resolve(null)
+                : new Promise<null>(resolve => {
+                    capTimer = globalThis.setTimeout(() => resolve(null), remainingMs);
+                }),
+        ]).finally(() => {
+            if (capTimer !== null) globalThis.clearTimeout(capTimer);
+        });
+        if (!match) {
+            cancelAggregateLookup();
+            return null;
+        }
+        if (options.isCurrent && !options.isCurrent()) {
+            cancelAggregateLookup();
+            return null;
+        }
+        return takeAggregateMatch(match);
+    };
+
+    // A ready aggregate copy, taken before the own provider answers: only
+    // under the safe conditions in the header, and only once the own attempt
+    // has had its full grace. Null where any of that does not hold, where no
+    // copy exists, or where the lookup was cancelled meanwhile — the caller
+    // then simply waits for the own answer.
+    const earlyAggregateTake = async (
+        attemptStartedAtMs: number,
+    ): Promise<OnlineAudioSourceResult | null> => {
+        if (!earlyTakeAllowed) return null;
+        const lookup = startAggregateLookup();
+        if (!lookup) return null;
+        const generation = aggregateEarlyGeneration;
+        return new Promise<OnlineAudioSourceResult | null>(resolve => {
+            aggregateEarlySettle = resolve;
+            void (async () => {
+                const match = await lookup;
+                if (!match || isAggregateCancelled() || generation !== aggregateEarlyGeneration) {
+                    resolve(null);
+                    return;
+                }
+                const graceRemainingMs = attemptStartedAtMs + AGGREGATE_EARLY_TAKE_MS - Date.now();
+                if (graceRemainingMs > 0) {
+                    await new Promise<void>(timerResolve => {
+                        aggregateEarlyTimerResolve = timerResolve;
+                        aggregateEarlyTimer = globalThis.setTimeout(() => {
+                            aggregateEarlyTimer = null;
+                            aggregateEarlyTimerResolve = null;
+                            timerResolve();
+                        }, graceRemainingMs);
+                    });
+                }
+                if (isAggregateCancelled() || generation !== aggregateEarlyGeneration) {
+                    resolve(null);
+                    return;
+                }
+                if (options.isCurrent && !options.isCurrent()) {
+                    cancelAggregateLookup();
+                    resolve(null);
+                    return;
+                }
+                console.log(`[OnlinePlayback] Own provider had not answered within ${AGGREGATE_EARLY_TAKE_MS} ms for "${song.name}"; the aggregate whole copy starts instead`);
+                resolve(takeAggregateMatch(match));
+            })();
+        });
+    };
+
+    if (speculationAllowed) {
+        void startAggregateLookup();
+    }
+
     if (prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB' && isUrlValid(prefetched.audioUrlFetchedAt)) {
         if (omni.isPreviewAudioSource(prefetched.audioUrl)) {
             const rescued = await rescueViaAggregate();
             if (rescued) return rescued;
             startTrialToFullRescueInBackground();
         }
+        cancelAggregateLookup();
         return {
             kind: 'ok',
             audioSrc: prefetched.audioUrl,
@@ -244,11 +466,12 @@ export async function loadOnlineSongAudioSource(
         // preview-only refusal): the anonymous aggregate fallback gets its
         // capped chance before the song is given up on. Cooldowns and network
         // failures keep their existing route — the aggregate is not a retry.
-        if (['no-audio', 'preview-only', 'no-full-track'].includes(failure.case)) {
+        if (['no-audio', 'preview-only', 'no-full-track', 'subscription-required', 'purchase-required', 'entitlement-required'].includes(failure.case)) {
             const rescued = await rescueViaAggregate();
             if (rescued) return rescued;
             startTrialToFullRescueInBackground();
         }
+        cancelAggregateLookup();
         logOnlineFailure(failure, error);
         return await playCopyOfAnyLevel() ?? { kind: 'unavailable' as const, failure: withLinkStage(failure) };
     };
@@ -265,20 +488,43 @@ export async function loadOnlineSongAudioSource(
         // Read before the request: a transport that is refused may drop the session it had, and
         // read after it, a sign-in that ran out would look like one there never was.
         const signedOut = providerId ? useOnlineProviderAccountStore.getState().accounts[providerId]?.status === 'anonymous' : false;
-        let source: ProviderAudioSource | null = null;
-        let thrown: unknown;
-        try {
-            source = await omni.getAudioSource(
-                song,
-                audioQuality,
-                options.forceRefresh ? { forceRefresh: true } : undefined,
-            );
-        } catch (error) {
-            thrown = error ?? new Error('The audio source request failed');
-        }
+        // The own request races the early aggregate take: where a trial is
+        // likely and this request is still unanswered past its grace, a ready
+        // aggregate whole copy starts instead (earlyAggregateTake). The own
+        // request then finishes in the background and is discarded; nothing
+        // here writes its answer anywhere.
+        const attemptStartedAtMs = Date.now();
+        const ownRequest = (async (): Promise<{ source: ProviderAudioSource | null; thrown?: unknown }> => {
+            try {
+                return {
+                    source: await omni.getAudioSource(
+                        song,
+                        audioQuality,
+                        options.forceRefresh ? { forceRefresh: true } : undefined,
+                    ),
+                };
+            } catch (error) {
+                return { source: null, thrown: error ?? new Error('The audio source request failed') };
+            }
+        })();
+        const raced = await Promise.race([
+            ownRequest.then(answer => ({ kind: 'own' as const, answer })),
+            earlyAggregateTake(attemptStartedAtMs).then(result => ({ kind: 'aggregate' as const, result })),
+        ]);
+        if (raced.kind === 'aggregate' && raced.result) return raced.result;
+        // The early take answered null (not allowed, no copy, or cancelled):
+        // the own answer is still the one that decides.
+        const answer = raced.kind === 'own' ? raced.answer : await ownRequest;
+        settleEarlyTake();
+        const { source, thrown } = answer;
         const url = thrown === undefined ? toPlayableAudioUrl(source?.url) : null;
         if (url) {
             const replayGain = applyOnlineAudioSourceMetadata(song, source?.replayGain).replayGain;
+            if (source?.preview !== true) {
+                // The own whole track wins: the aggregate lookup, and any early
+                // take still counting its grace, are cancelled on the spot.
+                cancelAggregateLookup();
+            }
             if (source?.preview === true) {
                 // Only a trial clip came back: the fast anonymous aggregate
                 // fallback gets a capped chance to supply the whole song for
@@ -287,6 +533,7 @@ export async function loadOnlineSongAudioSource(
                 const rescued = await rescueViaAggregate();
                 if (rescued) return rescued;
                 startTrialToFullRescueInBackground();
+                cancelAggregateLookup();
             }
             updatePrefetchedAudioUrl(song, url, audioQuality, replayGain);
             return { kind: 'ok', audioSrc: url, replayGain, preview: omni.isPreviewAudioSource(url) };
@@ -302,8 +549,14 @@ export async function loadOnlineSongAudioSource(
         if (retry && attempt < delays.length && retry.isCurrent()) {
             logOnlineFailure(failure, thrown);
             retry.onRetrying?.(failure, attempt + 1);
+            // No early take during the retry wait: the own provider failed
+            // transiently, not with a trial verdict, and its retry gets a
+            // fresh grace of its own in the next attempt.
             await sleep(delays[attempt]);
-            if (!retry.isCurrent()) return { kind: 'unavailable', failure };
+            if (!retry.isCurrent()) {
+                cancelAggregateLookup();
+                return { kind: 'unavailable', failure };
+            }
             continue;
         }
         return await unavailable(failure, thrown);

@@ -27,6 +27,10 @@ import { omni } from './onlineMusic/omni';
 // copy, does not write over one, and is not deleted.
 const NOT_THE_SONG_SHARE = 0.5;
 const WHOLE_SONG_SHARE = 0.9;
+// Past this share a file is some other, longer thing (a medley, a mis-stated
+// duration, the wrong upload), not proof of this song whole: it stays
+// 'unproven' rather than writing over a copy or clearing a trial mark.
+const WHOLE_SONG_MAX_SHARE = 1.5;
 /** No provider trial clip is longer than ~60 s, and trials are usually ~30 s. A file over 60 s is a real (if short) version, never a trial. */
 export const TRIAL_CLIP_MAX_SECONDS = 60;
 // How long a fetched file's header may take to give its play length before the file is stored.
@@ -80,7 +84,7 @@ const holdPlayLength = (song: SongResult, playLength: number | null): SongAudioL
     const statedLength = statedLengthOf(song);
     const known = playLength !== null && Number.isFinite(playLength) && playLength > 0 ? playLength : null;
     const verdict = known === null || statedLength === null ? 'unproven'
-        : known >= statedLength * WHOLE_SONG_SHARE ? 'whole'
+        : known >= statedLength * WHOLE_SONG_SHARE && known <= statedLength * WHOLE_SONG_MAX_SHARE ? 'whole'
             : known < statedLength * NOT_THE_SONG_SHARE ? 'clip' : 'unproven';
     return { verdict, playLength: known, statedLength };
 };
@@ -143,6 +147,11 @@ export const whyNotTheSong = async (song: SongResult, src: string | null, blob: 
     const length = await measureSongAudio(song, blob, STORE_CEILING_MS);
     return length.verdict === 'clip' ? notTheSongWhy(length) : null;
 };
+
+/** Whether a known play length proves the file is the whole song (the WHOLE_SONG_SHARE rule). */
+export const isProvenWholeSongLength = (song: SongResult, playLength: number): boolean => (
+    holdPlayLength(song, playLength).verdict === 'whole'
+);
 
 /** `whyNotTheSong` for audio whose play length is known already: what a deck played from `src`, or a stored analysis (`src` null). */
 export const whyNotTheSongPlayed = (song: SongResult, src: string | null, playLength: number): string | null => {
