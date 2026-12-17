@@ -44,7 +44,8 @@ vi.mock('@/services/onlineMusic/resourceCache', () => ({
     getCachedSongCoverUrl: vi.fn(async () => null),
     getSongCacheWithLegacyMigration: vi.fn(async () => null),
 }));
-vi.mock('@/utils/onlineLyricsState', () => ({
+vi.mock('@/utils/onlineLyricsState', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/utils/onlineLyricsState')>()),
     loadOnlineLyricsState: vi.fn(async () => null),
     resolveOnlineLyrics: (_state: unknown, lyrics: unknown) => lyrics ?? null,
 }));

@@ -63,9 +63,10 @@ const PROXY_TIMEOUT_MS = 6_000;
 // proxy request, short enough that a hanging direct route does not stack its
 // whole timeout in front of the proxy's.
 const PROXY_STAGGER_MS = 1_500;
-// One retry of the whole lookup when a route failed outright (a 403/521 from
-// the aggregate's front is often transient): the wait cap in the caller still
-// bounds the total, and a plain no-match answer is never retried.
+// One retry of just the failed search or probe when a route failed outright
+// (a 403/521 from the aggregate's front is often transient): the wait cap in
+// the caller still bounds the total, and a plain no-match answer is never
+// retried.
 const RETRY_DELAY_MS = 800;
 
 /** Kept for callers that reset route state between lookups; routes are raced per query now, nothing is remembered. */
@@ -194,22 +195,41 @@ const isEmptyPayload = (data: unknown): boolean =>
     Array.isArray(data) && data.length === 0
     || (typeof data === 'object' && data !== null && Object.keys(data).length === 0);
 
+// One query's answer across the two routes. `usable` is an answer the caller
+// can act on (a search with candidates, a probe with an address); `empty` is
+// the aggregate plainly saying there is nothing; `failed` is every route
+// that answered doing so unusably - refused, timed out, or non-empty
+// garbage - possibly alongside an empty answer from the other route.
+type FetchOutcome =
+    | { kind: 'usable'; data: unknown }
+    | { kind: 'empty' }
+    | { kind: 'failed' };
+
 // Browser-direct first: the aggregate's Cloudflare front lets a phone browser
 // through but challenges the serverless proxy's egress IP (403 challenge page),
 // so the proxy-only route silently returned nothing on a real phone. The proxy
 // stays as the second route for networks where the aggregate host itself is
-// unreachable or answers empty. The routes race staggered: the direct route
-// gets PROXY_STAGGER_MS alone, then the proxy joins and the first usable
-// (non-empty) answer wins, the loser aborted. Serially, a hanging direct
+// unreachable. The routes race staggered: the direct route gets
+// PROXY_STAGGER_MS alone, then the proxy joins. Serially, a hanging direct
 // route stacked its whole timeout in front of the proxy's, and search plus
 // probe together outran the caller's wait cap, so the trial played even
 // though a route would have answered (reported 2026-12-17). A direct failure
 // is not remembered either: one slow answer used to poison the route for
 // five minutes, sending every later probe to the challenged proxy alone.
-// Null means every route failed outright; an empty payload is a valid answer
-// (no such song / no address) and is returned as itself, so the caller can
-// tell a dead route (worth one retry) from a plain no-match (not).
-const fetchJson = async (query: string, signal?: AbortSignal): Promise<unknown> => {
+//
+// Only a usable answer wins the race. A non-empty but unusable payload (an
+// error object, a candidate-less list) is held like a failure and the other
+// route is waited for, instead of aborting it and settling on garbage. An
+// empty answer from the direct route before the proxy has started is the
+// aggregate's plain answer and ends the query without paying for a proxy
+// request; but an empty answer alongside a failed route is not conclusive -
+// the failed route may have been the one that would have answered - so the
+// query reads as failed and the caller may retry it once.
+const fetchJson = async (
+    query: string,
+    isUsable: (data: unknown) => boolean,
+    signal?: AbortSignal,
+): Promise<FetchOutcome> => {
     throwIfAborted(signal);
     const routes = [
         { url: `https://music-api.gdstudio.xyz/api.php?${query}`, timeoutMs: DIRECT_TIMEOUT_MS, name: 'direct' },
@@ -218,19 +238,19 @@ const fetchJson = async (query: string, signal?: AbortSignal): Promise<unknown> 
     const controllers = routes.map(() => new AbortController());
     const onAbort = () => controllers.forEach(controller => controller.abort());
     signal?.addEventListener('abort', onAbort, { once: true });
-    let emptyAnswer: unknown = null;
     try {
-        return await new Promise<unknown>((resolve, reject) => {
+        return await new Promise<FetchOutcome>((resolve, reject) => {
             let started = 0;
             let settled = 0;
+            let sawFailure = false;
             let done = false;
             let staggerTimer: ReturnType<typeof setTimeout> | null = null;
-            const finish = (value: unknown) => {
+            const finish = (outcome: FetchOutcome) => {
                 if (done) return;
                 done = true;
                 if (staggerTimer !== null) clearTimeout(staggerTimer);
                 controllers.forEach(controller => controller.abort());
-                resolve(value);
+                resolve(outcome);
             };
             const startRoute = (index: number) => {
                 started += 1;
@@ -243,20 +263,33 @@ const fetchJson = async (query: string, signal?: AbortSignal): Promise<unknown> 
                             reject(abortError(signal));
                             return;
                         }
-                        if (value !== null && !isEmptyPayload(value)) {
-                            finish(value);
+                        if (value !== null && isUsable(value)) {
+                            finish({ kind: 'usable', data: value });
                             return;
                         }
-                        if (value !== null) emptyAnswer = value;
                         settled += 1;
-                        // The direct route answered unusably before the stagger
-                        // fired: the proxy starts now, not after the stagger.
-                        if (started < routes.length) {
-                            if (staggerTimer !== null) clearTimeout(staggerTimer);
-                            staggerTimer = null;
-                            startRoute(started);
-                        } else if (settled >= routes.length) {
-                            finish(emptyAnswer);
+                        if (value !== null && isEmptyPayload(value)) {
+                            // The direct route plainly answered empty before
+                            // the proxy started: that is the answer, and no
+                            // proxy request is paid for it.
+                            if (started < routes.length && !sawFailure) {
+                                finish({ kind: 'empty' });
+                                return;
+                            }
+                        } else {
+                            // Refused, timed out, or non-empty garbage: the
+                            // other route gets its chance now, not after
+                            // the stagger.
+                            sawFailure = true;
+                            if (started < routes.length) {
+                                if (staggerTimer !== null) clearTimeout(staggerTimer);
+                                staggerTimer = null;
+                                startRoute(started);
+                                return;
+                            }
+                        }
+                        if (settled >= routes.length) {
+                            finish(sawFailure ? { kind: 'failed' } : { kind: 'empty' });
                         }
                     }, () => {
                         // fetchJsonOnce throws only on abort; a caller abort
@@ -279,52 +312,71 @@ const fetchJson = async (query: string, signal?: AbortSignal): Promise<unknown> 
     }
 };
 
-// Null where every route failed outright (worth the lookup's one retry);
-// an empty list is a real answer: no candidates for this source.
+const waitRetryDelay = async (signal: AbortSignal): Promise<void> => {
+    await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, RETRY_DELAY_MS);
+        signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            resolve();
+        }, { once: true });
+    });
+    throwIfAborted(signal);
+};
+
+// Null where the routes failed (worth this source's one retry); an empty
+// list is a real answer: no candidates for this source.
 const searchAggregate = async (
     source: string,
     wanted: AggregateFallbackInput,
     signal?: AbortSignal,
 ): Promise<AggregateCandidate[] | null> => {
     const query = `${wanted.title} ${wanted.artist}`.trim();
-    const data = await fetchJson(
+    const outcome = await fetchJson(
         `types=search&source=${source}&count=${SEARCH_COUNT}&name=${encodeURIComponent(query)}`,
+        data => Array.isArray(data) && data.some(item => {
+            if (!item || typeof item !== 'object') return false;
+            const row = item as Record<string, unknown>;
+            return (typeof row.id === 'string' || typeof row.id === 'number') && typeof row.name === 'string' && Boolean(row.name);
+        }),
         signal,
     );
-    if (data === null) return null;
-    if (!Array.isArray(data)) return [];
-    return data.flatMap((item): AggregateCandidate[] => {
-        if (!item || typeof item!== 'object') return [];
+    if (outcome.kind === 'failed') return null;
+    if (outcome.kind === 'empty' || !Array.isArray(outcome.data)) return [];
+    return outcome.data.flatMap((item): AggregateCandidate[] => {
+        if (!item || typeof item !== 'object') return [];
         const row = item as Record<string, unknown>;
-        const id = typeof row.id === 'string' || typeof row.id === 'number'? String(row.id): '';
-        const name = typeof row.name === 'string'? row.name: '';
-        if (!id ||!name) return [];
+        const id = typeof row.id === 'string' || typeof row.id === 'number' ? String(row.id) : '';
+        const name = typeof row.name === 'string' ? row.name : '';
+        if (!id || !name) return [];
         return [{
             id,
             name,
-            artist: Array.isArray(row.artist)? row.artist.filter((a): a is string => typeof a === 'string'): [],
-            album: typeof row.album === 'string'? row.album: undefined,
+            artist: Array.isArray(row.artist) ? row.artist.filter((a): a is string => typeof a === 'string') : [],
+            album: typeof row.album === 'string' ? row.album : undefined,
             source,
         }];
     });
 };
 
-// 'route-failed' where every route failed outright (worth the lookup's one
-// retry); null is a real answer that does not qualify as the whole song.
+// 'route-failed' where the routes failed (worth this candidate's one retry);
+// null is a real answer that does not qualify as the whole song.
 const probeAggregate = async (
     candidate: AggregateCandidate,
     wanted: AggregateFallbackInput,
     score: number,
     signal?: AbortSignal,
 ): Promise<AggregateFallbackMatch | null | 'route-failed'> => {
-    const data = await fetchJson(
+    const outcome = await fetchJson(
         `types=url&source=${candidate.source}&br=320&id=${encodeURIComponent(candidate.id)}`,
+        data => typeof data === 'object' && data !== null
+            && typeof (data as Record<string, unknown>).url === 'string'
+            && /^https:\/\//.test((data as Record<string, unknown>).url as string),
         signal,
     );
-    if (data === null) return 'route-failed';
-    if (typeof data!== 'object') return null;
-    const row = data as Record<string, unknown>;
-    const audioUrl = typeof row.url === 'string'? row.url: '';
+    if (outcome.kind === 'failed') return 'route-failed';
+    if (outcome.kind === 'empty' || typeof outcome.data !== 'object' || outcome.data === null) return null;
+    const row = outcome.data as Record<string, unknown>;
+    const audioUrl = typeof row.url === 'string' ? row.url : '';
     if (!/^https:\/\//.test(audioUrl)) return null;
     const bitrateKbps = Number(row.br);
     const estimatedSeconds = estimateAggregateSeconds(Number(row.size), bitrateKbps);
@@ -343,32 +395,45 @@ const probeAggregate = async (
 // source, so one source's crowd cannot push the other's only match out of the
 // pool), probe them best-first. Sequential within a source: probing all six at
 // once would multiply requests for a race whose first qualified answer ends it.
-interface SourceOutcome {
-    match: AggregateFallbackMatch | null;
-    /** A route failed outright somewhere in this pipeline, so a retry may answer. */
-    routeFailed: boolean;
-}
-
+//
+// Retries stay inside the pipeline and reuse what already answered: a failed
+// search is retried once for this source only, and a failed probe is retried
+// once for that candidate only, after the other candidates have had their
+// chance. A search that answered is never re-run, a probe that answered is
+// never re-probed, and the other source is never restarted - restarting the
+// whole lookup for one route's failure used to multiply a partial failure
+// into a second full round of searches and probes.
 const findInSource = async (
     source: string,
     wanted: AggregateFallbackInput,
     signal: AbortSignal,
-): Promise<SourceOutcome> => {
-    const candidates = await searchAggregate(source, wanted, signal);
-    if (candidates === null) return { match: null, routeFailed: true };
+): Promise<AggregateFallbackMatch | null> => {
+    let candidates = await searchAggregate(source, wanted, signal);
+    if (candidates === null) {
+        await waitRetryDelay(signal);
+        console.log(`[AggregateFallback] Retrying the ${source} search for "${wanted.title}" after a route failure`);
+        candidates = await searchAggregate(source, wanted, signal);
+        if (candidates === null) return null;
+    }
     const eligible = candidates
-        .map(candidate => ({ candidate, score: scoreAggregateCandidate(wanted, candidate)}))
+        .map(candidate => ({ candidate, score: scoreAggregateCandidate(wanted, candidate) }))
         .filter(item => item.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, 3);
-    let routeFailed = false;
-    for (const { candidate, score} of eligible) {
+    const failedProbes: typeof eligible = [];
+    for (const item of eligible) {
         throwIfAborted(signal);
-        const match = await probeAggregate(candidate, wanted, score, signal);
-        if (match === 'route-failed') routeFailed = true;
-        else if (match) return { match, routeFailed };
+        const match = await probeAggregate(item.candidate, wanted, item.score, signal);
+        if (match === 'route-failed') failedProbes.push(item);
+        else if (match) return match;
     }
-    return { match: null, routeFailed };
+    for (const item of failedProbes) {
+        await waitRetryDelay(signal);
+        console.log(`[AggregateFallback] Retrying the ${source} probe for "${wanted.title}" after a route failure`);
+        const match = await probeAggregate(item.candidate, wanted, item.score, signal);
+        if (match && match !== 'route-failed') return match;
+    }
+    return null;
 };
 
 /**
@@ -389,55 +454,33 @@ export const findAggregateFullTrack = async (
 ): Promise<AggregateFallbackMatch | null> => {
     if (!wanted.title.trim() || !wanted.artist.trim()) return null;
     if (signal?.aborted) return null;
-    // One round of both pipelines. A round that ends with a route failure and
-    // no copy is run once more (RETRY_DELAY_MS): the aggregate's front answers
-    // 403/521 transiently, and a single refused round used to settle the play
-    // on the trial. A plain no-match answer is not retried.
-    for (let round = 0; round < 2; round += 1) {
-        if (round > 0) {
-            await new Promise<void>(resolve => {
-                const timer = setTimeout(resolve, RETRY_DELAY_MS);
-                signal?.addEventListener('abort', () => {
-                    clearTimeout(timer);
-                    resolve();
-                }, { once: true });
-            });
-            if (signal?.aborted) return null;
-            console.log(`[AggregateFallback] Retrying the whole-copy lookup for "${wanted.title}" after a route failure`);
-        }
-        const controller = new AbortController();
-        const onAbort = () => controller.abort();
-        signal?.addEventListener('abort', onAbort, { once: true });
-        try {
-            const pipelines = AGGREGATE_SOURCES.map(source => findInSource(source, wanted, controller.signal));
-            // First qualified copy wins; a pipeline answering no copy only
-            // retires itself. Each pipeline's rejection is folded here so the
-            // aborted loser never surfaces as an unhandled rejection.
-            const outcome = await new Promise<SourceOutcome>(resolve => {
-                let remaining = pipelines.length;
-                let routeFailed = false;
-                const retire = (failed: boolean) => {
-                    routeFailed = routeFailed || failed;
-                    if (--remaining === 0) resolve({ match: null, routeFailed });
-                };
-                for (const pipeline of pipelines) {
-                    void pipeline.then(result => {
-                        if (result.match) resolve(result);
-                        else retire(result.routeFailed);
-                    }, () => retire(false));
-                }
-            });
-            if (outcome.match) {
-                console.log(`[AggregateFallback] Whole copy of "${wanted.title}" from ${outcome.match.providerId} (score ${outcome.match.score}, ~${outcome.match.estimatedSeconds}s)`);
-                return outcome.match;
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+        const pipelines = AGGREGATE_SOURCES.map(source => findInSource(source, wanted, controller.signal));
+        // First qualified copy wins; a pipeline answering no copy only
+        // retires itself. Each pipeline's rejection is folded here so the
+        // aborted loser never surfaces as an unhandled rejection.
+        const match = await new Promise<AggregateFallbackMatch | null>(resolve => {
+            let remaining = pipelines.length;
+            for (const pipeline of pipelines) {
+                void pipeline.then(result => {
+                    if (result) resolve(result);
+                    else if (--remaining === 0) resolve(null);
+                }, () => {
+                    if (--remaining === 0) resolve(null);
+                });
             }
-            if (!outcome.routeFailed || signal?.aborted) break;
-        } finally {
-            // Winner, no copy, or the caller aborted: nothing from this
-            // round keeps fetching into the next one.
-            controller.abort();
-            signal?.removeEventListener('abort', onAbort);
+        });
+        if (match) {
+            console.log(`[AggregateFallback] Whole copy of "${wanted.title}" from ${match.providerId} (score ${match.score}, ~${match.estimatedSeconds}s)`);
+            return match;
         }
+    } finally {
+        // Winner, no copy, or the caller aborted: nothing keeps fetching.
+        controller.abort();
+        signal?.removeEventListener('abort', onAbort);
     }
     if (!signal?.aborted) {
         console.log(`[AggregateFallback] No anonymous whole copy for "${wanted.title}" by ${wanted.artist}`);

@@ -136,7 +136,8 @@ vi.mock('@/services/onlinePlayback', () => ({
         return env.audioResultFor.get(song.id) ?? { kind: 'ok', audioSrc: `https://audio.test/${song.id}`, replayGain: env.replayGain };
     },
 }));
-vi.mock('@/utils/onlineLyricsState', () => ({
+vi.mock('@/utils/onlineLyricsState', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/utils/onlineLyricsState')>()),
     loadOnlineLyricsState: async (song: { id: string }) => { env.note(`wait lyrics state ${song.id}`); return { lyricsSource: 'online' }; },
     resolveOnlineLyrics: (_state: unknown, lyrics: unknown) => lyrics,
 }));

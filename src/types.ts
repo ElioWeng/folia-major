@@ -1412,11 +1412,18 @@ export interface OnlineLyricsState {
   hasOnlineOverride?: boolean;
   onlineOverrideLyrics?: LyricData | null;
   // True only where the listener picked this match by hand. An automatic pick
-  // leaves it unset/false, so a line-only automatic result can be upgraded to
-  // a word-by-word lyric on a later play instead of locking the song to the
-  // first (possibly mistimed) lines forever. States stored before this field
-  // existed have none and read as automatic.
+  // stores false explicitly, so a line-only automatic result can be upgraded
+  // to a word-by-word lyric on a later play instead of locking the song to
+  // the first (possibly mistimed) lines forever. States stored before this
+  // field existed have none: those read as automatic only where the other
+  // stored fields say so (see isAutoMatchedLineOnlyOverride).
   onlineOverrideChosenByHand?: boolean;
+  // When the automatic pick last concluded without a word-by-word upgrade
+  // (no match, a line-only match, a pure-music verdict over existing lines).
+  // The pick is not run again until the retry interval passes, so a song
+  // with no word-by-word lyric anywhere does not pay the full multi-source
+  // search on every play and every prefetch pass.
+  autoLyricMatchCheckedAt?: number;
   matchedSongId?: MediaId;
   matchedIsPureMusic?: boolean;
   matchedLyricsSource?: LyricProviderSource;

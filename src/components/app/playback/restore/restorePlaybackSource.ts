@@ -27,7 +27,8 @@ import { isPureMusicLyricText } from '../../../../utils/lyrics/pureMusic';
 import { migrateLyricDataRenderHints } from '../../../../utils/lyrics/renderHints';
 import { readCachedPlaybackLyrics } from '../../../../services/onlineMusic/cachedPlaybackLyrics';
 import { resolveLocalSongLyrics } from '../../../../utils/lyrics/localSongLyrics';
-import { loadOnlineLyricsState, resolveOnlineLyrics } from '../../../../utils/onlineLyricsState';
+import { guardStructuralVersionLyrics, loadOnlineLyricsState, resolveOnlineLyrics } from '../../../../utils/onlineLyricsState';
+import { isStructuralVersionTitle } from '../../../../utils/lyrics/matchScore';
 import type { AudioQualityPreference, MediaId } from '../../../../types/onlineMusic';
 import { omni } from '../../../../services/onlineMusic/omni';
 import { onlineFailureOf, type OnlineFailure } from '../../../../services/onlineMusic/failure/onlineFailureCase';
@@ -390,7 +391,10 @@ const restoreSourceForSong = async (
             const cachedLyrics = await getSongCacheWithLegacyMigration<LyricData>('lyric', song, migrateLyricDataRenderHints);
             if (overtaken()) return 'stale';
             if (song.durationMs > 0) setDuration(song.durationMs / 1000);
-            const restoredLyrics = resolveOnlineLyrics(onlineLyricsState, cachedLyrics);
+            const restoredLyrics = guardStructuralVersionLyrics(
+                isStructuralVersionTitle(song.name), onlineLyricsState,
+                resolveOnlineLyrics(onlineLyricsState, cachedLyrics),
+            );
             if (restoredLyrics) setLyrics(restoredLyrics);
         } catch (error) {
             if (overtaken()) return 'stale';
@@ -448,7 +452,10 @@ const restoreSourceForSong = async (
     try {
         const cachedLyrics = await readCachedPlaybackLyrics(song);
         if (overtaken()) return 'stale';
-        const restoredPreferredLyrics = resolveOnlineLyrics(onlineLyricsState, cachedLyrics);
+        const restoredPreferredLyrics = guardStructuralVersionLyrics(
+            isStructuralVersionTitle(song.name), onlineLyricsState,
+            resolveOnlineLyrics(onlineLyricsState, cachedLyrics),
+        );
         if (restoredPreferredLyrics) {
             const cachedText = restoredPreferredLyrics.lines.map(line => line.fullText).join('\n');
             setCurrentSong(prev => {
@@ -470,7 +477,10 @@ const restoreSourceForSong = async (
             : userId;
         const processed = await omni.getLyrics(song, { userId: effectiveUserId });
         if (overtaken()) return 'stale';
-        const resolvedLyrics = resolveOnlineLyrics(onlineLyricsState, processed.lyrics);
+        const resolvedLyrics = guardStructuralVersionLyrics(
+            isStructuralVersionTitle(song.name), onlineLyricsState,
+            resolveOnlineLyrics(onlineLyricsState, processed.lyrics),
+        );
         setCurrentSong(prev => {
             if (!prev || !isSamePlaybackSong(prev, song)) return prev;
             return {

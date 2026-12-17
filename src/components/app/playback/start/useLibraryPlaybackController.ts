@@ -44,7 +44,8 @@ import type { AudioQualityPreference, MediaId, ProviderCollection } from '../../
 import type { PlaybackSnapshot, PlaybackNavigationOptions } from '../../../../types/appPlayback';
 import { getNavidromeMatchCacheKey, type NavidromeMatchData, type NavidromeSong } from '../../../../types/navidrome';
 import { applyQueueAddBehavior } from '../../../../utils/queueAddBehavior';
-import { loadOnlineLyricsState, resolveOnlineLyrics, saveOnlineLyricsState, getOnlineLyricsStateCacheKey } from '../../../../utils/onlineLyricsState';
+import { guardStructuralVersionLyrics, loadOnlineLyricsState, resolveOnlineLyrics, saveOnlineLyricsState, getOnlineLyricsStateCacheKey } from '../../../../utils/onlineLyricsState';
+import { isStructuralVersionTitle } from '../../../../utils/lyrics/matchScore';
 import { hasLocalSongCover } from '../../../../utils/localSongCover';
 import { isSameLocalSongRecord } from '../../../../utils/localSongRecordEquality';
 import { getLocalCoverAssetUrl } from '../../../../services/localCoverAssetUrl';
@@ -407,7 +408,10 @@ export function useLibraryPlaybackController({
         const baseLyrics = await loadBaseOnlineLyrics(onlineSong, fallbackLyrics);
         return {
             state,
-            lyrics: resolveOnlineLyrics(state, baseLyrics),
+            lyrics: guardStructuralVersionLyrics(
+                isStructuralVersionTitle(onlineSong.name), state,
+                resolveOnlineLyrics(state, baseLyrics),
+            ),
         };
     }, [loadBaseOnlineLyrics, lyrics]);
 

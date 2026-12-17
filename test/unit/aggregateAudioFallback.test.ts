@@ -226,8 +226,92 @@ describe('findAggregateFullTrack', () => {
         }));
 
         await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
-        // Two sources, each direct then proxy: one round only.
-        expect(searches).toBe(4);
+        // Two sources, direct only: a plain empty answer pays for no proxy
+        // request and is not retried.
+        expect(searches).toBe(2);
+    });
+
+    it('retries only the source whose search failed, reusing the other answer', async () => {
+        // NetEase answers empty; JOOX's direct route is refused and its
+        // proxy answers empty - empty alongside a failure is not conclusive,
+        // so JOOX alone is retried and finds the copy. NetEase is not
+        // searched again.
+        const searches: string[] = [];
+        let jooxDirectSearches = 0;
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const direct = url.startsWith('https://music-api.gdstudio.xyz');
+            if (url.includes('types=search')) {
+                searches.push(url);
+                if (url.includes('source=joox') && direct) {
+                    jooxDirectSearches += 1;
+                    if (jooxDirectSearches === 1) return new Response('Just a moment...', { status: 403 });
+                    return new Response(JSON.stringify([
+                        { id: 'j1', name: '半句再見', artist: ['孫燕姿'], source: 'joox' },
+                    ]), { status: 200, headers: { 'content-type': 'application/json' } });
+                }
+                return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({
+                url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+        expect(match?.providerId).toBe('aggregate-joox');
+        expect(searches.filter(url => url.includes('source=netease'))).toHaveLength(1);
+        expect(jooxDirectSearches).toBe(2);
+    });
+
+    it('does not let non-empty garbage win over the other route', async () => {
+        const calls: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            calls.push(url);
+            const direct = url.startsWith('https://music-api.gdstudio.xyz');
+            if (url.includes('types=search')) {
+                if (direct) {
+                    return new Response(JSON.stringify({ error: 'busy' }), { status: 200, headers: { 'content-type': 'application/json' } });
+                }
+                return new Response(JSON.stringify(url.includes('source=netease')
+                    ? [{ id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                    : []), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({
+                url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+        expect(match?.providerId).toBe('aggregate-netease');
+        expect(calls.some(url => url.startsWith('/api/music-data/gd?') && url.includes('types=search'))).toBe(true);
+    });
+
+    it('retries only the failed probe, without searching again', async () => {
+        // The probe's direct route is refused and its proxy answers empty:
+        // empty alongside a failure retries that candidate's probe only.
+        let searches = 0;
+        let directProbes = 0;
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const direct = url.startsWith('https://music-api.gdstudio.xyz');
+            if (url.includes('types=search')) {
+                searches += 1;
+                return new Response(JSON.stringify(url.includes('source=netease')
+                    ? [{ id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                    : []), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            if (direct) {
+                directProbes += 1;
+                if (directProbes === 1) return new Response('Just a moment...', { status: 403 });
+                return new Response(JSON.stringify({
+                    url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921,
+                }), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+        expect(match?.providerId).toBe('aggregate-netease');
+        expect(searches).toBe(2);
+        expect(directProbes).toBe(2);
     });
 
     it('lets the proxy join while the direct route hangs, instead of stacking timeouts', async () => {

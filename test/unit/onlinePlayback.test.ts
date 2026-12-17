@@ -13,7 +13,7 @@ const isUrlValidMock = vi.hoisted(() => vi.fn(() => true));
 const isPreviewAudioSourceMock: Mock<(url: string) => boolean> = vi.hoisted(() => vi.fn(() => false));
 const markAudioSourceAsWholeMock = vi.hoisted(() => vi.fn());
 const rescueMock = vi.hoisted(() => vi.fn(async (): Promise<CrossSourceAudioMatch | null> => null));
-const aggregateMock = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
+const aggregateMock = vi.hoisted(() => vi.fn(async (_input?: unknown, _signal?: AbortSignal): Promise<unknown> => null));
 const updatePrefetchedAudioUrlMock = vi.hoisted(() => vi.fn());
 const lyricSettings = vi.hoisted(() => ({
     autoUseBestLyric: true,
@@ -51,6 +51,7 @@ afterEach(() => {
     prefersOwnWordByWordMock.mockReturnValue(false);
     lyricSettings.preferredAlternativeLyricSource = 'qq';
     lyricSettings.keepProviderWordTiming = true;
+    lyricSettings.autoUseBestLyric = true;
 });
 
 vi.mock('@/stores/useLyricSettingsStore', () => ({
@@ -615,7 +616,12 @@ describe('online QQ lyric candidate plumbing', () => {
                 lyricsResult: expect.objectContaining({ lyrics, isPureMusic: false }),
             }),
         }));
-        expect(saveLyricsStateMock).not.toHaveBeenCalled();
+        // The pick settled on the song's own lyric: no override is stored,
+        // only the negative-cache stamp that stops a re-search every play.
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(qqSong, expect.objectContaining({
+            autoLyricMatchCheckedAt: expect.any(Number),
+        }));
+        expect(saveLyricsStateMock.mock.calls[0][1].hasOnlineOverride).toBeUndefined();
     });
 
     // With the best-lyric search on, the lyrics are fetched for the search anyway: an entry saved before chorus origins
@@ -744,6 +750,224 @@ describe('online QQ lyric candidate plumbing', () => {
         await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics: vi.fn(), onDone: vi.fn() });
 
         expect(autoMatchMock).not.toHaveBeenCalled();
+    });
+
+    it('never re-searches a legacy line-only state that reads as hand-picked', async () => {
+        // Stored before onlineOverrideChosenByHand existed: a hand pick
+        // recorded matchedIsPureMusic: false, the automatic pick left it unset.
+        const lineOnly = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'hand', words: [] }],
+            isWordByWord: false,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: lineOnly,
+            matchedIsPureMusic: false,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: lineOnly, isPureMusic: false, chorusRanges: [] });
+
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics: vi.fn(), onDone: vi.fn() });
+
+        expect(autoMatchMock).not.toHaveBeenCalled();
+        expect(saveLyricsStateMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the stored lines where the re-search finds only other lines', async () => {
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        const other = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'other', words: [] }],
+            isWordByWord: false,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue({ lyrics: other, source: 'netease', id: 101, song });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(song, expect.objectContaining({
+            onlineOverrideLyrics: stored,
+            autoLyricMatchCheckedAt: expect.any(Number),
+        }));
+    });
+
+    it('keeps the stored lines where the re-search verdict is pure music', async () => {
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue({ isPureMusic: true, source: 'netease', id: 101 });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+        expect(saveLyricsStateMock.mock.calls[0][1].matchedIsPureMusic).toBeUndefined();
+    });
+
+    it('does not re-search inside the negative-cache interval', async () => {
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+            autoLyricMatchCheckedAt: Date.now(),
+        });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(autoMatchMock).not.toHaveBeenCalled();
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
+    });
+
+    it('upgrades to the own word-by-word lyric over a stored line override', async () => {
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        const ownWord = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'own', words: [{ text: 'own', startTime: 0, endTime: 1 }] }],
+            isWordByWord: true,
+        };
+        lyricSettings.preferredAlternativeLyricSource = 'kugou';
+        prefersOwnWordByWordMock.mockReturnValue(true);
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: ownWord, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue(null);
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(ownWord);
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(song, expect.objectContaining({
+            hasOnlineOverride: false,
+            onlineOverrideLyrics: null,
+        }));
+    });
+
+    it('shows no lyric for a DJ track whose stored override is line-only', async () => {
+        const djSong: SongResult = { ...song, name: 'Song (DJ版)' };
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue({ lyrics: stored, source: 'netease', id: 101, song: djSong });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(djSong, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(null);
+        expect(onLyrics).not.toHaveBeenCalledWith(stored);
+    });
+
+    it('does not overwrite a hand pick made while the search ran', async () => {
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        const hand = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'hand', words: [] }],
+            isWordByWord: false,
+        };
+        const wordLevel = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'word', words: [{ text: 'word', startTime: 0, endTime: 1 }] }],
+            isWordByWord: true,
+        };
+        loadLyricsStateMock
+            .mockResolvedValueOnce({
+                lyricsSource: 'online',
+                hasOnlineOverride: true,
+                onlineOverrideLyrics: stored,
+                onlineOverrideChosenByHand: false,
+                matchedSongId: 'q1',
+                matchedLyricsSource: 'qq',
+            })
+            .mockResolvedValue({
+                lyricsSource: 'online',
+                hasOnlineOverride: true,
+                onlineOverrideLyrics: hand,
+                onlineOverrideChosenByHand: true,
+                matchedSongId: 'hand-1',
+                matchedLyricsSource: 'netease',
+            });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue({ lyrics: wordLevel, source: 'qq', id: 201, song });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(saveLyricsStateMock).not.toHaveBeenCalled();
+        expect(onLyrics).toHaveBeenLastCalledWith(hand);
+    });
+
+    it('does not write where the setting was turned off while the search ran', async () => {
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        const wordLevel = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'word', words: [{ text: 'word', startTime: 0, endTime: 1 }] }],
+            isWordByWord: true,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockImplementation(async () => {
+            lyricSettings.autoUseBestLyric = false;
+            return { lyrics: wordLevel, source: 'qq', id: 201, song };
+        });
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(saveLyricsStateMock).not.toHaveBeenCalled();
+        expect(onLyrics).toHaveBeenLastCalledWith(stored);
     });
 });
 
@@ -879,7 +1103,11 @@ describe('instrumental tracks, once auto-match has settled them', () => {
 
         expect(onLyrics).toHaveBeenLastCalledWith(lyrics);
         expect(onPureMusicChange).not.toHaveBeenCalledWith(true);
-        expect(saveLyricsStateMock).not.toHaveBeenCalled();
+        // No pure-music verdict is stored; only the negative-cache stamp.
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(song, expect.objectContaining({
+            autoLyricMatchCheckedAt: expect.any(Number),
+        }));
+        expect(saveLyricsStateMock.mock.calls[0][1].matchedIsPureMusic).toBeUndefined();
     });
 
     it('never takes an imported selection away from the listener', async () => {

@@ -3,7 +3,7 @@ import { saveToCache } from './db';
 import { PrefetchedSongData, isUrlValid, updatePrefetchedAudioUrl } from './prefetchService';
 import { isPureMusicLyricText } from '../utils/lyrics/pureMusic';
 import { readCachedPlaybackLyrics } from './onlineMusic/cachedPlaybackLyrics';
-import { isAutoMatchedLineOnlyOverride, loadOnlineLyricsState, markOnlineLyricsPureMusic, resolveOnlineLyrics, resolveOnlineLyricsPureMusic, saveOnlineLyricsState } from '../utils/onlineLyricsState';
+import { decideAutoLyricMatch, guardStructuralVersionLyrics, isAutoLyricMatchDue, isAutoMatchedLineOnlyOverride, loadOnlineLyricsState, resolveOnlineLyrics, resolveOnlineLyricsPureMusic, saveOnlineLyricsState } from '../utils/onlineLyricsState';
 import { autoMatchBestLyric } from '../utils/lyrics/autoMatchBestLyric';
 import { isStructuralVersionTitle } from '../utils/lyrics/matchScore';
 import { getPlatformLyricSource } from '../utils/lyrics/lyricSources';
@@ -622,10 +622,13 @@ export async function loadOnlineSongLyrics(
             keepOwn: lyricSettings.keepProviderWordTiming,
         }, lyricSettings.preferredAlternativeLyricSource);
     };
-    if (preferredCachedLyrics && (hasAuthoritativeLyricsSelection || !initialSettingsLyricSettings.autoUseBestLyric)) {
-        const cachedText = preferredCachedLyrics.lines.map(line => line.fullText).join('\n');
-        onPureMusicChange?.(resolveOnlineLyricsPureMusic(onlineLyricsState, cachedText));
-        onLyrics(preferredCachedLyrics);
+    const structuralVersion = isStructuralVersionTitle(song.name);
+    if (preferredCachedLyrics && (hasAuthoritativeLyricsSelection || !initialSettingsLyricSettings.autoUseBestLyric
+        || (!isAutoLyricMatchDue(onlineLyricsState) && !(autoLineOnlyOverride && cachedLyrics?.isWordByWord)))) {
+        const guardedCachedLyrics = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, preferredCachedLyrics);
+        const cachedText = guardedCachedLyrics?.lines.map(line => line.fullText).join('\n') ?? '';
+        onPureMusicChange?.(guardedCachedLyrics ? resolveOnlineLyricsPureMusic(onlineLyricsState, cachedText) : false);
+        onLyrics(guardedCachedLyrics);
         onDone();
         return;
     }
@@ -643,17 +646,20 @@ export async function loadOnlineSongLyrics(
         const effectiveLyrics = preferredPrefetchedLyrics ?? prefetched.lyrics;
 
   const settingsLyricSettings = useLyricSettingsStore.getState();
-        const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
-            && !keepsOwnWordByWord(effectiveLyrics);
+        const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && onlineLyricsState?.lyricsSource !== 'imported'
+            && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
+            && isAutoLyricMatchDue(onlineLyricsState)
+            && (!keepsOwnWordByWord(prefetched.lyrics) || autoLineOnlyOverride);
 
-        if (!shouldAutoMatch) {
-            const effectiveText = effectiveLyrics?.lines.map(line => line.fullText).join('\n') ?? '';
+        if (!shouldAutoMatch && !(autoLineOnlyOverride && prefetched.lyrics.isWordByWord)) {
+            const guardedEffectiveLyrics = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, effectiveLyrics);
+            const effectiveText = guardedEffectiveLyrics?.lines.map(line => line.fullText).join('\n') ?? '';
             onPureMusicChange?.(
                 onlineLyricsState?.lyricsSource === 'online' && typeof onlineLyricsState.matchedIsPureMusic === 'boolean'
                     ? onlineLyricsState.matchedIsPureMusic
                     : (prefetched.lyricRaw?.isPureMusic || isPureMusicLyricText(effectiveText) || isPureMusicLyricText(prefetched.lyricRaw?.mainLrc))
             );
-            onLyrics(effectiveLyrics);
+            onLyrics(guardedEffectiveLyrics);
             saveToCache(lyricCacheKey, prefetched.lyrics);
             saveLyricCacheSongMetadata(song);
             onDone();
@@ -704,12 +710,18 @@ export async function loadOnlineSongLyrics(
 
     if (!isCurrent()) return;
 
-    let resolvedLyrics = resolveOnlineLyrics(onlineLyricsState, parsedLyrics);
+    const existingLyrics = resolveOnlineLyrics(onlineLyricsState, parsedLyrics);
+    let resolvedLyrics = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, existingLyrics);
     let finalState = onlineLyricsState;
 
   const settingsLyricSettings = useLyricSettingsStore.getState();
-    const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
-        && !keepsOwnWordByWord(parsedLyrics);
+    const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && onlineLyricsState?.lyricsSource !== 'imported'
+        && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
+        && isAutoLyricMatchDue(onlineLyricsState)
+        // The platform's own word timing settling the pick must not leave a
+        // stored line override standing over it: with such an override the
+        // pick still runs (and the own word lyric in hand is the fallback).
+        && (!keepsOwnWordByWord(parsedLyrics) || autoLineOnlyOverride);
 
     // A DJ/remix/version track is only ever served a lyric timed to its own version. Its own
     // line-level lyric is often a stretched copy of the original's timeline (the database
@@ -718,9 +730,6 @@ export async function loadOnlineSongLyrics(
     // than a mistimed one. A word-by-word own lyric is trusted and shown as usual. This only
     // binds structural versions (a DJ cut, a remix); a live take keeps the song's words and
     // roughly its timing, so it is shown as before.
-    if (shouldAutoMatch && isStructuralVersionTitle(song.name) && parsedLyrics && !parsedLyrics.isWordByWord) {
-        resolvedLyrics = null;
-    }
 
     if (shouldAutoMatch) {
         // The lyrics in hand are already displayable, so hand them over and report done BEFORE the
@@ -763,33 +772,61 @@ export async function loadOnlineSongLyrics(
                     }
                     : undefined
             });
-            if (bestMatch && 'lyrics' in bestMatch && bestMatch.source !== ownProviderId) {
-                const overrideState: OnlineLyricsState = {
-                    lyricsSource: 'online',
-                    matchedSongId: bestMatch.id,
-                    hasOnlineOverride: true,
-                    onlineOverrideLyrics: bestMatch.lyrics,
-                    onlineOverrideChosenByHand: false,
-                    matchedLyricsSource: bestMatch.source,
-                    matchedLyricsProviderPlatform: bestMatch.matchedLyricsProviderPlatform,
-                };
-                await saveOnlineLyricsState(song, overrideState);
-                resolvedLyrics = bestMatch.lyrics;
-                finalState = overrideState;
-                onStateChange?.(overrideState);
-            } else if (bestMatch?.isPureMusic) {
-                // Checked against `true`, not with `in`: a MATCH object also carries
-                // `isPureMusic: false`, so `'isPureMusic' in bestMatch` was true for it too - and
-                // a best match from the track's own provider (which fails the branch above) then
-                // landed here and had its perfectly good lyrics thrown away as instrumental.
-                const pureMusic = markOnlineLyricsPureMusic(onlineLyricsState);
-                await saveOnlineLyricsState(song, pureMusic);
-                resolvedLyrics = null;
-                finalState = pureMusic;
-                onStateChange?.(pureMusic);
-            }
+            // The platform's own word-by-word lyric in hand is already the
+            // upgrade a stored line override waits for: where the search
+            // found no word-by-word lyric elsewhere, it lands instead of
+            // the line override standing (or a pure-music verdict deleting
+            // it). decideAutoLyricMatch re-reads the stored state and the
+            // setting before writing, and only accepts an upgrade.
+            const ownWordFallback = autoLineOnlyOverride && parsedLyrics?.isWordByWord && ownLyricSource
+                ? {
+                    lyrics: parsedLyrics,
+                    source: ownLyricSource.id,
+                    id: song.id,
+                    isPureMusic: false as const,
+                }
+                : null;
+            const answer = bestMatch && 'lyrics' in bestMatch && bestMatch.lyrics.isWordByWord
+                ? bestMatch
+                : (ownWordFallback ?? bestMatch);
+            const persisted = decideAutoLyricMatch({
+                song,
+                initialState: onlineLyricsState,
+                freshState: await loadOnlineLyricsState(song),
+                answer,
+                existingLyrics,
+                ownProviderId,
+                isStructuralVersion: structuralVersion,
+                autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,
+            });
+            if (persisted.stateToSave) await saveOnlineLyricsState(song, persisted.stateToSave);
+            resolvedLyrics = persisted.lyrics;
+            finalState = persisted.state;
+            onStateChange?.(persisted.state);
         } catch (error) {
             console.warn('[OnlinePlayback] Failed to auto-match best lyric:', error);
+        }
+    } else if (autoLineOnlyOverride && parsedLyrics?.isWordByWord && settingsLyricSettings.autoUseBestLyric) {
+        // No search is due (negative cache, or the own timing settles the
+        // pick), but the platform's own word-by-word lyric is in hand and
+        // the stored line override must not stand over it.
+        const ownProviderId = song.sourceRef?.kind === 'online' ? song.sourceRef.providerId : null;
+        const ownLyricSource = getPlatformLyricSource(ownProviderId);
+        if (ownLyricSource) {
+            const persisted = decideAutoLyricMatch({
+                song,
+                initialState: onlineLyricsState,
+                freshState: await loadOnlineLyricsState(song),
+                answer: { lyrics: parsedLyrics, source: ownLyricSource.id, id: song.id, isPureMusic: false },
+                existingLyrics,
+                ownProviderId,
+                isStructuralVersion: structuralVersion,
+                autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,
+            });
+            if (persisted.stateToSave) await saveOnlineLyricsState(song, persisted.stateToSave);
+            resolvedLyrics = persisted.lyrics;
+            finalState = persisted.state;
+            onStateChange?.(persisted.state);
         }
     }
 
