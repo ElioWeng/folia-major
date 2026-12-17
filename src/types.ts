@@ -1424,6 +1424,14 @@ export interface OnlineLyricsState {
   // with no word-by-word lyric anywhere does not pay the full multi-source
   // search on every play and every prefetch pass.
   autoLyricMatchCheckedAt?: number;
+  // How long that conclusion stands, where it stands for less than the usual
+  // interval: a search some source failed or timed out in is inconclusive, so
+  // it is retried sooner instead of standing for the full interval.
+  autoLyricMatchRetryMs?: number;
+  // The preferred lyric source the stamped search ran under. Changing the
+  // preference makes the stamp stale: the pick the listener now prefers has
+  // not been asked for this song yet.
+  autoLyricMatchPreferredSource?: LyricProviderSource;
   matchedSongId?: MediaId;
   matchedIsPureMusic?: boolean;
   matchedLyricsSource?: LyricProviderSource;

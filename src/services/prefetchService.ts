@@ -436,7 +436,7 @@ const prefetchSong = async (
                 const structuralVersion = isStructuralVersionTitle(song.name);
                 const shouldAutoMatch = autoUseBest && onlineLyricsState?.lyricsSource !== 'imported'
                     && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
-                    && isAutoLyricMatchDue(onlineLyricsState)
+                    && isAutoLyricMatchDue(onlineLyricsState, Date.now(), preferredSource)
                     && (!keepsOwnWordTiming || autoLineOnlyOverride);
 
                 if (shouldAutoMatch) {
@@ -444,10 +444,12 @@ const prefetchSong = async (
                         const metadata = getProviderSongMetadata(song);
                         const artistName = metadata.artists.map(a => a.name).join(', ');
                         const ownLyricSource = getPlatformLyricSource(sourceRef.providerId);
+                        let transientFailure = false;
                         const bestMatch = await autoMatchBestLyric(song.name, artistName, metadata.durationMs, {
                             album: metadata.album?.name,
                             preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
                             keepOwnWordTiming: settingsLyricSettings.keepProviderWordTiming,
+                            onTransientFailure: () => { transientFailure = true; },
                             // A provider with no alternate name may still name the artist in the
                             // title ("Artist - Title"): that prefix is the second attempt, only
                             // asked when the provider's own artist found nothing.
@@ -468,8 +470,12 @@ const prefetchSong = async (
                                 } }
                                 : {})
                         });
-                        const ownWordFallback = autoLineOnlyOverride && parsedLyrics?.isWordByWord && ownLyricSource
-                            ? { lyrics: parsedLyrics, source: ownLyricSource.id, id: song.id, isPureMusic: false as const }
+                        // The own platform need not be a lyric source for
+                        // its own word-by-word lyric to be the upgrade (see
+                        // the playback path): naming the platform lets the
+                        // decision clear the line override over it.
+                        const ownWordFallback = autoLineOnlyOverride && parsedLyrics?.isWordByWord
+                            ? { lyrics: parsedLyrics, source: ownLyricSource?.id ?? sourceRef.providerId, id: song.id, isPureMusic: false as const }
                             : null;
                         const answer = bestMatch && 'lyrics' in bestMatch && bestMatch.lyrics.isWordByWord
                             ? bestMatch
@@ -479,7 +485,9 @@ const prefetchSong = async (
                             initialState: onlineLyricsState,
                             freshState: await loadOnlineLyricsState(song),
                             answer,
-                            existingLyrics: resolvedLyrics,
+                            baseLyrics: parsedLyrics,
+                            preferredSource,
+                            transientFailure,
                             ownProviderId: sourceRef.providerId,
                             isStructuralVersion: structuralVersion,
                             autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,
@@ -496,20 +504,19 @@ const prefetchSong = async (
                     // No search due, but the own word-by-word lyric in hand
                     // still replaces the stored line override.
                     const ownLyricSource = getPlatformLyricSource(sourceRef.providerId);
-                    if (ownLyricSource) {
-                        const persisted = decideAutoLyricMatch({
-                            song,
-                            initialState: onlineLyricsState,
-                            freshState: await loadOnlineLyricsState(song),
-                            answer: { lyrics: parsedLyrics, source: ownLyricSource.id, id: song.id, isPureMusic: false },
-                            existingLyrics: resolvedLyrics,
-                            ownProviderId: sourceRef.providerId,
-                            isStructuralVersion: structuralVersion,
-                            autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,
-                        });
-                        if (persisted.stateToSave) await saveOnlineLyricsState(song, persisted.stateToSave);
-                        finalLyrics = persisted.lyrics;
-                    }
+                    const persisted = decideAutoLyricMatch({
+                        song,
+                        initialState: onlineLyricsState,
+                        freshState: await loadOnlineLyricsState(song),
+                        answer: { lyrics: parsedLyrics, source: ownLyricSource?.id ?? sourceRef.providerId, id: song.id, isPureMusic: false },
+                        baseLyrics: parsedLyrics,
+                        preferredSource,
+                        ownProviderId: sourceRef.providerId,
+                        isStructuralVersion: structuralVersion,
+                        autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,
+                    });
+                    if (persisted.stateToSave) await saveOnlineLyricsState(song, persisted.stateToSave);
+                    finalLyrics = persisted.lyrics;
                 } else {
                     console.log(
                         `[Prefetch] Skipping autoMatchBestLyric for "${song.name}": ` +

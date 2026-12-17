@@ -5,6 +5,7 @@ import { hasRenderableLyrics } from './lyrics/validity';
 import type { MigrationResult } from './lyrics/renderHints';
 import { migrateLyricDataRenderHints as migrateLyrics } from './lyrics/renderHints';
 import { isPureMusicLyricText } from './lyrics/pureMusic';
+import { isLyricProviderSource } from './lyrics/lyricSources';
 
 // src/utils/onlineLyricsState.ts
 
@@ -74,6 +75,26 @@ export const getOnlineLyricsSourceLabel = (state: OnlineLyricsState | null | und
     state?.lyricsSource === 'imported' ? 'imported' : 'online';
 
 /**
+ * Whether the stored override is the listener's own choice. The explicit flag
+ * says so where it exists; a state stored before the flag existed carries
+ * none either way, and the writers of that era still differ in one stored
+ * field: picking by hand (and the listener asking for the best lyric)
+ * recorded `matchedIsPureMusic: false`, while the automatic pick in
+ * playback/prefetch left it unset. So a flagless override with a recorded
+ * `false` reads as suspected hand-picked. Every guard that spares a hand
+ * choice - the re-search, the structural-version guard - reads it through
+ * here, so the legacy signal cannot be honoured in one and missed in another.
+ */
+export const isOnlineOverrideChosenByHand = (
+    state: OnlineLyricsState | null | undefined,
+): boolean => Boolean(
+    state?.hasOnlineOverride
+    && (state.onlineOverrideChosenByHand === true
+        || (state.onlineOverrideChosenByHand === undefined
+            && state.matchedIsPureMusic === false)),
+);
+
+/**
  * A stored override the automatic pick settled for, timed by line only: not a
  * choice the listener made, so it must not end the search. The first play of
  * a song could save such lines while the word-by-word source timed out (its
@@ -89,20 +110,14 @@ export const isAutoMatchedLineOnlyOverride = (
     state: OnlineLyricsState | null | undefined,
 ): boolean => Boolean(
     state?.hasOnlineOverride
-    && state.onlineOverrideChosenByHand !== true
-    // A state stored before `onlineOverrideChosenByHand` existed carries no
-    // flag either way, and a hand-picked line lyric stored then must not be
-    // re-searched and overwritten. The writers of that era still differ in
-    // one stored field: picking by hand (and the listener asking for the
-    // best lyric) recorded `matchedIsPureMusic: false`, while the automatic
-    // pick in playback/prefetch left it unset. So a flagless state with a
-    // recorded `false` reads as suspected hand-picked and is settled; only
-    // a flagless state with no verdict at all reads as the old automatic
-    // pick. The trade-off: a legacy state some other writer stamped `false`
-    // on keeps its lines until the listener re-picks - never overwriting a
-    // suspected hand choice is worth that. New automatic picks store
-    // `onlineOverrideChosenByHand: false` explicitly and are unaffected.
-    && (state.onlineOverrideChosenByHand === false || state.matchedIsPureMusic === undefined)
+    // A suspected hand pick (isOnlineOverrideChosenByHand) is settled and
+    // never re-searched or overwritten; only a flagless state with no verdict
+    // at all reads as the old automatic pick. The trade-off: a legacy state
+    // some other writer stamped `false` on keeps its lines until the listener
+    // re-picks - never overwriting a suspected hand choice is worth that.
+    // New automatic picks store `onlineOverrideChosenByHand: false`
+    // explicitly and are unaffected.
+    && !isOnlineOverrideChosenByHand(state)
     && !state.matchedIsPureMusic
     && state.onlineOverrideLyrics
     && !state.onlineOverrideLyrics.isWordByWord,
@@ -118,12 +133,39 @@ export const isAutoMatchedLineOnlyOverride = (
  */
 export const AUTO_LYRIC_MATCH_RETRY_MS = 6 * 60 * 60 * 1000;
 
-/** Whether the automatic pick may run for this state yet (negative cache). */
+/**
+ * How long a search some source failed or timed out in stands before the pick
+ * runs again. Such a search never concluded there is no word-by-word lyric -
+ * the source that had it may simply not have answered - so it must not stand
+ * for the full interval; ten minutes still keeps a provider that is down
+ * from being re-asked on every play and every prefetch pass.
+ */
+export const AUTO_LYRIC_MATCH_TRANSIENT_RETRY_MS = 10 * 60 * 1000;
+
+/**
+ * Whether the automatic pick may run for this state yet (negative cache).
+ * `preferredSource` is the listener's current preference: a stamp left by a
+ * search under another preference (or by one stored before the preference
+ * was recorded) is stale, because the source now preferred has not been
+ * asked for this song. A stamp in the future - the clock moved, or the state
+ * came from a device whose clock was ahead - is due at once rather than
+ * locking the song out until real time catches up with it.
+ */
 export const isAutoLyricMatchDue = (
     state: OnlineLyricsState | null | undefined,
     now: number = Date.now(),
-): boolean => !state?.autoLyricMatchCheckedAt
-    || now - state.autoLyricMatchCheckedAt >= AUTO_LYRIC_MATCH_RETRY_MS;
+    preferredSource?: LyricProviderSource,
+): boolean => {
+    const checkedAt = state?.autoLyricMatchCheckedAt;
+    if (!checkedAt || !Number.isFinite(checkedAt) || checkedAt > now) return true;
+    if (preferredSource !== undefined
+        && state.autoLyricMatchPreferredSource !== preferredSource) return true;
+    const retryMs = state.autoLyricMatchRetryMs;
+    const interval = typeof retryMs === 'number' && Number.isFinite(retryMs) && retryMs > 0
+        ? Math.min(retryMs, AUTO_LYRIC_MATCH_RETRY_MS)
+        : AUTO_LYRIC_MATCH_RETRY_MS;
+    return now - checkedAt >= interval;
+};
 
 /**
  * The lyrics a structural version (DJ/remix) may show: only a word-by-word
@@ -141,7 +183,7 @@ export const guardStructuralVersionLyrics = (
     if (!lyrics) return null;
     if (!isStructuralVersion || lyrics.isWordByWord) return lyrics;
     const chosenByListener = state?.lyricsSource === 'imported'
-        || state?.onlineOverrideChosenByHand === true;
+        || isOnlineOverrideChosenByHand(state);
     return chosenByListener ? lyrics : null;
 };
 
@@ -167,13 +209,25 @@ export const markOnlineLyricsPureMusic = (
     // reads the same way `resolveOnlineLyrics` will read it.
     onlineOverrideLyrics: null,
     matchedIsPureMusic: true,
+    // A settled verdict needs no negative-cache stamp standing over it.
+    autoLyricMatchCheckedAt: undefined,
+    autoLyricMatchRetryMs: undefined,
+    autoLyricMatchPreferredSource: undefined,
 });
 
 /** The automatic pick's answer, as the background callers hand it over. */
 export type AutoLyricMatchAnswer =
     | {
         lyrics: LyricData;
-        source: LyricProviderSource;
+        /**
+         * The lyric source the answer came from, or the song's own platform id
+         * where that platform is not a lyric source at all: its own
+         * word-by-word lyric is still the upgrade a stored line override
+         * waits for, and naming the platform is how the decision recognises
+         * the song itself. Only a lyric source is stored as the matched
+         * source; a platform id is not one and is never stored as such.
+         */
+        source: string;
         id: number | string;
         matchedLyricsProviderPlatform?: OnlineLyricsState['matchedLyricsProviderPlatform'];
         isPureMusic?: false;
@@ -188,8 +242,21 @@ export interface PersistAutoLyricMatchOptions {
     /** The stored state re-read at write time, after the search. */
     freshState: OnlineLyricsState | null;
     answer: AutoLyricMatchAnswer;
-    /** Lyrics already in hand (the platform's own, or the stored override). */
-    existingLyrics: LyricData | null | undefined;
+    /**
+     * The song's base lyrics: its own platform's, before any stored choice
+     * was resolved over them. This - not the initially resolved lyrics,
+     * which may be the very override the listener has since cleared or
+     * replaced - is the fallback shown where the write is refused and the
+     * fresh state holds no choice of its own.
+     */
+    baseLyrics: LyricData | null | undefined;
+    /** The preferred source the search ran under, stamped with a negative cache. */
+    preferredSource?: LyricProviderSource;
+    /**
+     * Some source failed or timed out during the search, so a conclusion of
+     * "no upgrade" is inconclusive and stands only for the short interval.
+     */
+    transientFailure?: boolean;
     /** The song's own platform id, where it is a lyric source. */
     ownProviderId: string | null;
     /** A DJ/remix track: only a same-version word-by-word lyric may land. */
@@ -253,12 +320,12 @@ const stateFingerprint = (state: OnlineLyricsState | null | undefined): string =
 export const decideAutoLyricMatch = (
     options: PersistAutoLyricMatchOptions,
 ): PersistAutoLyricMatchResult => {
-    const { song, initialState, freshState, answer, existingLyrics, ownProviderId, isStructuralVersion } = options;
+    const { song, initialState, freshState, answer, baseLyrics, ownProviderId, isStructuralVersion } = options;
     const now = options.now ?? Date.now();
     const keptLyrics = () => guardStructuralVersionLyrics(
         isStructuralVersion,
         freshState,
-        resolveOnlineLyrics(freshState, existingLyrics ?? null),
+        resolveOnlineLyrics(freshState, baseLyrics ?? null),
     );
 
     if (!options.autoUseBestLyric()
@@ -273,6 +340,10 @@ export const decideAutoLyricMatch = (
             ...freshState,
             lyricsSource: freshState?.lyricsSource ?? 'online',
             autoLyricMatchCheckedAt: now,
+            autoLyricMatchRetryMs: options.transientFailure
+                ? AUTO_LYRIC_MATCH_TRANSIENT_RETRY_MS
+                : undefined,
+            autoLyricMatchPreferredSource: options.preferredSource,
         };
         return { state: stamped, stateToSave: stamped, lyrics: keptLyrics(), accepted: false };
     };
@@ -303,9 +374,11 @@ export const decideAutoLyricMatch = (
             // Left unset, as the automatic pick has always stored it: a
             // recorded `false` is the legacy hand-picked signal above.
             matchedIsPureMusic: undefined,
-            matchedLyricsSource: answer.source,
+            matchedLyricsSource: isLyricProviderSource(answer.source) ? answer.source : undefined,
             matchedLyricsProviderPlatform: answer.matchedLyricsProviderPlatform,
             autoLyricMatchCheckedAt: undefined,
+            autoLyricMatchRetryMs: undefined,
+            autoLyricMatchPreferredSource: undefined,
         };
         return { state: nextState, stateToSave: nextState, lyrics: answer.lyrics, accepted: true };
     }
@@ -313,7 +386,7 @@ export const decideAutoLyricMatch = (
     if (answer?.isPureMusic) {
         // A verdict of "instrumental" never deletes line lyrics in hand:
         // where lines exist the verdict is the suspect answer, not them.
-        if (hasRenderableLyrics(existingLyrics)
+        if (hasRenderableLyrics(baseLyrics)
             || hasRenderableLyrics(initialState?.onlineOverrideLyrics)) {
             return stampNegativeCache();
         }

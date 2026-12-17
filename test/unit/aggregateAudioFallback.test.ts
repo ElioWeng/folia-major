@@ -165,7 +165,9 @@ describe('findAggregateFullTrack', () => {
         }));
 
         await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
-        expect(probeIds).toEqual(['n1', 'n2', 'n3']);
+        // Each candidate is probed on both routes (a trial measure on one
+        // does not settle it), but the fourth is never probed at all.
+        expect([...new Set(probeIds)]).toEqual(['n1', 'n2', 'n3']);
     });
 
     it('does not poison the direct route with an empty result', async () => {
@@ -226,16 +228,17 @@ describe('findAggregateFullTrack', () => {
         }));
 
         await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
-        // Two sources, direct only: a plain empty answer pays for no proxy
-        // request and is not retried.
-        expect(searches).toBe(2);
+        // Two sources on both routes: a plain empty answer from the direct
+        // route does not settle it (the proxy leaves from elsewhere), but
+        // both routes plain is conclusive and is not retried.
+        expect(searches).toBe(4);
     });
 
     it('retries only the source whose search failed, reusing the other answer', async () => {
-        // NetEase answers empty; JOOX's direct route is refused and its
-        // proxy answers empty - empty alongside a failure is not conclusive,
-        // so JOOX alone is retried and finds the copy. NetEase is not
-        // searched again.
+        // NetEase answers empty on both routes; JOOX's direct route is
+        // refused and its proxy answers empty - empty alongside a failure is
+        // not conclusive, so JOOX alone is retried and finds the copy.
+        // NetEase is not searched again.
         const searches: string[] = [];
         let jooxDirectSearches = 0;
         vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -258,7 +261,7 @@ describe('findAggregateFullTrack', () => {
 
         const match = await findAggregateFullTrack(wanted);
         expect(match?.providerId).toBe('aggregate-joox');
-        expect(searches.filter(url => url.includes('source=netease'))).toHaveLength(1);
+        expect(searches.filter(url => url.includes('source=netease'))).toHaveLength(2);
         expect(jooxDirectSearches).toBe(2);
     });
 
@@ -310,8 +313,76 @@ describe('findAggregateFullTrack', () => {
 
         const match = await findAggregateFullTrack(wanted);
         expect(match?.providerId).toBe('aggregate-netease');
-        expect(searches).toBe(2);
+        // One NetEase search (usable direct), two JOOX searches (empty on
+        // both routes): the probe retry searches nothing again.
+        expect(searches).toBe(3);
         expect(directProbes).toBe(2);
+    });
+
+    it('asks the proxy where the direct route answers empty, and takes its copy', async () => {
+        // The routes leave from different places: what one region's
+        // catalogue answers empty the other may answer whole, so a direct
+        // empty answer does not settle the search.
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const direct = url.startsWith('https://music-api.gdstudio.xyz');
+            if (url.includes('types=search')) {
+                return new Response(JSON.stringify(!direct && url.includes('source=netease')
+                    ? [{ id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                    : []), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({
+                url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+        expect(match?.providerId).toBe('aggregate-netease');
+        expect(match?.matchedSongId).toBe('n1');
+    });
+
+    it('does not let a search with no scoring candidate win over the other route', async () => {
+        // A well-formed list of other songs is a plain no-match, not a usable
+        // answer: the proxy's scoring candidate still gets its chance.
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const direct = url.startsWith('https://music-api.gdstudio.xyz');
+            if (url.includes('types=search')) {
+                if (direct) {
+                    return new Response(JSON.stringify([
+                        { id: 'x1', name: '别的歌', artist: ['别人'], source: 'netease' },
+                    ]), { status: 200, headers: { 'content-type': 'application/json' } });
+                }
+                return new Response(JSON.stringify(url.includes('source=netease')
+                    ? [{ id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                    : []), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({
+                url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+        expect(match?.matchedSongId).toBe('n1');
+    });
+
+    it('does not let a trial-length probe win over the other route', async () => {
+        // The direct probe measures as a trial; the proxy's copy of the same
+        // candidate measures whole and must not be aborted by the trial.
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const direct = url.startsWith('https://music-api.gdstudio.xyz');
+            if (url.includes('types=search')) {
+                return new Response(JSON.stringify(url.includes('source=netease')
+                    ? [{ id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' }]
+                    : []), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({
+                url: 'https://m701.music.126.net/x.mp3', br: 320,
+                size: direct ? 1_200_000 : 9_701_921,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+        expect(match?.providerId).toBe('aggregate-netease');
+        expect(match?.estimatedSeconds).toBeGreaterThan(200);
     });
 
     it('lets the proxy join while the direct route hangs, instead of stacking timeouts', async () => {

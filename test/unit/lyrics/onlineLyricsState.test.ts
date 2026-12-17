@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LyricData, OnlineLyricsState, SongResult } from '@/types';
 import {
     AUTO_LYRIC_MATCH_RETRY_MS,
+    AUTO_LYRIC_MATCH_TRANSIENT_RETRY_MS,
     decideAutoLyricMatch,
     guardStructuralVersionLyrics,
     isAutoLyricMatchDue,
@@ -48,7 +49,7 @@ const decide = (overrides: Partial<Parameters<typeof decideAutoLyricMatch>[0]> =
         initialState,
         freshState: initialState,
         answer: null,
-        existingLyrics: line('stored'),
+        baseLyrics: line('base'),
         ownProviderId: 'kugou',
         isStructuralVersion: false,
         autoUseBestLyric: () => true,
@@ -112,7 +113,7 @@ describe('decideAutoLyricMatch upgrade-only acceptance', () => {
         const result = decide({
             initialState: null,
             freshState: null,
-            existingLyrics: null,
+            baseLyrics: null,
             answer: { isPureMusic: true, source: 'qq', id: 'q1' },
         });
         expect(result.accepted).toBe(true);
@@ -143,7 +144,7 @@ describe('decideAutoLyricMatch upgrade-only acceptance', () => {
         const result = decide({
             initialState: null,
             freshState: null,
-            existingLyrics: line('own'),
+            baseLyrics: line('own'),
             answer: { lyrics: line('own'), source: 'kugou', id: 'song-1' },
         });
         expect(result.accepted).toBe(true);
@@ -196,6 +197,46 @@ describe('decideAutoLyricMatch write-time re-read', () => {
         expect(result.lyrics?.lines[0].fullText).toBe('stored');
     });
 
+    it('shows the base lyrics where the choice was cleared during the search', () => {
+        // The write is refused (the state changed under the search) and the
+        // fresh state holds no choice: what stands is the song's own base
+        // lyric, not the initially resolved override the listener cleared.
+        const result = decide({
+            freshState: null,
+            answer: { lyrics: word('word'), source: 'netease', id: 'n1' },
+        });
+        expect(result.accepted).toBe(false);
+        expect(result.stateToSave).toBeNull();
+        expect(result.lyrics?.lines[0].fullText).toBe('base');
+    });
+
+    it('clears the line override for the own word lyric of a platform that is not a lyric source', () => {
+        const result = decide({
+            song: { ...song, sourceRef: { kind: 'online', providerId: 'bodian', mediaId: 'song-1' } },
+            ownProviderId: 'bodian',
+            answer: { lyrics: word('own'), source: 'bodian', id: 'song-1' },
+        });
+        expect(result.accepted).toBe(true);
+        expect(result.lyrics?.isWordByWord).toBe(true);
+        expect(result.stateToSave?.hasOnlineOverride).toBe(false);
+        expect(result.stateToSave?.onlineOverrideLyrics).toBeNull();
+        // A platform id is not a lyric source and is never stored as one.
+        expect(result.stateToSave?.matchedLyricsSource).toBeUndefined();
+    });
+
+    it('stamps only the short interval where the search failed transiently', () => {
+        const result = decide({ answer: null, transientFailure: true, preferredSource: 'qq' });
+        expect(result.stateToSave?.autoLyricMatchCheckedAt).toBe(1_000_000);
+        expect(result.stateToSave?.autoLyricMatchRetryMs).toBe(AUTO_LYRIC_MATCH_TRANSIENT_RETRY_MS);
+        expect(result.stateToSave?.autoLyricMatchPreferredSource).toBe('qq');
+        expect(isAutoLyricMatchDue(
+            result.stateToSave, 1_000_000 + AUTO_LYRIC_MATCH_TRANSIENT_RETRY_MS - 1, 'qq',
+        )).toBe(false);
+        expect(isAutoLyricMatchDue(
+            result.stateToSave, 1_000_000 + AUTO_LYRIC_MATCH_TRANSIENT_RETRY_MS, 'qq',
+        )).toBe(true);
+    });
+
     it('keeps an imported file stored alongside the override', () => {
         const initialState = autoLineState({
             importedLyrics: line('imported'),
@@ -231,11 +272,27 @@ describe('structural-version guard', () => {
         )).not.toBeNull();
     });
 
+    it('keeps a legacy hand-picked line lyric for a DJ track', () => {
+        // No flag, but the recorded non-pure verdict is the legacy hand-pick
+        // signal: the guard honours it the same way the re-search does.
+        expect(guardStructuralVersionLyrics(
+            true,
+            autoLineState({ onlineOverrideChosenByHand: undefined, matchedIsPureMusic: false }),
+            line('hand'),
+        )).not.toBeNull();
+        // The explicit automatic flag still wins over the legacy signal.
+        expect(guardStructuralVersionLyrics(
+            true,
+            autoLineState({ onlineOverrideChosenByHand: false, matchedIsPureMusic: false }),
+            line('stored'),
+        )).toBeNull();
+    });
+
     it('rejects a line answer for a DJ track even with no stored override', () => {
         const result = decide({
             initialState: null,
             freshState: null,
-            existingLyrics: line('own'),
+            baseLyrics: line('own'),
             isStructuralVersion: true,
             answer: { lyrics: line('other'), source: 'netease', id: 'n1' },
         });
@@ -252,5 +309,23 @@ describe('negative cache', () => {
         expect(isAutoLyricMatchDue(state, checkedAt + AUTO_LYRIC_MATCH_RETRY_MS)).toBe(true);
         expect(isAutoLyricMatchDue(null, checkedAt)).toBe(true);
         expect(isAutoLyricMatchDue(autoLineState(), checkedAt)).toBe(true);
+    });
+
+    it('is due at once where the stamp is in the future', () => {
+        const state = autoLineState({ autoLyricMatchCheckedAt: 2_000_000 });
+        expect(isAutoLyricMatchDue(state, 1_000_000)).toBe(true);
+    });
+
+    it('is due where the preferred source changed since the stamp', () => {
+        const checkedAt = 1_000_000;
+        const stamped = autoLineState({
+            autoLyricMatchCheckedAt: checkedAt,
+            autoLyricMatchPreferredSource: 'qq',
+        });
+        expect(isAutoLyricMatchDue(stamped, checkedAt + 1, 'qq')).toBe(false);
+        expect(isAutoLyricMatchDue(stamped, checkedAt + 1, 'kugou')).toBe(true);
+        // A stamp stored before the preference was recorded is stale too.
+        const legacy = autoLineState({ autoLyricMatchCheckedAt: checkedAt });
+        expect(isAutoLyricMatchDue(legacy, checkedAt + 1, 'qq')).toBe(true);
     });
 });

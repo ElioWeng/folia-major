@@ -624,7 +624,7 @@ export async function loadOnlineSongLyrics(
     };
     const structuralVersion = isStructuralVersionTitle(song.name);
     if (preferredCachedLyrics && (hasAuthoritativeLyricsSelection || !initialSettingsLyricSettings.autoUseBestLyric
-        || (!isAutoLyricMatchDue(onlineLyricsState) && !(autoLineOnlyOverride && cachedLyrics?.isWordByWord)))) {
+        || (!isAutoLyricMatchDue(onlineLyricsState, Date.now(), initialSettingsLyricSettings.preferredAlternativeLyricSource) && !(autoLineOnlyOverride && cachedLyrics?.isWordByWord)))) {
         const guardedCachedLyrics = guardStructuralVersionLyrics(structuralVersion, onlineLyricsState, preferredCachedLyrics);
         const cachedText = guardedCachedLyrics?.lines.map(line => line.fullText).join('\n') ?? '';
         onPureMusicChange?.(guardedCachedLyrics ? resolveOnlineLyricsPureMusic(onlineLyricsState, cachedText) : false);
@@ -648,7 +648,7 @@ export async function loadOnlineSongLyrics(
   const settingsLyricSettings = useLyricSettingsStore.getState();
         const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && onlineLyricsState?.lyricsSource !== 'imported'
             && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
-            && isAutoLyricMatchDue(onlineLyricsState)
+            && isAutoLyricMatchDue(onlineLyricsState, Date.now(), settingsLyricSettings.preferredAlternativeLyricSource)
             && (!keepsOwnWordByWord(prefetched.lyrics) || autoLineOnlyOverride);
 
         if (!shouldAutoMatch && !(autoLineOnlyOverride && prefetched.lyrics.isWordByWord)) {
@@ -717,7 +717,7 @@ export async function loadOnlineSongLyrics(
   const settingsLyricSettings = useLyricSettingsStore.getState();
     const shouldAutoMatch = settingsLyricSettings.autoUseBestLyric && onlineLyricsState?.lyricsSource !== 'imported'
         && (!onlineLyricsState?.hasOnlineOverride || autoLineOnlyOverride)
-        && isAutoLyricMatchDue(onlineLyricsState)
+        && isAutoLyricMatchDue(onlineLyricsState, Date.now(), settingsLyricSettings.preferredAlternativeLyricSource)
         // The platform's own word timing settling the pick must not leave a
         // stored line override standing over it: with such an override the
         // pick still runs (and the own word lyric in hand is the fallback).
@@ -748,10 +748,12 @@ export async function loadOnlineSongLyrics(
             const artistName = metadata.artists.map(a => a.name).join(', ');
             const ownProviderId = song.sourceRef?.kind === 'online' ? song.sourceRef.providerId : null;
             const ownLyricSource = getPlatformLyricSource(ownProviderId);
+            let transientFailure = false;
             const bestMatch = await autoMatchBestLyric(song.name, artistName, metadata.durationMs, {
                 album: metadata.album?.name,
                 preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
                 keepOwnWordTiming: settingsLyricSettings.keepProviderWordTiming,
+                onTransientFailure: () => { transientFailure = true; },
                 // A provider with no alternate name may still name the artist in the
                 // title ("Artist - Title"): that prefix is the second attempt, only
                 // asked when the provider's own artist found nothing.
@@ -778,10 +780,15 @@ export async function loadOnlineSongLyrics(
             // the line override standing (or a pure-music verdict deleting
             // it). decideAutoLyricMatch re-reads the stored state and the
             // setting before writing, and only accepts an upgrade.
-            const ownWordFallback = autoLineOnlyOverride && parsedLyrics?.isWordByWord && ownLyricSource
+            // The own platform need not be a lyric source for its own
+            // word-by-word lyric to be the upgrade: a platform the pick
+            // cannot search still hands this song its own timing, and
+            // naming the platform is how the decision recognises the song
+            // itself and clears the line override over it.
+            const ownWordFallback = autoLineOnlyOverride && parsedLyrics?.isWordByWord && ownProviderId
                 ? {
                     lyrics: parsedLyrics,
-                    source: ownLyricSource.id,
+                    source: ownLyricSource?.id ?? ownProviderId,
                     id: song.id,
                     isPureMusic: false as const,
                 }
@@ -794,7 +801,9 @@ export async function loadOnlineSongLyrics(
                 initialState: onlineLyricsState,
                 freshState: await loadOnlineLyricsState(song),
                 answer,
-                existingLyrics,
+                baseLyrics: parsedLyrics,
+                preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
+                transientFailure,
                 ownProviderId,
                 isStructuralVersion: structuralVersion,
                 autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,
@@ -812,13 +821,14 @@ export async function loadOnlineSongLyrics(
         // the stored line override must not stand over it.
         const ownProviderId = song.sourceRef?.kind === 'online' ? song.sourceRef.providerId : null;
         const ownLyricSource = getPlatformLyricSource(ownProviderId);
-        if (ownLyricSource) {
+        if (ownProviderId) {
             const persisted = decideAutoLyricMatch({
                 song,
                 initialState: onlineLyricsState,
                 freshState: await loadOnlineLyricsState(song),
-                answer: { lyrics: parsedLyrics, source: ownLyricSource.id, id: song.id, isPureMusic: false },
-                existingLyrics,
+                answer: { lyrics: parsedLyrics, source: ownLyricSource?.id ?? ownProviderId, id: song.id, isPureMusic: false },
+                baseLyrics: parsedLyrics,
+                preferredSource: settingsLyricSettings.preferredAlternativeLyricSource,
                 ownProviderId,
                 isStructuralVersion: structuralVersion,
                 autoUseBestLyric: () => useLyricSettingsStore.getState().autoUseBestLyric,

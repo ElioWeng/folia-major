@@ -837,6 +837,7 @@ describe('online QQ lyric candidate plumbing', () => {
             onlineOverrideChosenByHand: false,
             matchedLyricsSource: 'qq',
             autoLyricMatchCheckedAt: Date.now(),
+            autoLyricMatchPreferredSource: 'qq',
         });
         lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
 
@@ -876,6 +877,106 @@ describe('online QQ lyric candidate plumbing', () => {
             hasOnlineOverride: false,
             onlineOverrideLyrics: null,
         }));
+    });
+
+    it('upgrades to the own word-by-word lyric of a platform that is not a lyric source', async () => {
+        // The platform cannot be searched as a lyric source, but its own
+        // word timing for this song is still the upgrade over a stored
+        // automatic line override.
+        const bodianSong: SongResult = {
+            ...song,
+            sourceRef: { kind: 'online', providerId: 'bodian', mediaId: 'online-song' },
+        };
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        const ownWord = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'own', words: [{ text: 'own', startTime: 0, endTime: 1 }] }],
+            isWordByWord: true,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: ownWord, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue(null);
+
+        const onLyrics = vi.fn();
+        await loadOnlineSongLyrics(bodianSong, null, null, { isCurrent: () => true, onLyrics, onDone: vi.fn() });
+
+        expect(onLyrics).toHaveBeenLastCalledWith(ownWord);
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(bodianSong, expect.objectContaining({
+            hasOnlineOverride: false,
+            onlineOverrideLyrics: null,
+        }));
+        expect(saveLyricsStateMock.mock.calls[0][1].matchedLyricsSource).toBeUndefined();
+    });
+
+    it('stamps only the short interval where the search failed transiently', async () => {
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+        });
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockImplementation(async (
+            _title: string, _artist: string, _duration: number,
+            options: { onTransientFailure?: () => void },
+        ) => {
+            options.onTransientFailure?.();
+            return null;
+        });
+
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics: vi.fn(), onDone: vi.fn() });
+
+        expect(saveLyricsStateMock).toHaveBeenCalledWith(song, expect.objectContaining({
+            autoLyricMatchCheckedAt: expect.any(Number),
+            autoLyricMatchRetryMs: 10 * 60 * 1000,
+            autoLyricMatchPreferredSource: 'qq',
+        }));
+    });
+
+    it('re-searches inside the interval where the preferred source changed or the stamp is in the future', async () => {
+        const stored = {
+            lines: [{ startTime: 0, endTime: 1, fullText: 'stored', words: [] }],
+            isWordByWord: false,
+        };
+        lyricsMock.mockResolvedValue({ lyrics: stored, isPureMusic: false, chorusRanges: [] });
+        autoMatchMock.mockResolvedValue(null);
+
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+            autoLyricMatchCheckedAt: Date.now(),
+            autoLyricMatchPreferredSource: 'netease',
+        });
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics: vi.fn(), onDone: vi.fn() });
+        expect(autoMatchMock).toHaveBeenCalledTimes(1);
+
+        loadLyricsStateMock.mockResolvedValue({
+            lyricsSource: 'online',
+            hasOnlineOverride: true,
+            onlineOverrideLyrics: stored,
+            onlineOverrideChosenByHand: false,
+            matchedLyricsSource: 'qq',
+            autoLyricMatchCheckedAt: Date.now() + 24 * 60 * 60 * 1000,
+            autoLyricMatchPreferredSource: 'qq',
+        });
+        await loadOnlineSongLyrics(song, null, null, { isCurrent: () => true, onLyrics: vi.fn(), onDone: vi.fn() });
+        expect(autoMatchMock).toHaveBeenCalledTimes(2);
     });
 
     it('shows no lyric for a DJ track whose stored override is line-only', async () => {

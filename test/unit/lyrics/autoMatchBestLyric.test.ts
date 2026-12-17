@@ -1324,6 +1324,48 @@ describe('autoMatchBestLyric', () => {
         });
     });
 
+    describe('transient failure reporting', () => {
+        const pinSourcesEmpty = () => {
+            useOnlineProviderAccountStore.setState({ accounts: {} });
+            searchQQLyricsMock.mockResolvedValue([]);
+            const empty = { items: [], hasMore: false, nextOffset: 0 };
+            const neteaseSearch = vi.spyOn(getOnlineMusicProvider('netease')!.search!, 'searchSongs')
+                .mockResolvedValue(empty);
+            const kugouSearch = vi.spyOn(getOnlineMusicProvider('kugou')!.search!, 'searchSongs')
+                .mockResolvedValue(empty);
+            return { mockRestore: () => { neteaseSearch.mockRestore(); kugouSearch.mockRestore(); } };
+        };
+
+        it('reports a source that throws, so the conclusion is not stored for long', async () => {
+            const kugouSearch = pinSourcesEmpty();
+            searchQQLyricsMock.mockRejectedValue(new Error('network down'));
+            const onTransientFailure = vi.fn();
+
+            const result = await autoMatchBestLyric('Song Title', 'Artist Name', 200000, {
+                preferredSource: 'qq',
+                onTransientFailure,
+            });
+
+            expect(result).toBeNull();
+            expect(onTransientFailure).toHaveBeenCalled();
+            kugouSearch.mockRestore();
+        });
+
+        it('does not report sources that plainly answer with nothing', async () => {
+            const kugouSearch = pinSourcesEmpty();
+            const onTransientFailure = vi.fn();
+
+            const result = await autoMatchBestLyric('Song Title', 'Artist Name', 200000, {
+                preferredSource: 'qq',
+                onTransientFailure,
+            });
+
+            expect(result).toBeNull();
+            expect(onTransientFailure).not.toHaveBeenCalled();
+            kugouSearch.mockRestore();
+        });
+    });
+
     describe('a video title with no duration of its own', () => {
         const fetchLrclibLyricsMock = vi.mocked(fetchLrclibLyrics);
 

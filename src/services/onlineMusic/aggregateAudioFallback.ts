@@ -191,19 +191,21 @@ const fetchJsonOnce = async (
     }
 };
 
-const isEmptyPayload = (data: unknown): boolean =>
-    Array.isArray(data) && data.length === 0
-    || (typeof data === 'object' && data !== null && Object.keys(data).length === 0);
-
 // One query's answer across the two routes. `usable` is an answer the caller
-// can act on (a search with candidates, a probe with an address); `empty` is
-// the aggregate plainly saying there is nothing; `failed` is every route
-// that answered doing so unusably - refused, timed out, or non-empty
-// garbage - possibly alongside an empty answer from the other route.
+// can act on (a search holding a candidate that actually scores, a probe
+// whose address measures as the whole song); `empty` is both routes plainly
+// saying there is nothing usable - an empty answer, a candidate list where
+// nothing scores, an address that measures as a trial; `failed` is a route
+// that answered unusably - refused, timed out, or non-empty garbage -
+// possibly alongside a plain answer from the other route.
 type FetchOutcome =
     | { kind: 'usable'; data: unknown }
     | { kind: 'empty' }
     | { kind: 'failed' };
+
+// How one route's payload reads: `usable` ends the race, `plain` is a
+// well-formed answer with nothing usable in it, `garbage` is anything else.
+type PayloadKind = 'usable' | 'plain' | 'garbage';
 
 // Browser-direct first: the aggregate's Cloudflare front lets a phone browser
 // through but challenges the serverless proxy's egress IP (403 challenge page),
@@ -217,17 +219,21 @@ type FetchOutcome =
 // is not remembered either: one slow answer used to poison the route for
 // five minutes, sending every later probe to the challenged proxy alone.
 //
-// Only a usable answer wins the race. A non-empty but unusable payload (an
-// error object, a candidate-less list) is held like a failure and the other
-// route is waited for, instead of aborting it and settling on garbage. An
-// empty answer from the direct route before the proxy has started is the
-// aggregate's plain answer and ends the query without paying for a proxy
-// request; but an empty answer alongside a failed route is not conclusive -
-// the failed route may have been the one that would have answered - so the
-// query reads as failed and the caller may retry it once.
+// Only a usable answer wins the race, and usable is strict: a search whose
+// candidates none of them score, or a probe whose address measures as a
+// trial, is not usable merely for being well-formed - held as a plain answer
+// while the other route is asked, instead of aborting it and settling on a
+// copy that cannot play whole. A plain answer from the direct route does not
+// settle the query either: the two routes leave from different places, and
+// what one region's catalogue answers empty or trial-only the other may
+// answer whole, so the proxy is asked before "nothing" is concluded. But a
+// plain answer alongside a failed route is not conclusive - the failed route
+// may have been the one that would have answered - so the query reads as
+// failed and the caller may retry it once. Both routes plain is the plain
+// conclusion and is never retried.
 const fetchJson = async (
     query: string,
-    isUsable: (data: unknown) => boolean,
+    classify: (data: unknown) => PayloadKind,
     signal?: AbortSignal,
 ): Promise<FetchOutcome> => {
     throwIfAborted(signal);
@@ -263,30 +269,21 @@ const fetchJson = async (
                             reject(abortError(signal));
                             return;
                         }
-                        if (value !== null && isUsable(value)) {
+                        const kind = value === null ? 'garbage' : classify(value);
+                        if (kind === 'usable') {
                             finish({ kind: 'usable', data: value });
                             return;
                         }
                         settled += 1;
-                        if (value !== null && isEmptyPayload(value)) {
-                            // The direct route plainly answered empty before
-                            // the proxy started: that is the answer, and no
-                            // proxy request is paid for it.
-                            if (started < routes.length && !sawFailure) {
-                                finish({ kind: 'empty' });
-                                return;
-                            }
-                        } else {
-                            // Refused, timed out, or non-empty garbage: the
-                            // other route gets its chance now, not after
-                            // the stagger.
-                            sawFailure = true;
-                            if (started < routes.length) {
-                                if (staggerTimer !== null) clearTimeout(staggerTimer);
-                                staggerTimer = null;
-                                startRoute(started);
-                                return;
-                            }
+                        if (kind === 'garbage') sawFailure = true;
+                        // Plain or failed, the other route gets its chance
+                        // now, not after the stagger: a plain direct answer
+                        // is not the conclusion while the proxy is unasked.
+                        if (started < routes.length) {
+                            if (staggerTimer !== null) clearTimeout(staggerTimer);
+                            staggerTimer = null;
+                            startRoute(started);
+                            return;
                         }
                         if (settled >= routes.length) {
                             finish(sawFailure ? { kind: 'failed' } : { kind: 'empty' });
@@ -323,26 +320,9 @@ const waitRetryDelay = async (signal: AbortSignal): Promise<void> => {
     throwIfAborted(signal);
 };
 
-// Null where the routes failed (worth this source's one retry); an empty
-// list is a real answer: no candidates for this source.
-const searchAggregate = async (
-    source: string,
-    wanted: AggregateFallbackInput,
-    signal?: AbortSignal,
-): Promise<AggregateCandidate[] | null> => {
-    const query = `${wanted.title} ${wanted.artist}`.trim();
-    const outcome = await fetchJson(
-        `types=search&source=${source}&count=${SEARCH_COUNT}&name=${encodeURIComponent(query)}`,
-        data => Array.isArray(data) && data.some(item => {
-            if (!item || typeof item !== 'object') return false;
-            const row = item as Record<string, unknown>;
-            return (typeof row.id === 'string' || typeof row.id === 'number') && typeof row.name === 'string' && Boolean(row.name);
-        }),
-        signal,
-    );
-    if (outcome.kind === 'failed') return null;
-    if (outcome.kind === 'empty' || !Array.isArray(outcome.data)) return [];
-    return outcome.data.flatMap((item): AggregateCandidate[] => {
+const parseAggregateCandidates = (data: unknown, source: string): AggregateCandidate[] => {
+    if (!Array.isArray(data)) return [];
+    return data.flatMap((item): AggregateCandidate[] => {
         if (!item || typeof item !== 'object') return [];
         const row = item as Record<string, unknown>;
         const id = typeof row.id === 'string' || typeof row.id === 'number' ? String(row.id) : '';
@@ -358,6 +338,31 @@ const searchAggregate = async (
     });
 };
 
+// Null where the routes failed (worth this source's one retry); an empty
+// list is a real answer: no candidates for this source.
+const searchAggregate = async (
+    source: string,
+    wanted: AggregateFallbackInput,
+    signal?: AbortSignal,
+): Promise<AggregateCandidate[] | null> => {
+    const query = `${wanted.title} ${wanted.artist}`.trim();
+    const outcome = await fetchJson(
+        `types=search&source=${source}&count=${SEARCH_COUNT}&name=${encodeURIComponent(query)}`,
+        // Usable only where a candidate actually scores for this song: a list
+        // of other songs is a plain no-match, not a win over the other route.
+        data => !Array.isArray(data)
+            ? 'garbage'
+            : parseAggregateCandidates(data, source)
+                .some(candidate => scoreAggregateCandidate(wanted, candidate) > 0)
+                ? 'usable'
+                : 'plain',
+        signal,
+    );
+    if (outcome.kind === 'failed') return null;
+    if (outcome.kind === 'empty') return [];
+    return parseAggregateCandidates(outcome.data, source);
+};
+
 // 'route-failed' where the routes failed (worth this candidate's one retry);
 // null is a real answer that does not qualify as the whole song.
 const probeAggregate = async (
@@ -368,9 +373,17 @@ const probeAggregate = async (
 ): Promise<AggregateFallbackMatch | null | 'route-failed'> => {
     const outcome = await fetchJson(
         `types=url&source=${candidate.source}&br=320&id=${encodeURIComponent(candidate.id)}`,
-        data => typeof data === 'object' && data !== null
-            && typeof (data as Record<string, unknown>).url === 'string'
-            && /^https:\/\//.test((data as Record<string, unknown>).url as string),
+        // Usable only where the address measures as the whole song: a
+        // trial-length address from one route must not abort the other
+        // route, whose copy may measure whole.
+        data => {
+            if (typeof data !== 'object' || data === null || Array.isArray(data)) return 'garbage';
+            const row = data as Record<string, unknown>;
+            if (Object.keys(row).length === 0) return 'plain';
+            if (typeof row.url !== 'string' || !/^https:\/\//.test(row.url)) return 'garbage';
+            const estimatedSeconds = estimateAggregateSeconds(Number(row.size), Number(row.br));
+            return isAggregateWholeSong(estimatedSeconds, wanted.durationMs) ? 'usable' : 'plain';
+        },
         signal,
     );
     if (outcome.kind === 'failed') return 'route-failed';

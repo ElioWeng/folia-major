@@ -80,6 +80,14 @@ export interface AutoMatchBestLyricOptions {
      * name, say); asked for only when the given ones find no word-level lyric.
      */
     searchAlias?: () => Promise<ProviderLyricSearchAlias | null>;
+    /**
+     * Called where a step of the pick failed outright - a source threw or
+     * timed out, the total budget ran out before every source was asked, an
+     * alias lookup failed - so a caller storing a "no upgrade" conclusion
+     * knows it is inconclusive and must not stand for long. A source plainly
+     * answering with nothing is not a failure and never calls this.
+     */
+    onTransientFailure?: () => void;
     /** @deprecated Use providerCandidate so the baseline follows the song's provider. */
     neteaseCandidate?: {
         id: number | string;
@@ -186,8 +194,11 @@ function selectBestCandidate(
 
 // Bounds slow remote providers so one source cannot block the whole automatic match.
 // The work is a thunk so a step the total budget no longer covers is never started.
-async function withTimeout<T>(work: Promise<T> | (() => Promise<T>), timeoutMs: number, label: string, fallback: T): Promise<T> {
-    if (timeoutMs <= 0) return fallback;
+async function withTimeout<T>(work: Promise<T> | (() => Promise<T>), timeoutMs: number, label: string, fallback: T, onTimeout?: () => void): Promise<T> {
+    if (timeoutMs <= 0) {
+        onTimeout?.();
+        return fallback;
+    }
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
         return await Promise.race([
@@ -195,6 +206,7 @@ async function withTimeout<T>(work: Promise<T> | (() => Promise<T>), timeoutMs: 
             new Promise<T>((resolve) => {
                 timer = setTimeout(() => {
                     console.warn(`[autoMatchBestLyric] ${label} timed out after ${timeoutMs}ms`);
+                    onTimeout?.();
                     resolve(fallback);
                 }, timeoutMs);
             })
@@ -221,8 +233,11 @@ async function matchUnderArtist(
 ): Promise<AutoMatchBestLyricResult> {
     // One step of the pick, capped by its own limit and by what is left of the
     // total budget (AUTO_MATCH_TOTAL_BUDGET_MS); spent, the step is not started.
-    const bounded = <T>(work: () => Promise<T>, capMs: number, label: string, fallback: T): Promise<T> => (
-        withTimeout(work, Math.min(capMs, deadlineMs - Date.now()), label, fallback)
+    // A chorus-ranges step timing out loses decoration, not the lyric itself,
+    // so only the search and fetch steps report a transient failure.
+    const bounded = <T>(work: () => Promise<T>, capMs: number, label: string, fallback: T, transientOnTimeout = true): Promise<T> => (
+        withTimeout(work, Math.min(capMs, deadlineMs - Date.now()), label, fallback,
+            transientOnTimeout ? options.onTransientFailure : undefined)
     );
     // A video title ("Artist - Title (Official Video)") is cleaned once here, so every source
     // in this run — the search query, the score target and the title-and-artist lookup — is
@@ -380,7 +395,7 @@ async function matchUnderArtist(
                 : platform === 'ncm'
                     ? (sharedChorusRanges.length > 0
                         ? sharedChorusRanges
-                        : await bounded(() => getProviderChorusRanges('netease', song), PROVIDER_SEARCH_TIMEOUT_MS, 'NetEase chorus ranges', []))
+                        : await bounded(() => getProviderChorusRanges('netease', song), PROVIDER_SEARCH_TIMEOUT_MS, 'NetEase chorus ranges', [], false))
                     : []
             : [];
         const decoratedLyrics = chorusRanges.length > 0
@@ -537,6 +552,7 @@ async function matchUnderArtist(
                 : source === 'amll' ? await tryAmllDb() : source === 'lrclib' ? await tryLrclib() : null;
         } catch (error) {
             console.error(`[autoMatchBestLyric] ${source} search/fetch failed:`, error);
+            options.onTransientFailure?.();
             return null;
         }
     };
@@ -576,6 +592,9 @@ async function matchUnderArtist(
     for (const source of searchOrder) {
         if (Date.now() >= deadlineMs) {
             console.log('[autoMatchBestLyric] Total budget spent; asking no further source.');
+            // Sources never asked might have had the word-by-word lyric: the
+            // conclusion is inconclusive, not a plain no-match.
+            options.onTransientFailure?.();
             break;
         }
         const settled = await trySource(source);
@@ -637,10 +656,14 @@ export async function autoMatchBestLyric(
     const searchAlias = options.searchAlias;
     if (searchAlias && Date.now() < deadlineMs) {
         const alias = await withTimeout(
-            () => searchAlias().catch(() => null),
+            () => searchAlias().catch(() => {
+                options.onTransientFailure?.();
+                return null;
+            }),
             Math.min(10000, deadlineMs - Date.now()),
             'Song alias',
             null,
+            options.onTransientFailure,
         );
         // An original name leaves the bracketed part out, and that may be what said the song is the
         // backing track: the match score keeps such markers apart, the alias would lose them.
@@ -662,10 +685,14 @@ export async function autoMatchBestLyric(
     const alternateArtist = options.alternateArtist;
     if (match || !alternateArtist || Date.now() >= deadlineMs) return match;
     const alternate = await withTimeout(
-        () => alternateArtist().catch(() => null),
+        () => alternateArtist().catch(() => {
+            options.onTransientFailure?.();
+            return null;
+        }),
         Math.min(PROVIDER_SEARCH_TIMEOUT_MS, deadlineMs - Date.now()),
         'Alternate artist name',
-        null
+        null,
+        options.onTransientFailure,
     );
     if (!alternate || alternate === artist) return null;
     console.log(`[autoMatchBestLyric] Searching again with the artist as "${alternate}"`);

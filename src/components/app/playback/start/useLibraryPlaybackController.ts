@@ -1451,6 +1451,9 @@ export function useLibraryPlaybackController({
             matchedIsPureMusic: previousState?.matchedIsPureMusic,
             matchedLyricsSource: previousState?.matchedLyricsSource,
             matchedLyricsProviderPlatform: previousState?.matchedLyricsProviderPlatform,
+            autoLyricMatchCheckedAt: previousState?.autoLyricMatchCheckedAt,
+            autoLyricMatchRetryMs: previousState?.autoLyricMatchRetryMs,
+            autoLyricMatchPreferredSource: previousState?.autoLyricMatchPreferredSource,
         };
 
         if (source === 'imported' && !nextState.importedLyrics) {
@@ -1460,7 +1463,13 @@ export function useLibraryPlaybackController({
         try {
             await saveOnlineLyricsState(currentSong, nextState);
             const baseLyrics = await loadBaseOnlineLyrics(currentSong, lyrics);
-            const nextLyrics = resolveOnlineLyrics(nextState, baseLyrics);
+            // Switching the source is a display path like any other: a
+            // structural version's stored line override stays hidden here
+            // too, unless the listener chose it (the guard decides).
+            const nextLyrics = guardStructuralVersionLyrics(
+                isStructuralVersionTitle(currentSong.name), nextState,
+                resolveOnlineLyrics(nextState, baseLyrics),
+            );
             const updatedSong = { ...currentSong, onlineLyricsState: nextState };
             setCurrentSong(prev => isSamePlaybackSong(prev, currentSong) ? updatedSong : prev);
             setLyrics(nextLyrics);
