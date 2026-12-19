@@ -27,7 +27,7 @@ export interface AggregateFallbackInput {
 
 export interface AggregateFallbackMatch {
     audioUrl: string;
-    /** Label identity for the player: `aggregate-netease` / `aggregate-joox`. */
+    /** Label identity for the player: `aggregate-netease` / `aggregate-kuwo` / `aggregate-joox`. */
     providerId: string;
     matchedSongId: string;
     score: number;
@@ -48,16 +48,25 @@ interface AggregateCandidate {
 // NetEase first: its catalogue names are simplified Chinese and match exactly, and
 // the anonymous address is the same 320k whole track Coda plays. JOOX second: its
 // names are traditional Chinese, matched by similarity below.
-const AGGREGATE_SOURCES = ['netease', 'joox'] as const;
+// Kuwo is the aggregate's third stable source (simplified names, like
+// NetEase): with only two pipelines, one source answering trial-only and
+// the other failing left the trial playing even though a whole copy sat
+// in the third catalogue (林俊杰《不潮不用花钱》, reported 2026-12-19).
+const AGGREGATE_SOURCES = ['netease', 'kuwo', 'joox'] as const;
 
 const SEARCH_COUNT = 8;
 // A slow phone network needs longer than the old 3 s direct cap: cutting the
 // direct route there and remembering it as down for five minutes sent every
 // later probe in the rescue to the Cloudflare-challenged proxy alone, and the
 // trial played (reported 2026-12-17). The routes now race staggered instead
-// (fetchJson), so a generous per-route cap costs no serial waiting.
-const DIRECT_TIMEOUT_MS = 5_000;
-const PROXY_TIMEOUT_MS = 6_000;
+// (fetchJson), so a generous per-route cap costs no serial waiting. The cap
+// is 16 s, not 5: the aggregate's own search regularly answers slower than
+// 5 s when its origin is loaded (measured 2026-12-19, searches landing at
+// 14-15 s while other probes 521'd), and a 5 s cap aborted every route
+// before the answer arrived, so the retry repeated the same abort and the
+// trial played. The caller's wait cap still bounds the total.
+const DIRECT_TIMEOUT_MS = 16_000;
+const PROXY_TIMEOUT_MS = 16_000;
 // How long the direct route gets alone before the proxy joins the race. Long
 // enough that a healthy direct answer (the common case) never pays for a
 // proxy request, short enough that a hanging direct route does not stack its

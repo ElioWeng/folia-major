@@ -79,6 +79,27 @@ describe('findAggregateFullTrack', () => {
         }
     });
 
+    it('takes the kuwo whole copy when netease and joox answer nothing usable', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.includes('types=search') && url.includes('source=kuwo')) {
+                return new Response(JSON.stringify([
+                    { id: 'k1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'kuwo' },
+                ]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            if (url.includes('types=search')) {
+                return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(JSON.stringify({
+                url: 'https://example.test/kuwo.mp3', br: 320, size: 9_701_921,
+            }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+
+        expect(match?.providerId).toBe('aggregate-kuwo');
+        expect(match?.matchedSongId).toBe('k1');
+    });
+
     it('falls back to the same-origin proxy when the direct route is refused', async () => {
         const fetchMock = vi.fn(async (url: string) => {
             if (url.startsWith('https://music-api.gdstudio.xyz')) {
@@ -110,10 +131,13 @@ describe('findAggregateFullTrack', () => {
                     { id: 'n1', name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease' },
                 ]), { status: 200, headers: { 'content-type': 'application/json' } });
             }
-            if (url.includes('types=search')) {
+            if (url.includes('types=search') && url.includes('source=joox')) {
                 return new Response(JSON.stringify([
                     { id: 'j1', name: '半句再見', artist: ['孫燕姿'], source: 'joox' },
                 ]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            if (url.includes('types=search')) {
+                return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
             }
             return new Response(JSON.stringify({
                 url: 'https://m701.music.126.net/x.mp3', br: 320, size: 9_701_921,
@@ -228,10 +252,10 @@ describe('findAggregateFullTrack', () => {
         }));
 
         await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
-        // Two sources on both routes: a plain empty answer from the direct
+        // Three sources on both routes: a plain empty answer from the direct
         // route does not settle it (the proxy leaves from elsewhere), but
         // both routes plain is conclusive and is not retried.
-        expect(searches).toBe(4);
+        expect(searches).toBe(6);
     });
 
     it('retries only the source whose search failed, reusing the other answer', async () => {
@@ -313,9 +337,9 @@ describe('findAggregateFullTrack', () => {
 
         const match = await findAggregateFullTrack(wanted);
         expect(match?.providerId).toBe('aggregate-netease');
-        // One NetEase search (usable direct), two JOOX searches (empty on
-        // both routes): the probe retry searches nothing again.
-        expect(searches).toBe(3);
+        // One NetEase search (usable direct), two each for Kuwo and JOOX
+        // (empty on both routes): the probe retry searches nothing again.
+        expect(searches).toBe(5);
         expect(directProbes).toBe(2);
     });
 
@@ -425,10 +449,10 @@ describe('findAggregateFullTrack', () => {
         }));
         const controller = new AbortController();
         const pending = findAggregateFullTrack(wanted, controller.signal);
-        await vi.waitFor(() => expect(calls.length).toBe(2));
+        await vi.waitFor(() => expect(calls.length).toBe(3));
         controller.abort();
         await expect(pending).resolves.toBeNull();
-        // No proxy round after the abort: only the two direct searches went out.
+        // No proxy round after the abort: only the three direct searches went out.
         expect(calls.every(call => call.startsWith('https://music-api.gdstudio.xyz'))).toBe(true);
     });
 });

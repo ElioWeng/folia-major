@@ -220,14 +220,16 @@ export async function loadOnlineSongAudioSource(
     // aborted, not left running to write a late copy over whatever the cache
     // gained meanwhile; the same abort fires on a song change and the moment
     // the own provider's whole track wins.
-    // 12 s, up from 8: on a slow phone network the aggregate search and probe
-    // (each route raced staggered, one retry on a route failure) regularly
-    // needed longer than 8 s from the lookup's start, and the cap settling
-    // the play on the trial was the reported "still a trial" (2026-12-17).
-    // The lookup runs parallel with the own provider, and a ready copy still
-    // starts at the early-take grace below, so the longer cap is only paid
-    // where the alternative is the trial itself.
-    const AGGREGATE_WAIT_CAP_MS = 12_000;
+    // 25 s, up from 18/12/8: on a slow phone network the
+    // aggregate search and probe (each route raced staggered, one retry on
+    // a route failure) regularly needed longer than the cap from the
+    // lookup's start, and the cap settling the play on the trial was the
+    // reported "still a trial" (2026-12-17, again 2026-12-19 with the
+    // aggregate origin loaded and searches landing at 14-15 s). The lookup
+    // runs parallel with the own provider, and a ready copy still starts
+    // at the early-take grace below, so the longer cap is only paid where
+    // the alternative is the trial itself.
+    const AGGREGATE_WAIT_CAP_MS = 25_000;
     const AGGREGATE_EARLY_TAKE_MS = 4_000;
     const prefetchedUsable = Boolean(
         prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB'

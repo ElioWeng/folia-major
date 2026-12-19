@@ -1652,7 +1652,7 @@ describe('aggregate anonymous fallback', () => {
             });
             sourceMock.mockResolvedValue({ url: 'https://audio.test/trial.mp3', fetchedAt: 1, quality: 'high', preview: true });
             const pending = loadOnlineSongAudioSource(aggSong, 'high', null);
-            await vi.advanceTimersByTimeAsync(12_000);
+            await vi.advanceTimersByTimeAsync(25_000);
             // The trial stands for this play: it never sounds, then jumps.
             await expect(pending).resolves.toEqual({
                 kind: 'ok', audioSrc: 'https://audio.test/trial.mp3', preview: true,

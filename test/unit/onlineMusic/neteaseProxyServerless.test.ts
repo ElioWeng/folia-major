@@ -77,6 +77,17 @@ describe('netease node proxy', () => {
         expect(new Headers(init.headers).get('cookie')).toBeNull();
     });
 
+    it('forwards the kuwo aggregate source', async () => {
+        const fetchImpl = vi.fn(async () => ok([{ id: '1' }]));
+        const handler = createNeteaseProxyHandler(fetchImpl as never, 1000, undefined);
+        const res = await handler(new Request(
+            'https://preview.example/api/music-data/gd?path=/gd&types=search&source=kuwo&name=x&count=8',
+        ));
+        expect(res.status).toBe(200);
+        const [target] = (fetchImpl.mock.calls as unknown as [string, RequestInit][])[0];
+        expect(target).toBe('https://music-api.gdstudio.xyz/api.php?types=search&source=kuwo&name=x&count=8');
+    });
+
     it('rejects aggregate requests outside the whitelist without forwarding', async () => {
         const fetchImpl = vi.fn(async () => ok({}));
         const handler = createNeteaseProxyHandler(fetchImpl as never, 1000, undefined);

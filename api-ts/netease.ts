@@ -186,13 +186,13 @@ export const createNeteaseProxyHandler = (
     // 聚合兜底子路由 `/api/music-data/gd`：并进本函数（12 个函数上限，不新增文件），
     // 转发公开聚合接口（GDStudio music-api）的匿名搜索/播放地址——会员歌在本平台
     // 只有试听或无地址时，前端靠它拿同名全曲（见 aggregateAudioFallback.ts）。
-    // 参数白名单：types 只放行 search/url，source 只放行 netease/joox；
+    // 参数白名单：types 只放行 search/url，source 只放行 netease/kuwo/joox；
     // 不转发 cookie 等任何凭据，上游域名固定，防 SSRF。
     const isAggregate = path === '/gd';
     if (isAggregate) {
         const types = params.get('types') ?? '';
         const source = params.get('source') ?? '';
-        if (!['search', 'url'].includes(types) || !['netease', 'joox'].includes(source)) {
+        if (!['search', 'url'].includes(types) || !['netease', 'kuwo', 'joox'].includes(source)) {
             return jsonError(400, 'invalid aggregate request');
         }
         const clean = new URLSearchParams({ types, source });
@@ -222,11 +222,15 @@ export const createNeteaseProxyHandler = (
     }
 
     const startedAt = Date.now();
+    // 聚合上游负载时搜索实测 14-15 秒才答（2026-12-19），网易云的 7/14 秒
+    // 预算会把答案掐在路上；聚合子路由单独给 16 秒单次预算（客户端同为
+    // 16 秒、等待上限 25 秒），不影响网易云路径的客户端 15 秒限时。
+    const budgetMs = isAggregate ? 16_000 : NETEASE_PROXY_TOTAL_BUDGET_MS;
     const attempt = async (): Promise<{ status: number; headers: Headers; body: ArrayBuffer }> => {
-        const remaining = NETEASE_PROXY_TOTAL_BUDGET_MS - (Date.now() - startedAt);
+        const remaining = budgetMs - (Date.now() - startedAt);
         if (remaining <= 0) throw new Error('proxy budget exhausted');
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), Math.min(attemptTimeoutMs, remaining));
+        const timer = setTimeout(() => controller.abort(), Math.min(isAggregate ? budgetMs : attemptTimeoutMs, remaining));
         try {
             const res = await fetchImpl(target, {
                 method: 'GET',
