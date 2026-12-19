@@ -4,7 +4,11 @@
 // challenges Vercel's egress IPs with a 403 "Just a moment" page, verified 2026-12-17
 // on Ma's phone — the same-origin proxy route alone never answered), with Folia's own
 // same-origin proxy (`/api/music-data/gd`, merged into the existing netease serverless
-// function — no new function, no token/Cookie forwarded) as the fallback.
+// function — no new function, no token/Cookie forwarded) as the fallback. A second,
+// independent aggregate family (public Meting instances, CORS `*`) races alongside:
+// when the GD origin went down whole (521, 2026-12-19) every GD source died together
+// and the trial played, while a Meting instance still answered the whole track
+// (林俊杰《不潮不用花钱》 3,737,017 bytes at 128k ≈ 233 s, measured that day).
 // This is the Coda web player's trick: the aggregate answers a whole-track address
 // without any account, so a membership song whose own provider hands out only a trial
 // (or no address at all) can still play whole. It is NOT an official route: the
@@ -27,7 +31,7 @@ export interface AggregateFallbackInput {
 
 export interface AggregateFallbackMatch {
     audioUrl: string;
-    /** Label identity for the player: `aggregate-netease` / `aggregate-kuwo` / `aggregate-joox`. */
+    /** Label identity: `aggregate-netease` / `aggregate-kuwo` / `aggregate-joox` / `aggregate-meting`. */
     providerId: string;
     matchedSongId: string;
     score: number;
@@ -43,6 +47,8 @@ interface AggregateCandidate {
     artist: string[];
     album?: string;
     source: string;
+    /** Which aggregate family found it; decides how its address is probed. */
+    family: 'gd' | 'meting';
 }
 
 // NetEase first: its catalogue names are simplified Chinese and match exactly, and
@@ -53,6 +59,17 @@ interface AggregateCandidate {
 // the other failing left the trial playing even though a whole copy sat
 // in the third catalogue (林俊杰《不潮不用花钱》, reported 2026-12-19).
 const AGGREGATE_SOURCES = ['netease', 'kuwo', 'joox'] as const;
+
+// Independent Meting instances (not the GD origin): search on either, the
+// address always resolved through the first — the second instance's own url
+// route answered 404 for the same ids its search returned (measured
+// 2026-12-19), but its search still names the NetEase id, which the first
+// instance resolves whole. Both send CORS `*`, so the phone asks directly.
+const METING_SEARCH_BASES = [
+    'https://meting.liveling.top/api',
+    'https://api.i-meto.com/meting/api',
+] as const;
+const METING_URL_BASE = METING_SEARCH_BASES[0];
 
 const SEARCH_COUNT = 8;
 // A slow phone network needs longer than the old 3 s direct cap: cutting the
@@ -343,6 +360,7 @@ const parseAggregateCandidates = (data: unknown, source: string): AggregateCandi
             artist: Array.isArray(row.artist) ? row.artist.filter((a): a is string => typeof a === 'string') : [],
             album: typeof row.album === 'string' ? row.album : undefined,
             source,
+            family: 'gd' as const,
         }];
     });
 };
@@ -413,6 +431,205 @@ const probeAggregate = async (
     };
 };
 
+
+const parseMetingCandidates = (data: unknown): AggregateCandidate[] => {
+    if (!Array.isArray(data)) return [];
+    return data.flatMap((item): AggregateCandidate[] => {
+        if (!item || typeof item !== 'object') return [];
+        const row = item as Record<string, unknown>;
+        const name = typeof row.title === 'string' ? row.title : '';
+        const author = typeof row.author === 'string' ? row.author : '';
+        // The NetEase id rides in the result's url route; nothing else in the
+        // payload names it, and only a plain numeric id is ever resolved.
+        const id = typeof row.url === 'string'
+            ? new URLSearchParams(row.url.split('?')[1] ?? '').get('id') ?? ''
+            : '';
+        if (!name || !/^\d+$/.test(id)) return [];
+        return [{ id, name, artist: author ? [author] : [], source: 'netease', family: 'meting' as const }];
+    });
+};
+
+const searchMeting = async (
+    base: string,
+    wanted: AggregateFallbackInput,
+    signal?: AbortSignal,
+): Promise<AggregateCandidate[] | null> => {
+    const query = `${wanted.title} ${wanted.artist}`.trim();
+    const value = await fetchJsonOnce(
+        `${base}?server=netease&type=search&id=${encodeURIComponent(query)}`,
+        DIRECT_TIMEOUT_MS,
+        'meting',
+        signal,
+    );
+    if (value === null || !Array.isArray(value)) return null;
+    return parseMetingCandidates(value);
+};
+
+// MPEG audio bitrate tables (kbps) by frame-header index; index 0/15 invalid.
+const MP3_BITRATES_MPEG1_L3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0];
+const MP3_BITRATES_MPEG2_L3 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0];
+
+/** Bitrate of the first MP3 frame in a head slice (ID3v2 tag skipped), kbps, 0 when unreadable. */
+export const parseMp3BitrateKbps = (bytes: Uint8Array): number => {
+    let offset = 0;
+    if (bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
+        const size = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14)
+            | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
+        offset = 10 + size;
+    }
+    for (let i = offset; i + 3 < bytes.length; i += 1) {
+        if (bytes[i] !== 0xff || (bytes[i + 1] & 0xe0) !== 0xe0) continue;
+        const version = (bytes[i + 1] >> 3) & 0x3;
+        const layer = (bytes[i + 1] >> 1) & 0x3;
+        if (version === 1 || layer !== 1) continue;
+        const index = (bytes[i + 2] >> 4) & 0xf;
+        const table = version === 3 ? MP3_BITRATES_MPEG1_L3 : MP3_BITRATES_MPEG2_L3;
+        if (table[index]) return table[index];
+    }
+    return 0;
+};
+
+// A Meting address is proved whole the same way a GD one is — size over
+// bitrate against the stated duration — but the instance reports neither:
+// a ranged head fetch (the audio host sends CORS `*`) reads the total from
+// Content-Range and the bitrate from the first MP3 frame. The endpoint URL
+// itself is what plays, so each play re-resolves a fresh signed address
+// instead of caching one that expires.
+const readHeadBytes = async (res: Response, limit: number): Promise<Uint8Array> => {
+    if (!res.body) return new Uint8Array(await res.arrayBuffer()).slice(0, limit);
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    try {
+        while (length < limit) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            length += value.length;
+        }
+    } finally {
+        // A host ignoring Range answers 200 with the whole song; never
+        // download more than the head window to judge it.
+        await reader.cancel().catch(() => undefined);
+    }
+    const head = new Uint8Array(Math.min(length, limit));
+    let at = 0;
+    for (const chunk of chunks) {
+        head.set(chunk.slice(0, head.length - at), at);
+        at += chunk.length;
+        if (at >= head.length) break;
+    }
+    return head;
+};
+
+const id3TagBytes = (bytes: Uint8Array): number => (
+    bytes.length > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33
+        ? 10 + (((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14)
+            | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f))
+        : 0
+);
+
+const probeMetingOnce = async (
+    candidate: AggregateCandidate,
+    wanted: AggregateFallbackInput,
+    score: number,
+    base: string,
+    signal?: AbortSignal,
+): Promise<AggregateFallbackMatch | null | 'route-failed'> => {
+    throwIfAborted(signal);
+    const audioUrl = `${base}?server=netease&type=url&id=${encodeURIComponent(candidate.id)}`;
+    const fetchHead = async (start: number): Promise<{ total: number; head: Uint8Array } | 'route-failed'> => {
+        const controller = new AbortController();
+        const onAbort = () => controller.abort();
+        signal?.addEventListener('abort', onAbort, { once: true });
+        const timer = setTimeout(() => controller.abort(), DIRECT_TIMEOUT_MS);
+        try {
+            const res = await fetch(audioUrl, {
+                signal: controller.signal,
+                headers: { range: `bytes=${start}-${start + 4095}` },
+            });
+            throwIfAborted(signal);
+            if (!res.ok) {
+                console.log(`[AggregateFallback] meting route answered HTTP ${res.status}`);
+                return 'route-failed';
+            }
+            const range = res.headers.get('content-range') ?? '';
+            const total = Number(/\/(\d+)$/.exec(range)?.[1] ?? res.headers.get('content-length') ?? 0);
+            const head = await readHeadBytes(res, 4096);
+            throwIfAborted(signal);
+            return { total, head };
+        } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', onAbort);
+        }
+    };
+    try {
+        const first = await fetchHead(0);
+        if (first === 'route-failed') return 'route-failed';
+        let bitrateKbps = parseMp3BitrateKbps(first.head);
+        if (!bitrateKbps) {
+            // A large ID3 tag (embedded cover) pushes the first frame past
+            // the head window; fetch the window where the frames start.
+            const tagBytes = id3TagBytes(first.head);
+            if (tagBytes > first.head.length && tagBytes < first.total) {
+                const second = await fetchHead(tagBytes);
+                if (second === 'route-failed') return 'route-failed';
+                bitrateKbps = parseMp3BitrateKbps(second.head);
+            }
+        }
+        if (!bitrateKbps) {
+            console.log(`[AggregateFallback] meting copy of "${wanted.title}" has no readable MP3 frame`);
+            return null;
+        }
+        const estimatedSeconds = estimateAggregateSeconds(first.total, bitrateKbps);
+        if (!isAggregateWholeSong(estimatedSeconds, wanted.durationMs)) return null;
+        return {
+            audioUrl,
+            providerId: 'aggregate-meting',
+            matchedSongId: candidate.id,
+            score,
+            estimatedSeconds: Math.round(estimatedSeconds),
+            bitrateKbps,
+        };
+    } catch (error) {
+        if (signal?.aborted) throw abortError(signal);
+        console.log(`[AggregateFallback] meting probe failed (${error instanceof Error ? error.name : 'error'})`);
+        return 'route-failed';
+    }
+};
+
+// The Meting origin drops connections intermittently (closed/522 on
+// roughly every other probe, measured 2026-12-19): a route failure is
+// retried here twice more before the pipeline's own retry, while a plain
+// trial-length answer is conclusive and never retried. The caller's wait
+// cap still bounds the total.
+const probeMeting = async (
+    candidate: AggregateCandidate,
+    wanted: AggregateFallbackInput,
+    score: number,
+    signal?: AbortSignal,
+): Promise<AggregateFallbackMatch | null | 'route-failed'> => {
+    // The second instance's url route 404'd in measurement, but it is still
+    // tried last: if the first instance is down whole, a 404 costs one
+    // request and a working answer saves the play.
+    const bases = [METING_URL_BASE, METING_URL_BASE, METING_SEARCH_BASES[1]];
+    for (let attempt = 0; attempt < bases.length; attempt += 1) {
+        const match = await probeMetingOnce(candidate, wanted, score, bases[attempt], signal);
+        if (match !== 'route-failed') return match;
+        if (attempt < bases.length - 1 && signal) await waitRetryDelay(signal);
+    }
+    return 'route-failed';
+};
+
+const probeCandidate = (
+    candidate: AggregateCandidate,
+    wanted: AggregateFallbackInput,
+    score: number,
+    signal?: AbortSignal,
+): Promise<AggregateFallbackMatch | null | 'route-failed'> => candidate.family === 'meting'
+    ? probeMeting(candidate, wanted, score, signal)
+    : probeAggregate(candidate, wanted, score, signal);
+
 // One source's pipeline: search, keep its best few candidates (at most three per
 // source, so one source's crowd cannot push the other's only match out of the
 // pool), probe them best-first. Sequential within a source: probing all six at
@@ -429,12 +646,30 @@ const findInSource = async (
     source: string,
     wanted: AggregateFallbackInput,
     signal: AbortSignal,
+    meting = false,
 ): Promise<AggregateFallbackMatch | null> => {
-    let candidates = await searchAggregate(source, wanted, signal);
+    // One Meting pipeline, not one per instance: both search the same
+    // NetEase catalogue and would probe the same ids on the same resolver,
+    // doubling load on a fragile public instance. Both searches race; the
+    // first answer holding a scoring candidate is used, plain answers are
+    // held until both settle, and only both failing reads as failed.
+    const searchMetingBoth = async (): Promise<AggregateCandidate[] | null> => {
+        const answers = await Promise.all(
+            METING_SEARCH_BASES.map(base => searchMeting(base, wanted, signal)),
+        );
+        const usable = answers.find(answer => answer?.some(
+            candidate => scoreAggregateCandidate(wanted, candidate) > 0,
+        ));
+        if (usable) return usable;
+        const plain = answers.find(answer => answer !== null);
+        return plain ?? null;
+    };
+    const search = () => meting ? searchMetingBoth() : searchAggregate(source, wanted, signal);
+    let candidates = await search();
     if (candidates === null) {
         await waitRetryDelay(signal);
         console.log(`[AggregateFallback] Retrying the ${source} search for "${wanted.title}" after a route failure`);
-        candidates = await searchAggregate(source, wanted, signal);
+        candidates = await search();
         if (candidates === null) return null;
     }
     const eligible = candidates
@@ -445,14 +680,14 @@ const findInSource = async (
     const failedProbes: typeof eligible = [];
     for (const item of eligible) {
         throwIfAborted(signal);
-        const match = await probeAggregate(item.candidate, wanted, item.score, signal);
+        const match = await probeCandidate(item.candidate, wanted, item.score, signal);
         if (match === 'route-failed') failedProbes.push(item);
         else if (match) return match;
     }
     for (const item of failedProbes) {
         await waitRetryDelay(signal);
         console.log(`[AggregateFallback] Retrying the ${source} probe for "${wanted.title}" after a route failure`);
-        const match = await probeAggregate(item.candidate, wanted, item.score, signal);
+        const match = await probeCandidate(item.candidate, wanted, item.score, signal);
         if (match && match !== 'route-failed') return match;
     }
     return null;
@@ -480,18 +715,45 @@ export const findAggregateFullTrack = async (
     const onAbort = () => controller.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-        const pipelines = AGGREGATE_SOURCES.map(source => findInSource(source, wanted, controller.signal));
+        const pipelines = [
+            ...AGGREGATE_SOURCES.map(source => findInSource(source, wanted, controller.signal)),
+            findInSource('meting', wanted, controller.signal, true),
+        ];
         // First qualified copy wins; a pipeline answering no copy only
         // retires itself. Each pipeline's rejection is folded here so the
         // aborted loser never surfaces as an unhandled rejection.
         const match = await new Promise<AggregateFallbackMatch | null>(resolve => {
             let remaining = pipelines.length;
+            let held: AggregateFallbackMatch | null = null;
+            let holdTimer: ReturnType<typeof setTimeout> | null = null;
+            let done = false;
+            const finish = (result: AggregateFallbackMatch | null) => {
+                if (done) return;
+                done = true;
+                if (holdTimer !== null) clearTimeout(holdTimer);
+                resolve(result);
+            };
             for (const pipeline of pipelines) {
                 void pipeline.then(result => {
-                    if (result) resolve(result);
-                    else if (--remaining === 0) resolve(null);
+                    if (done) return;
+                    remaining -= 1;
+                    // A Meting copy measures 128k where GD answers 320k:
+                    // held briefly so a healthy-but-slow GD pipeline can
+                    // still win on quality (the held copy is then cached
+                    // for 20 minutes, so the downgrade would stick), but
+                    // never held past the grace or once GD has settled.
+                    if (result && result.providerId === 'aggregate-meting'
+                        && result.bitrateKbps < 320 && remaining > 0 && !held) {
+                        held = result;
+                        holdTimer = setTimeout(() => finish(held), 2_500);
+                    } else if (result) {
+                        finish(result);
+                        return;
+                    }
+                    if (remaining === 0) finish(held);
                 }, () => {
-                    if (--remaining === 0) resolve(null);
+                    if (done) return;
+                    if (--remaining === 0) finish(held);
                 });
             }
         });

@@ -8,6 +8,7 @@ import {
     estimateAggregateSeconds,
     findAggregateFullTrack,
     isAggregateWholeSong,
+    parseMp3BitrateKbps,
     resetAggregateDirectRoute,
     scoreAggregateCandidate,
 } from '@/services/onlineMusic/aggregateAudioFallback';
@@ -50,6 +51,14 @@ describe('aggregate whole-song estimate', () => {
         expect(isAggregateWholeSong(120, 242_000)).toBe(false);
         expect(isAggregateWholeSong(242, 0)).toBe(true);
     });
+
+    it('reads the bitrate from the first MP3 frame after an ID3 tag', () => {
+        const head = new Uint8Array(64);
+        head.set([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21]);
+        head.set([0xff, 0xfb, 0x90, 0x00], 43);
+        expect(parseMp3BitrateKbps(head)).toBe(128);
+        expect(parseMp3BitrateKbps(new Uint8Array(64))).toBe(0);
+    });
 });
 
 describe('findAggregateFullTrack', () => {
@@ -74,8 +83,10 @@ describe('findAggregateFullTrack', () => {
             matchedSongId: '548556869',
             bitrateKbps: 320,
         });
+        // GD searches go browser-direct; the independent Meting pipelines may
+        // also search, but no same-origin proxy request goes out on success.
         for (const call of fetchMock.mock.calls) {
-            expect(String(call[0])).toMatch(/^https:\/\/music-api\.gdstudio\.xyz\/api\.php\?/);
+            expect(String(call[0])).not.toMatch(/^\/api\//);
         }
     });
 
@@ -176,7 +187,7 @@ describe('findAggregateFullTrack', () => {
                     id: `n${n}`, name: '半句再见', artist: ['孙燕姿'], album: '半句再见', source: 'netease',
                 }))), { status: 200, headers: { 'content-type': 'application/json' } });
             }
-            if (url.includes('types=search')) {
+            if (url.includes('types=search') || url.includes('type=search')) {
                 return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
             }
             probeIds.push(new URLSearchParams(url.split('?')[1]).get('id') ?? '');
@@ -252,10 +263,10 @@ describe('findAggregateFullTrack', () => {
         }));
 
         await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
-        // Three sources on both routes: a plain empty answer from the direct
-        // route does not settle it (the proxy leaves from elsewhere), but
-        // both routes plain is conclusive and is not retried.
-        expect(searches).toBe(6);
+        // Three GD sources on both routes plus two Meting searches: a plain
+        // empty answer from the direct route does not settle it (the proxy
+        // leaves from elsewhere), but plain everywhere is not retried.
+        expect(searches).toBe(8);
     });
 
     it('retries only the source whose search failed, reusing the other answer', async () => {
@@ -437,6 +448,65 @@ describe('findAggregateFullTrack', () => {
         }
     });
 
+
+    it('takes the Meting whole copy when the GD origin is down (521)', async () => {
+        // MP3 head: ID3v2 tag (10 bytes, size 0) then a 128k MPEG1 Layer III frame.
+        const head = new Uint8Array(4096);
+        head.set([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+        head.set([0xff, 0xfb, 0x90, 0x00], 10);
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.includes('music-api.gdstudio.xyz') || url.startsWith('/api/')) {
+                return new Response('origin down', { status: 521 });
+            }
+            if (url.includes('type=search')) {
+                return new Response(JSON.stringify([
+                    {
+                        title: '半句再见', author: '孙燕姿',
+                        url: 'https://meting.liveling.top/api?server=netease&type=url&id=548556869',
+                    },
+                ]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            return new Response(head, {
+                status: 206,
+                headers: { 'content-range': 'bytes 0-4095/3880795', 'content-type': 'audio/mpeg' },
+            });
+        }));
+
+        const match = await findAggregateFullTrack(wanted);
+
+        expect(match).toMatchObject({
+            providerId: 'aggregate-meting',
+            matchedSongId: '548556869',
+            bitrateKbps: 128,
+            estimatedSeconds: 243,
+        });
+        expect(match?.audioUrl).toContain('meting.liveling.top');
+    });
+
+    it('rejects a Meting trial-length address', async () => {
+        const head = new Uint8Array(4096);
+        head.set([0xff, 0xfb, 0x90, 0x00], 0);
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (url.includes('type=search')) {
+                return new Response(JSON.stringify([
+                    {
+                        title: '半句再见', author: '孙燕姿',
+                        url: 'https://meting.liveling.top/api?server=netease&type=url&id=548556869',
+                    },
+                ]), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            if (url.includes('type=url')) {
+                return new Response(head, {
+                    status: 206,
+                    headers: { 'content-range': 'bytes 0-4095/481115', 'content-type': 'audio/mpeg' },
+                });
+            }
+            return new Response(JSON.stringify([]), { status: 200 });
+        }));
+
+        await expect(findAggregateFullTrack(wanted)).resolves.toBeNull();
+    });
+
     it('aborts in-flight requests when the caller cancels, without trying the proxy', async () => {
         const calls: string[] = [];
         vi.stubGlobal('fetch', vi.fn((url: string, init?: { signal?: AbortSignal }) => {
@@ -449,10 +519,11 @@ describe('findAggregateFullTrack', () => {
         }));
         const controller = new AbortController();
         const pending = findAggregateFullTrack(wanted, controller.signal);
-        await vi.waitFor(() => expect(calls.length).toBe(3));
+        await vi.waitFor(() => expect(calls.length).toBe(5));
         controller.abort();
         await expect(pending).resolves.toBeNull();
-        // No proxy round after the abort: only the three direct searches went out.
-        expect(calls.every(call => call.startsWith('https://music-api.gdstudio.xyz'))).toBe(true);
+        // No proxy round after the abort: only the five direct searches went out
+        // (three GD sources, two Meting instances).
+        expect(calls.every(call => call.startsWith('https://'))).toBe(true);
     });
 });

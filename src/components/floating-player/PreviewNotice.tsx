@@ -57,6 +57,7 @@ const rescuedProviderLabel = (providerId: string): string => {
     if (providerId === 'aggregate-netease') return '网易云（聚合）';
     if (providerId === 'aggregate-kuwo') return '酷我（聚合）';
     if (providerId === 'aggregate-joox') return 'JOOX（聚合）';
+    if (providerId === 'aggregate-meting') return '网易云（聚合）';
     return omni.getProviderLabel(providerId);
 };
 
