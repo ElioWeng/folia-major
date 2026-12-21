@@ -192,21 +192,31 @@ export async function loadOnlineSongAudioSource(
     // The lookup may start in parallel with the own provider's address request,
     // not after it: serially, a slow own answer plus the aggregate search and
     // probe stacked up to tens of seconds of silence before a trial even
-    // sounded (reported 2026-12-17, ~35 s on a phone). Speculation is kept
-    // narrow, though: never where this session already knows the own provider
-    // gives the whole track, never for a signed-in account (a member's whole
-    // track must not be raced, and the requests are wasted on it), and never
-    // where a whole prefetched address is about to play. A trial verdict still
-    // starts the lookup then (rescueViaAggregate), for every account.
+    // sounded (reported 2026-12-17, ~35 s on a phone). Signed in is not the
+    // same as able to play whole: a signed-in non-member is handed the same
+    // trial a signed-out listener is ("当前账号仅可试听此歌曲", reported
+    // 2026-12-21), and excluding signed-in accounts from the parallel lookup
+    // left that trial waiting on a lookup that only started after the trial
+    // verdict, against an aggregate family already answering slowly (GD down
+    // whole, Meting search plus probe in the seconds). So speculation runs
+    // for every account; it is kept narrow only where this session already
+    // knows the own provider gives the whole track, or a whole prefetched
+    // address is about to play. A trial verdict still starts the lookup then
+    // (rescueViaAggregate) where speculation did not.
     //
     // The decision stays serial: a whole track from the own provider always
-    // wins, however ready the aggregate copy is. Only a trial, a membership
-    // refusal or no address at all takes the aggregate copy. The one early
-    // take — a ready aggregate copy starting before the own provider answers —
-    // is narrower still: only where the account is explicitly signed out AND
-    // a trial is actually suspected (a preview address in hand, a confirmed
-    // premium verdict, or a provider whose status for a signed-out listener
-    // is premium/preview). A provider's declared default status alone says
+    // wins, however ready the aggregate copy is, and the lookup is aborted
+    // the moment it lands — a signed-in member's whole track is never raced
+    // off its own source or downgraded to the aggregate copy. Only a trial,
+    // a membership refusal or no address at all takes the aggregate copy.
+    // The one early take — a ready aggregate copy starting before the own
+    // provider answers — is narrower still, and it is judged on what this
+    // account actually got, not on whether it is signed in: a preview
+    // address already in hand, or a confirmed premium verdict (keyed by the
+    // signed-in account, so it says this account was handed a trial for this
+    // song this session), qualifies signed in or out; an explicitly
+    // signed-out listener also qualifies where a trial is suspected from the
+    // provider's status. A provider's declared default status alone says
     // nothing about a signed-in member, and a confirmed whole track is
     // never taken over, so
     // neither ever qualifies. The grace is measured from the own attempt's
@@ -243,7 +253,6 @@ export async function loadOnlineSongAudioSource(
     const accountStatus = providerId && providerId in accounts
         ? accounts[providerId].status
         : undefined;
-    const signedIn = accountStatus === 'authenticated';
     const confirmedStatus = confirmedPlaybackStatusOf(song);
     const knownWhole = confirmedStatus === 'free-full' || prefetchedWhole;
     const playbackStatus = getPlaybackStatus(song);
@@ -251,11 +260,19 @@ export async function loadOnlineSongAudioSource(
         || confirmedStatus === 'premium-required'
         || playbackStatus === 'premium-required'
         || playbackStatus === 'free-preview';
-    const earlyTakeAllowed = !knownWhole && !signedIn
-        && accountStatus === 'anonymous' && trialSuspected;
+    // Early take on actual trial evidence for this account (a preview in
+    // hand, a confirmed premium verdict under this account), signed in or
+    // out; the looser suspected-trial route stays signed-out only, so a
+    // member's slow whole answer is never taken over on a default status.
+    const earlyTakeAllowed = !knownWhole && (prefetchedPreview
+        || confirmedStatus === 'premium-required'
+        || (accountStatus === 'anonymous' && trialSuspected));
     // A preview address in hand is not speculation: the rescue below is about
-    // to ask for it whatever the account is.
-    const speculationAllowed = prefetchedPreview || (!knownWhole && !signedIn);
+    // to ask for it whatever the account is. Otherwise the lookup runs in
+    // parallel for signed-in accounts too (see the header): the serial
+    // decision below, not the sign-in state, is what protects a member's
+    // whole track.
+    const speculationAllowed = prefetchedPreview || !knownWhole;
 
     let aggregateStartedAtMs: number | null = null;
     let aggregateLookup: Promise<AggregateFallbackMatch | null> | null = null;

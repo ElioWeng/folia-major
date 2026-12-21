@@ -601,24 +601,85 @@ const probeMetingOnce = async (
 // The Meting origin drops connections intermittently (closed/522 on
 // roughly every other probe, measured 2026-12-19): a route failure is
 // retried here twice more before the pipeline's own retry, while a plain
-// trial-length answer is conclusive and never retried. The caller's wait
-// cap still bounds the total.
+// trial-length answer is conclusive and never retried. The retries race
+// staggered instead of running serially: a 522 from this origin takes
+// ~11 s to land (measured 2026-12-21, twice in a row, then a 2.6 s
+// success), so two serial failures alone ate the caller's whole wait cap
+// and the trial played. A second probe joins after the stagger if the
+// first has not answered; the first conclusive answer (whole or plain)
+// wins and aborts the rest. The caller's wait cap still bounds the total.
+const METING_PROBE_STAGGER_MS = 3_500;
 const probeMeting = async (
     candidate: AggregateCandidate,
     wanted: AggregateFallbackInput,
     score: number,
     signal?: AbortSignal,
 ): Promise<AggregateFallbackMatch | null | 'route-failed'> => {
-    // The second instance's url route 404'd in measurement, but it is still
-    // tried last: if the first instance is down whole, a 404 costs one
-    // request and a working answer saves the play.
+    // The second instance's url route answered 401/404 in measurement, but
+    // it is still tried last: if the first instance is down whole, a
+    // refused answer costs one request and a working one saves the play.
     const bases = [METING_URL_BASE, METING_URL_BASE, METING_SEARCH_BASES[1]];
-    for (let attempt = 0; attempt < bases.length; attempt += 1) {
-        const match = await probeMetingOnce(candidate, wanted, score, bases[attempt], signal);
-        if (match !== 'route-failed') return match;
-        if (attempt < bases.length - 1 && signal) await waitRetryDelay(signal);
+    const probeController = new AbortController();
+    const onAbort = () => probeController.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+        return await new Promise<AggregateFallbackMatch | null | 'route-failed'>((resolve, reject) => {
+            let started = 0;
+            let settled = 0;
+            let done = false;
+            const timers: ReturnType<typeof setTimeout>[] = [];
+            const finish = (result: AggregateFallbackMatch | null | 'route-failed') => {
+                if (done) return;
+                done = true;
+                timers.forEach(timer => clearTimeout(timer));
+                probeController.abort();
+                resolve(result);
+            };
+            const startProbe = (index: number) => {
+                started += 1;
+                void probeMetingOnce(candidate, wanted, score, bases[index], probeController.signal)
+                    .then(match => {
+                        if (done) return;
+                        if (signal?.aborted) {
+                            done = true;
+                            timers.forEach(timer => clearTimeout(timer));
+                            reject(abortError(signal));
+                            return;
+                        }
+                        if (match !== 'route-failed') {
+                            finish(match);
+                            return;
+                        }
+                        settled += 1;
+                        // A fast failure brings the next probe in now, not
+                        // after its stagger.
+                        if (started < bases.length) {
+                            startProbe(started);
+                        } else if (settled >= bases.length) {
+                            finish('route-failed');
+                        }
+                    }, () => {
+                        // probeMetingOnce throws only on abort; a caller
+                        // abort rejects the whole probe, the loser abort
+                        // above lands here after done and is ignored.
+                        if (done) return;
+                        if (signal?.aborted) {
+                            done = true;
+                            timers.forEach(timer => clearTimeout(timer));
+                            reject(abortError(signal));
+                        }
+                    });
+            };
+            startProbe(0);
+            for (let index = 1; index < bases.length; index += 1) {
+                timers.push(setTimeout(() => {
+                    if (!done && started === index) startProbe(index);
+                }, METING_PROBE_STAGGER_MS * index));
+            }
+        });
+    } finally {
+        signal?.removeEventListener('abort', onAbort);
     }
-    return 'route-failed';
 };
 
 const probeCandidate = (
@@ -651,18 +712,58 @@ const findInSource = async (
     // One Meting pipeline, not one per instance: both search the same
     // NetEase catalogue and would probe the same ids on the same resolver,
     // doubling load on a fragile public instance. Both searches race; the
-    // first answer holding a scoring candidate is used, plain answers are
-    // held until both settle, and only both failing reads as failed.
+    // first answer holding a scoring candidate is used at once — waiting
+    // for the slower instance too (Promise.all) stacked its whole search
+    // time in front of the probe while the GD family was down, and the
+    // caller's wait cap settled the play on the trial (measured
+    // 2026-12-21: one instance answered in ~2 s, the other in ~7 s, for
+    // the same song). Plain answers are held until both settle, and only
+    // both failing reads as failed. The losing search is aborted the
+    // moment a usable answer lands.
     const searchMetingBoth = async (): Promise<AggregateCandidate[] | null> => {
-        const answers = await Promise.all(
-            METING_SEARCH_BASES.map(base => searchMeting(base, wanted, signal)),
-        );
-        const usable = answers.find(answer => answer?.some(
-            candidate => scoreAggregateCandidate(wanted, candidate) > 0,
-        ));
-        if (usable) return usable;
-        const plain = answers.find(answer => answer !== null);
-        return plain ?? null;
+        const searchController = new AbortController();
+        const onAbort = () => searchController.abort();
+        signal.addEventListener('abort', onAbort, { once: true });
+        try {
+            return await new Promise<AggregateCandidate[] | null>((resolve, reject) => {
+                let settled = 0;
+                let plain: AggregateCandidate[] | null = null;
+                let done = false;
+                for (const base of METING_SEARCH_BASES) {
+                    void searchMeting(base, wanted, searchController.signal).then(answer => {
+                        if (done) return;
+                        if (signal.aborted) {
+                            done = true;
+                            reject(abortError(signal));
+                            return;
+                        }
+                        if (answer?.some(candidate => scoreAggregateCandidate(wanted, candidate) > 0)) {
+                            done = true;
+                            searchController.abort();
+                            resolve(answer);
+                            return;
+                        }
+                        if (answer !== null && plain === null) plain = answer;
+                        settled += 1;
+                        if (settled >= METING_SEARCH_BASES.length) {
+                            done = true;
+                            resolve(plain);
+                        }
+                    }, () => {
+                        // searchMeting throws only on abort; a caller abort
+                        // rejects the whole search, the loser abort above
+                        // lands here after done and is ignored.
+                        if (done) return;
+                        if (signal.aborted) {
+                            done = true;
+                            reject(abortError(signal));
+                        }
+                    });
+                }
+            });
+        } finally {
+            signal.removeEventListener('abort', onAbort);
+        }
     };
     const search = () => meting ? searchMetingBoth() : searchAggregate(source, wanted, signal);
     let candidates = await search();

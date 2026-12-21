@@ -483,6 +483,95 @@ describe('findAggregateFullTrack', () => {
         expect(match?.audioUrl).toContain('meting.liveling.top');
     });
 
+    it('does not wait for the slower Meting search once the other answers usable', async () => {
+        // One instance hangs (its search regularly lands seconds behind the
+        // other's); the usable answer must go straight to the probe instead
+        // of stacking the slow search in front of it.
+        const head = new Uint8Array(4096);
+        head.set([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+        head.set([0xff, 0xfb, 0x90, 0x00], 10);
+        vi.stubGlobal('fetch', vi.fn((url: string, init?: { signal?: AbortSignal }) => {
+            if (url.includes('music-api.gdstudio.xyz') || url.startsWith('/api/')) {
+                return Promise.resolve(new Response('origin down', { status: 521 }));
+            }
+            if (url.includes('meting.liveling.top') && url.includes('type=search')) {
+                return new Promise<Response>((_resolve, reject) => {
+                    init?.signal?.addEventListener('abort', () => {
+                        reject(new DOMException('aborted', 'AbortError'));
+                    }, { once: true });
+                });
+            }
+            if (url.includes('type=search')) {
+                return Promise.resolve(new Response(JSON.stringify([
+                    {
+                        title: '半句再见', author: '孙燕姿',
+                        url: 'https://meting.liveling.top/api?server=netease&type=url&id=548556869',
+                    },
+                ]), { status: 200, headers: { 'content-type': 'application/json' } }));
+            }
+            return Promise.resolve(new Response(head, {
+                status: 206,
+                headers: { 'content-range': 'bytes 0-4095/3880795', 'content-type': 'audio/mpeg' },
+            }));
+        }));
+
+        await expect(findAggregateFullTrack(wanted)).resolves.toMatchObject({
+            providerId: 'aggregate-meting',
+            matchedSongId: '548556869',
+            estimatedSeconds: 243,
+        });
+    });
+
+    it('lets a second Meting probe join while the first hangs on a slow 522', async () => {
+        vi.useFakeTimers();
+        try {
+            const head = new Uint8Array(4096);
+            head.set([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+            head.set([0xff, 0xfb, 0x90, 0x00], 10);
+            let probes = 0;
+            vi.stubGlobal('fetch', vi.fn((url: string, init?: { signal?: AbortSignal }) => {
+                if (url.includes('music-api.gdstudio.xyz') || url.startsWith('/api/')) {
+                    return Promise.resolve(new Response('origin down', { status: 521 }));
+                }
+                if (url.includes('type=search')) {
+                    return Promise.resolve(new Response(JSON.stringify([
+                        {
+                            title: '半句再见', author: '孙燕姿',
+                            url: 'https://meting.liveling.top/api?server=netease&type=url&id=548556869',
+                        },
+                    ]), { status: 200, headers: { 'content-type': 'application/json' } }));
+                }
+                probes += 1;
+                if (probes === 1) {
+                    // The slow failure: no answer within the stagger, and
+                    // serially it would hold the retry for ~11 s.
+                    return new Promise<Response>((_resolve, reject) => {
+                        init?.signal?.addEventListener('abort', () => {
+                            reject(new DOMException('aborted', 'AbortError'));
+                        }, { once: true });
+                    });
+                }
+                return Promise.resolve(new Response(head, {
+                    status: 206,
+                    headers: { 'content-range': 'bytes 0-4095/3880795', 'content-type': 'audio/mpeg' },
+                }));
+            }));
+
+            const pending = findAggregateFullTrack(wanted);
+            // Past the probe stagger the second probe is in and answers
+            // whole while the first still hangs; the Meting hold for a
+            // possible GD copy then runs out with GD down.
+            await vi.advanceTimersByTimeAsync(6_500);
+            await expect(pending).resolves.toMatchObject({
+                providerId: 'aggregate-meting',
+                estimatedSeconds: 243,
+            });
+            expect(probes).toBe(2);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('rejects a Meting trial-length address', async () => {
         const head = new Uint8Array(4096);
         head.set([0xff, 0xfb, 0x90, 0x00], 0);
