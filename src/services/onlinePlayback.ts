@@ -195,14 +195,19 @@ export async function loadOnlineSongAudioSource(
     // sounded (reported 2026-12-17, ~35 s on a phone). Signed in is not the
     // same as able to play whole: a signed-in non-member is handed the same
     // trial a signed-out listener is ("当前账号仅可试听此歌曲", reported
-    // 2026-12-21), and excluding signed-in accounts from the parallel lookup
-    // left that trial waiting on a lookup that only started after the trial
-    // verdict, against an aggregate family already answering slowly (GD down
-    // whole, Meting search plus probe in the seconds). So speculation runs
-    // for every account; it is kept narrow only where this session already
-    // knows the own provider gives the whole track, or a whole prefetched
-    // address is about to play. A trial verdict still starts the lookup then
-    // (rescueViaAggregate) where speculation did not.
+    // 2026-12-21), so a signed-in account still speculates where a trial is
+    // suspected (the song's status says premium/preview, or this session
+    // already handed this account a trial for it). Where nothing suspects a
+    // trial, a signed-in account does not speculate: every first play of a
+    // free or member song would otherwise send its title and artist to the
+    // aggregate family and load those fragile public instances for a copy
+    // the serial decision would throw away. The trial verdict itself still
+    // starts the lookup then (rescueViaAggregate), and the wait cap runs
+    // from that start, so a first-time signed-in non-member trial is rescued
+    // within the cap from the verdict. Signed-out (or not-yet-known) accounts
+    // speculate as before, and speculation never runs where this session
+    // already knows the own provider gives the whole track, or a whole
+    // prefetched address is about to play.
     //
     // The decision stays serial: a whole track from the own provider always
     // wins, however ready the aggregate copy is, and the lookup is aborted
@@ -210,18 +215,18 @@ export async function loadOnlineSongAudioSource(
     // off its own source or downgraded to the aggregate copy. Only a trial,
     // a membership refusal or no address at all takes the aggregate copy.
     // The one early take — a ready aggregate copy starting before the own
-    // provider answers — is narrower still, and it is judged on what this
-    // account actually got, not on whether it is signed in: a preview
-    // address already in hand, or a confirmed premium verdict (keyed by the
-    // signed-in account, so it says this account was handed a trial for this
-    // song this session), qualifies signed in or out; an explicitly
-    // signed-out listener also qualifies where a trial is suspected from the
-    // provider's status. A provider's declared default status alone says
-    // nothing about a signed-in member, and a confirmed whole track is
-    // never taken over, so
-    // neither ever qualifies. The grace is measured from the own attempt's
-    // start, so a retry gets its own full grace instead of being robbed the
-    // moment it begins, and no early take runs during a retry wait at all.
+    // provider answers — is signed-out only, where a trial is suspected. A
+    // signed-in account never early-takes, not even on a confirmed premium
+    // verdict from earlier this session: that verdict has no expiry, so an
+    // account that has since become a member would have its slow whole
+    // answer taken over by the aggregate copy, the copy written to the
+    // prefetch cache, and the late whole answer discarded — the downgrade
+    // sticking until the cache entry expired. Signed in, the lookup may run
+    // in parallel but the own answer always decides. A confirmed whole
+    // track is likewise never taken over. The grace is measured from the
+    // own attempt's start, so a retry gets its own full grace instead of
+    // being robbed the moment it begins, and no early take runs during a
+    // retry wait at all.
     //
     // Waiting for the aggregate is capped from when the lookup started, so a
     // trial never sounds first and then jumps to the whole track: either the
@@ -260,19 +265,27 @@ export async function loadOnlineSongAudioSource(
         || confirmedStatus === 'premium-required'
         || playbackStatus === 'premium-required'
         || playbackStatus === 'free-preview';
-    // Early take on actual trial evidence for this account (a preview in
-    // hand, a confirmed premium verdict under this account), signed in or
-    // out; the looser suspected-trial route stays signed-out only, so a
-    // member's slow whole answer is never taken over on a default status.
-    const earlyTakeAllowed = !knownWhole && (prefetchedPreview
-        || confirmedStatus === 'premium-required'
-        || (accountStatus === 'anonymous' && trialSuspected));
-    // A preview address in hand is not speculation: the rescue below is about
-    // to ask for it whatever the account is. Otherwise the lookup runs in
-    // parallel for signed-in accounts too (see the header): the serial
-    // decision below, not the sign-in state, is what protects a member's
-    // whole track.
-    const speculationAllowed = prefetchedPreview || !knownWhole;
+    // Early take is signed-out only (see the header): a signed-in account's
+    // confirmed premium verdict may predate a membership bought this
+    // session, so its own answer always decides. A preview address in hand
+    // never reaches the own-request loop below, so it cannot qualify here.
+    const earlyTakeAllowed = !knownWhole
+        && accountStatus === 'anonymous' && trialSuspected;
+    // Speculation is narrowed for signed-in accounts to suspected trials
+    // (see the header); a preview in hand is itself a suspected trial, so
+    // its rescue still starts at once — except where a whole track is
+    // already confirmed, where the own provider is asked first below.
+    const speculationAllowed = !knownWhole
+        && (accountStatus !== 'authenticated' || trialSuspected);
+    // A preview address in hand, but this session already confirmed the own
+    // provider gives the whole track (the account may have become a member
+    // since the preview was prefetched): the preview must not rescue via
+    // the aggregate without asking the own provider first. It stays as the
+    // fallback where the own request fails, so bypassing it cannot lose a
+    // playable address.
+    const prefetchedPreviewFallback = prefetchedPreview && confirmedStatus === 'free-full'
+        ? prefetched
+        : null;
 
     let aggregateStartedAtMs: number | null = null;
     let aggregateLookup: Promise<AggregateFallbackMatch | null> | null = null;
@@ -466,7 +479,8 @@ export async function loadOnlineSongAudioSource(
         void startAggregateLookup();
     }
 
-    if (prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB' && isUrlValid(prefetched.audioUrlFetchedAt)) {
+    if (!prefetchedPreviewFallback
+        && prefetched?.audioUrl && prefetched.audioUrl !== 'CACHED_IN_DB' && isUrlValid(prefetched.audioUrlFetchedAt)) {
         if (omni.isPreviewAudioSource(prefetched.audioUrl)) {
             const rescued = await rescueViaAggregate();
             if (rescued) return rescued;
@@ -499,6 +513,18 @@ export async function loadOnlineSongAudioSource(
             startTrialToFullRescueInBackground();
         }
         cancelAggregateLookup();
+        if (prefetchedPreviewFallback?.audioUrl) {
+            // The own provider could not be asked (or gave no address) and no
+            // aggregate copy landed: the preview already in hand plays, as it
+            // would have before the confirmed whole track sent us to ask.
+            console.log(`[OnlinePlayback] Own provider gave no address for "${song.name}"; the prefetched preview plays instead`);
+            return {
+                kind: 'ok' as const,
+                audioSrc: prefetchedPreviewFallback.audioUrl,
+                replayGain: song.replayGain ?? prefetchedPreviewFallback.replayGain,
+                preview: true,
+            };
+        }
         logOnlineFailure(failure, error);
         return await playCopyOfAnyLevel() ?? { kind: 'unavailable' as const, failure: withLinkStage(failure) };
     };
