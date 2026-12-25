@@ -5,23 +5,25 @@ import { lensDisplacementChannels, supportsSvgBackdropFilter } from './liquidDro
 // src/components/shared/LiquidDroplet.tsx
 // 首页顶部页签液态玻璃水滴的视觉层：调用方用 MotionValue 驱动水滴
 // 的视觉左缘/宽度/高度与膨胀程度（几何直接动画、不走 scale，0.5px
-// 描边膨胀后不变厚），这里只画三样东西——SVG 折射定义（仅检测通过
-// 的桌面 Chromium）、文字之下的全透明底层、压在内容边缘上的细色散
-// 环与镜面高光上层。两层都 pointer-events-none，膨胀溢出底槽的部
+// 描边膨胀后不变厚），这里画——SVG 折射定义（仅检测通过的桌面
+// Chromium）、跟随光带、文字之下的磨砂透镜底层、压在内容边缘上
+// 的细色散环与镜面高光上层。各层都 pointer-events-none，膨胀溢出底槽的部
 // 分不挡上下内容点按；内容层须由调用方排在底层之上、色散环
 // （z-20）之下。轮廓是圆形水滴：三层一律 border-radius: 9999px
 // （rounded-full 等价），视觉宽由调用方按模型 pressPillVisualWidth
 // 算（静止几何宽 ×1.13、膨胀 ×1.16，圆圈不贴字且比旧款小），
 // 静止/滑动/膨胀全程都是圆形水滴。
 //
-// 玻璃取舍：水滴静止/拖动/吸附全程全透明（底色 alpha 近 0：日光
-// 0.008、深色 0.004，不挂 backdrop blur/雾面，只留 0.5px 发丝描边、
-// 细色散环与镜面高光），底下底槽与背景原样透出，泡内内容不被雾面
-// 糊住。真折射（SVG feDisplacementMap + 径向置换贴图，无高斯模糊
-// 分量，只弯折边缘不糊字）只在检测到桌面 Chromium 支持
-// backdrop-filter: url() 时才挂到底层（见模型
-// supportsSvgBackdropFilter）；iPhone Safari 等不支持的就全透明 +
-// 色散描边兜底，url() 滤镜根本不挂，不白闪、不黑底、文字不消失。
+// 玻璃取舍（04 磨砂透镜升级，借夏夏动效库第 37 期透镜参数，MIT）：
+// 水滴底层加轻磨砂折射层——backdrop 固定 blur 2.5px + saturate
+// 1.5，强度靠 opacity 随膨胀，叠对角淡蓝白渐变与跟随光带，内侧上下
+// 两道高光弧；磨砂只作用于水滴之下的底槽/背景，文字在底层之上
+// 不被糊住。细边不变：0.5px 发丝描边 + 细色散环，底色仍近透明
+// （渐变峰值 alpha ≤0.12），不白、不黑。真折射（SVG
+// feDisplacementMap + 径向置换贴图）只在检测到桌面 Chromium 支持
+// backdrop-filter: url() 时挂到底层（见模型
+// supportsSvgBackdropFilter）替代磨砂；iPhone Safari 走磨砂近似
+// （-webkit- 前缀），不是真折射弯折，如实如此。
 
 /** 径向置换贴图烘成 data URL（全应用只烘一次）：128×64 够胶囊尺寸用，
  *  逐像素走模型 lensDisplacementChannels，B 通道不用、A 不透明。 */
@@ -70,6 +72,19 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
      *  一起来就快速升到明显（0.35 处 0.75）、满膨胀 1，滑动中
      *  色散看得清、停稳不抢眼。只动画既有 opacity，不新增重绘层。 */
     const rimOpacity = useTransform(inflate, [0, 0.35, 1], [0.15, 0.75, 1]);
+    /** 磨砂滤镜固定一档（blur 2.5px + 饱和提亮），强度感靠底层
+     *  opacity 随膨胀 0.4→1 动画：逐帧只动画 opacity，不逐帧改
+     *  backdrop-filter 字符串，避免 iPhone 拖动时逐帧重采样模糊。
+     *  只滤水滴之下的背景，文字层在上不受影响。 */
+    const frostOpacity = useTransform(inflate, [0, 1], [0.4, 1]);
+    /** 跟随光带不透明度：静止若有若无，膨胀时透镜背后蓝紫光带
+     *  跟手显出来（参考款 glow 跟随），停稳收回。 */
+    const haloOpacity = useTransform(inflate, [0, 1], [0.1, 0.45]);
+    /** 光带几何直接放大（不用 scale，守描边不变厚规矩）：宽
+     *  ×1.18、高 ×1.7，左缘回退半个增量保持同心。 */
+    const haloWidth = useTransform(width, value => value * 1.18);
+    const haloHeight = useTransform(height, value => value * 1.7);
+    const haloLeft = useTransform([left, width], ([leftValue, widthValue]: number[]) => leftValue - widthValue * 0.09);
     /** 圆形水滴轮廓：border-radius 9999px（rounded-full 等价），
      *  三层共用同一值，曲率一致。 */
     const borderRadius = '9999px';
@@ -109,12 +124,29 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
                     </defs>
                 </svg>
             )}
-            {/* 滑动水滴底层：在文字之下，全透明（底色 alpha 近 0、无
-                backdrop blur，桌面 Chromium 才挂无模糊的折射置换）+
-                一圈减弱的 0.5px 发丝底环，不用粗边框、不叠上下偏移
-                高光线。高度/视觉宽度直接动画几何（不用 scale），膨胀
-                到屏幕溢出约 6px 时底环仍恒 0.5px；pointer-events-none，
-                上下溢出部分不挡内容点按。 */}
+            {/* 透镜光带：比水滴大一圈的蓝紫径向光晕跟随水滴几何，
+                在底层之下、文字之下，膨胀时显、静止收；纯渐变无
+                blur 滤镜，不新增重绘层成本。 */}
+            <motion.span
+                aria-hidden="true"
+                className="absolute left-0 top-1/2 pointer-events-none"
+                style={{
+                    x: haloLeft,
+                    y: '-50%',
+                    width: haloWidth,
+                    height: haloHeight,
+                    borderRadius,
+                    opacity: visible ? haloOpacity : 0,
+                    background: isDaylight
+                        ? 'radial-gradient(ellipse 50% 50% at 50% 50%, rgba(87, 158, 255, 0.35), rgba(137, 119, 251, 0.16) 55%, rgba(137, 119, 251, 0) 72%)'
+                        : 'radial-gradient(ellipse 50% 50% at 50% 50%, rgba(87, 158, 255, 0.5), rgba(137, 119, 251, 0.24) 55%, rgba(137, 119, 251, 0) 72%)',
+                }}
+            />
+            {/* 滑动水滴底层（磨砂透镜）：在文字之下，轻磨砂 backdrop
+                （桌面 Chromium 挂真折射置换替代）+ 对角淡蓝白渐变 +
+                一圈减弱的 0.5px 发丝底环。高度/视觉宽度直接动画几何
+                （不用 scale），膨胀到屏幕溢出约 6px 时底环仍恒
+                0.5px；pointer-events-none，上下溢出不挡内容点按。 */}
             <motion.span
                 aria-hidden="true"
                 className="absolute left-0 top-1/2 pointer-events-none"
@@ -124,17 +156,21 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
                     width,
                     height,
                     borderRadius,
-                    opacity: visible ? 1 : 0,
-                    backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.008)' : 'rgba(255, 255, 255, 0.004)',
+                    opacity: visible ? frostOpacity : 0,
+                    background: isDaylight
+                        ? 'linear-gradient(135deg, rgba(247, 255, 255, 0.12), rgba(207, 230, 255, 0.05) 45%, rgba(166, 201, 255, 0.1))'
+                        : 'linear-gradient(135deg, rgba(247, 255, 255, 0.1), rgba(207, 230, 255, 0.03) 45%, rgba(166, 201, 255, 0.09))',
                     // 边缘合并：只留一圈与色散环同几何的 0.5px 发丝
                     // 底环且 alpha 压低（日光 0.06、深色 0.16），作
                     // 静止衬底；删掉上下偏移 0.5px 高光线（镜面感由
                     // 上层高光渐变承担），三层不再复合显约 1px，总
-                    // 视觉边缘约 0.5px。不加外投影、不挂 backdrop blur。
+                    // 视觉边缘约 0.5px。不加外投影；磨砂见下 backdrop。
                     boxShadow: isDaylight
                         ? 'inset 0 0 0 0.5px rgba(0, 0, 0, 0.06)'
                         : 'inset 0 0 0 0.5px rgba(255, 255, 255, 0.16)',
-                    backdropFilter: refraction ? `url(#${filterId})` : undefined,
+                    // 隐藏时不挂 backdrop，免得看不见还占合成。
+                    backdropFilter: !visible ? undefined : refraction ? `url(#${filterId})` : 'blur(2.5px) saturate(1.5) brightness(1.06)',
+                    WebkitBackdropFilter: !visible || refraction ? undefined : 'blur(2.5px) saturate(1.5) brightness(1.06)',
                 }}
             />
             {/* 水滴上层：只有 0.5px 细色散环（唯一视觉边，颜色保留）
@@ -179,6 +215,31 @@ export const LiquidDroplet: React.FC<LiquidDropletProps> = ({ isDaylight, left, 
                         background: isDaylight
                             ? 'radial-gradient(ellipse 72% 58% at 30% 0%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 62%)'
                             : 'radial-gradient(ellipse 72% 58% at 30% 0%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 62%), radial-gradient(ellipse 60% 40% at 72% 108%, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 65%)',
+                    }}
+                />
+                {/* 透镜内侧高光弧（参考款 lens() 上下两道 arc）：左上
+                    强弧 + 右下弱弧，内缩 3px、1px 线，随上层
+                    rimOpacity 静止淡、膨胀显，不加粗外边。 */}
+                <span
+                    className="absolute"
+                    style={{
+                        inset: '3px',
+                        borderRadius,
+                        border: '1px solid transparent',
+                        borderTopColor: isDaylight ? 'rgba(255, 255, 255, 0.65)' : 'rgba(255, 255, 255, 0.55)',
+                        borderLeftColor: isDaylight ? 'rgba(255, 255, 255, 0.4)' : 'rgba(255, 255, 255, 0.32)',
+                        transform: 'rotate(-18deg)',
+                    }}
+                />
+                <span
+                    className="absolute"
+                    style={{
+                        inset: '5px',
+                        borderRadius,
+                        border: '1px solid transparent',
+                        borderBottomColor: isDaylight ? 'rgba(255, 255, 255, 0.4)' : 'rgba(255, 255, 255, 0.3)',
+                        borderRightColor: isDaylight ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.2)',
+                        transform: 'rotate(-18deg)',
                     }}
                 />
             </motion.span>

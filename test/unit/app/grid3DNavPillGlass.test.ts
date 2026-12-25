@@ -196,7 +196,7 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET.match(/^\s+height,$/gm) ?? []).toHaveLength(2);
         expect(DROPLET.match(/^\s+width,$/gm) ?? []).toHaveLength(2);
         // 两层都 pointer-events-none：上下溢出部分不挡内容点击。
-        expect(DROPLET.match(/top-1\/2 (?:z-20 )?pointer-events-none/g) ?? []).toHaveLength(2);
+        expect(DROPLET.match(/top-1\/2 (?:z-20 )?pointer-events-none/g) ?? []).toHaveLength(3);
         // 圆形水滴形状：视觉宽走模型 pressPillVisualWidth（静止
         // 几何宽 ×1.13、膨胀 ×1.16 + 速度拉伸封顶 4%，几何与
         // 边距断言在 slidingHomeTabs
@@ -208,7 +208,7 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET).toContain("const borderRadius = '9999px';");
         expect(DROPLET).not.toContain("const borderRadius = '50%';");
         expect(DROPLET).not.toContain('dropletBorderRadius');
-        expect(DROPLET.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(4);
+        expect(DROPLET.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(7);
         expect(SLIDING_TABS).toContain('overflow-visible');
         expect(GRID3D).toContain('relative z-20 overflow-visible');
     });
@@ -303,11 +303,16 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET).toContain('rgba(64, 200, 255, 0.55)');
     });
 
-    it('滑动水滴全透明：底色 alpha 近 0、无 backdrop blur/雾面，只留发丝边与色散高光', () => {
-        expect(DROPLET).toContain("backgroundColor: isDaylight ? 'rgba(255, 255, 255, 0.008)' : 'rgba(255, 255, 255, 0.004)'");
-        expect(DROPLET).not.toContain('blur(6px)');
-        expect(DROPLET).not.toContain('saturate(1.6)');
-        expect(DROPLET).not.toContain('WebkitBackdropFilter');
+    it('滑动水滴磨砂透镜：轻磨砂随膨胀、底色近透明，只留发丝边与色散高光', () => {
+        // 04 磨砂透镜：滤镜固定一档、强度靠 opacity 随 inflate，
+        // 只滤水滴之下的背景；渐变峰值 alpha ≤0.12 仍近透明。
+        expect(DROPLET).toContain("'blur(2.5px) saturate(1.5) brightness(1.06)'");
+        expect(DROPLET).toContain('const frostOpacity = useTransform(inflate, [0, 1], [0.4, 1]);');
+        expect(DROPLET).toContain('rgba(247, 255, 255, 0.12)');
+        expect(DROPLET).toContain('WebkitBackdropFilter: !visible || refraction ? undefined');
+        // 跟随光带与内侧高光弧在，静止收、膨胀显。
+        expect(DROPLET).toContain('haloOpacity');
+        expect(DROPLET).toContain("borderTopColor: isDaylight ? 'rgba(255, 255, 255, 0.65)'");
         expect(SLIDING_TABS).not.toContain('blur(6px)');
         // 发丝描边与细色散环保留，镜面高光压低不蒙雾。
         expect(DROPLET).toContain('inset 0 0 0 0.5px');
@@ -510,7 +515,7 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET).toContain('<feDisplacementMap');
         expect(DROPLET).toContain('in="SourceGraphic"');
         expect(DROPLET).not.toContain('<feGaussianBlur');
-        expect(DROPLET).toContain('backdropFilter: refraction ? `url(#${filterId})` : undefined');
+        expect(DROPLET).toContain('backdropFilter: !visible ? undefined : refraction ? `url(#${filterId})`');
         // 标签胶囊仍禁用真折射引擎，不重新挂 DockGlassLayer。
         expect(SLIDING_TABS).not.toContain('<DockGlassLayer');
     });

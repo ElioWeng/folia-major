@@ -803,7 +803,7 @@ describe('pressPillVisualWidth（圆形水滴，缩小且留边距）', () => {
         // 50% 椭圆轮廓；模型里也不再有宽高比撑宽常量。
         expect(droplet).toContain("const borderRadius = '9999px';");
         expect(droplet).not.toContain("const borderRadius = '50%';");
-        expect(droplet.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(4);
+        expect(droplet.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(7);
         expect(droplet).not.toContain('dropletBorderRadius');
         const model = readFileSync(fileURLToPath(new URL('../../../src/components/shared/liquidDropletModel.ts', import.meta.url)), 'utf8');
         expect(model).not.toContain('PRESS_PILL_MIN_ASPECT');
