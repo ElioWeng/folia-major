@@ -99,7 +99,8 @@ export const pointerLayoutX = (clientX: number, containerLeft: number, scaleRati
  * 兜 Stage / Navidrome 页签 / extraTabs 出现、或 375px 屏加
  * Lattice 时自然宽超过可用宽被裁边的组合（移动端测量父容器
  * 扩进头部内边距，可用宽约屏宽-8：390px 屏约 382px、375px
- * 屏约 367px，估算见 Grid3D 底槽注释）。
+ * 屏约 367px；基线自然宽约 344px、加 Lattice 约 378px，
+ * 390px 屏都不缩，估算见 Grid3D 底槽注释）。
  * 自然宽或可用宽测不到（非有限 / 不为正）时回落 1，不把整排
  * 缩没；调用方 transform-origin center，缩小后仍居中。
  */
@@ -349,12 +350,18 @@ export const lostPointerCaptureDisposition = (
  * 09 双岛开合的选中项是蓝色实心圆钮，选中字两套主题都用纯白才读得清；
  * 未覆盖的基线与静止态未选中文字一致（深色白 75% 在深色岛上、日光黑
  * 70% 在白岛上，见组件 inactiveText），否则一进拖动、直写色接管的那
- * 一帧，未选中文字会整体跳一档。日光下随覆盖由黑渐变到白（圆钮滑到
- * 哪、字白到哪），深色下只提 alpha。
+ * 一帧，未选中文字会整体跳一档。日光下通道不随覆盖线性走：线性
+ * 中段是中灰，压蓝钮/白岛对比度只有约 1.2–3.1、两边都读不清。
+ * 改 smoothstep 非线性曲线，覆盖 0.84 前保持近黑（黑压蓝钮对比
+ * 约 3.9、压白岛更高，alpha 随覆盖线性提到近满），0.84–0.94
+ * 快速转白，接近满格时字已是白压蓝钮（对比约 5.2），中灰只在
+ * 约 0.87–0.90 的窄覆盖带短暂经过。深色下通道恒白、只提 alpha。
  */
 export const slidingTabLabelColor = (isDaylight: boolean, weight: number): string => {
     const clamped = clamp(weight, 0, 1);
-    const channel = isDaylight ? Math.round(255 * clamped) : 255;
+    const daylightStep = clamp((clamped - 0.84) / 0.1, 0, 1);
+    const daylightBlend = daylightStep * daylightStep * (3 - 2 * daylightStep);
+    const channel = isDaylight ? Math.round(255 * daylightBlend) : 255;
     const base = isDaylight ? 0.7 : 0.75;
     const alpha = base + (1 - base) * clamped;
     return `rgba(${channel}, ${channel}, ${channel}, ${alpha.toFixed(3)})`;
@@ -465,7 +472,7 @@ export const PILL_SNAP_SPRING = { type: 'spring', stiffness: 460, damping: 29, m
 
 /** 膨胀/横向拉伸弹簧：阻尼 21（过冲约 9%，旧 17 时约 17%、桌面
  *  峰值溢出曾达约 14.3px），果冻感保留、峰值再由高度钳制
- *  clampPillInflateForHeight（1.08）兜底，峰值屏幕溢出约 6.6px。
+ *  clampPillInflateForHeight（1.08）兜底，峰值屏幕溢出约 6.4px。
  *  只管膨胀、拉伸与拉伸回落；收缩走 DEFLATE_SPRING，两边速度分开。 */
 export const SCALE_SPRING = { type: 'spring', stiffness: 380, damping: 21, mass: 0.8 } as const;
 
@@ -492,7 +499,7 @@ export const DRAG_THRESHOLD_PX = 6;
 export const RESTING_PILL_SCALE_X = 1.13;
 
 /** 按住/拖动/轻点滑动时水滴的横向膨胀（视觉宽度倍率）：膨胀宽
- *  是几何宽的 1.16 倍（移动端二字约 53.4×53.3、桌面约 71.9×57.3，
+ *  是几何宽的 1.16 倍（移动端二字约 53.4×55.3、桌面约 71.9×59.3，
  *  都比旧 54×66 / 73×70 小），离选中字边比静止更大（移动端约
  *  5.0px、桌面约 11.2px）；拖动中再按速度多拉伸一点（最高约
  *  1.20 倍），见 pressPillVisualWidth。 */
@@ -510,11 +517,10 @@ export const PILL_INSET_X_PX = 1;
 
 /** 泡边离未放大内容的横向距离（移动端）：px-2.5 内边距 10px 减
  *  胶囊内缩 1px。移动端不用 px-3.5 甚至 px-3：5 个二字页签 +
- *  最近播放按 text-sm 估算，px-3.5 全排约 396px 溢出 390px 屏，
- *  px-3 基线约 372px 但 Lattice 出现时约 408px 溢出，px-2.5
- *  基线约 348px、加 Lattice（约 32px）约 380px，390px 屏可用
- *  约 382px（测量父容器扩进头部内边距）都不缩（估算见 Grid3D
- *  底槽注释）；Stage / Navidrome 页签 / extraTabs 再叠加或
+ *  最近播放按 text-sm 估算，px-2.5 基线约 344px、加 Lattice
+ *  （按钮约 28px + 间隔 6px）约 378px，390px 屏可用约 382px
+ *  （测量父容器扩进头部内边距）都不缩（估算见 Grid3D 底槽
+ *  注释）；Stage / Navidrome 页签 / extraTabs 再叠加或
  *  375px 屏加 Lattice（可用约 367px）时自然宽超过可用宽，
  *  由整排自适应缩放兜底
  *  （fitScaleForAvailableWidth）等比缩小入屏，不靠再压内边距。
@@ -567,7 +573,8 @@ export const tapPressDisposition = ({ activeIndex, placed, pillCenter, pressedCe
  * 36→50）。双岛底座高 = 页签条高 + 4（见 islandHeightFor，移动
  * 端 36、桌面 40），圆钮静止就上下各凸出底座 5px（09 双岛开合
  * 的标志：选中钮比底座高、凸出栏外），也略凸出整排底槽
- * （42/46）各约 2px。离选中字形（字号×1.55：移动端约 21.7、
+ * （44/48，行高由岛高/岛外胶囊 h-9/md:h-10 决定、底槽
+ * py-1 上下共 8px）各约 1px。离选中字形（字号×1.55：移动端约 21.7、
  * 桌面约 24.8）上下各留约 12px，不贴字。测不到页签条高度时
  * 按移动端 46。
  */
@@ -585,9 +592,19 @@ export const islandHeightFor = (containerHeight: number): number => (
  *  两岛随之开合重组，缝恒定不粘连。 */
 export const TWIN_ISLAND_GAP_PX = 5;
 
-/** 双岛外侧端超出页签组左右缘的量：吃掉底槽 p-1 的 4px 内边距，
- *  岛端与整排边缘齐平。 */
-export const TWIN_ISLAND_OUTER_INSET_PX = 4;
+/** 双岛外侧端超出页签组左右缘的量：吃掉底槽 px-0.5 的 2px
+ *  横向内边距，岛端与整排边缘齐平；岛外胶囊与岛端之间另有
+ *  gap-1.5（6px）间隔，视觉分离约 4px。 */
+export const TWIN_ISLAND_OUTER_INSET_PX = 2;
+
+/**
+ * 岛段随自身宽度淡入的不透明度：圆钮贴首/尾时对应岛宽收没，
+ * 宽度从 0 长出来时 1px 以下全透明（免得 0 宽圆角留阴影点），
+ * 到 13px 满格，中间线性渐入，不硬切 pop。非法宽按 0 处理。
+ */
+export const twinIslandOpacityForWidth = (width: number): number => (
+    Number.isFinite(width) ? clamp((width - 1) / 12, 0, 1) : 0
+);
 
 /**
  * 双岛底座几何：选中圆钮（视觉左缘 knobLeft、视觉宽 knobWidth，
@@ -626,35 +643,36 @@ export const twinIslandWidths = (
  * 6 × 1.06 = 6.36px。按压中途重测（拖动待重测、松手吸附重测）
  * 时测到的倍率已含约 1.06、再预除一次，溢出约 5.7px；轻点松手
  * 后底槽缩回、水滴还在滑动膨胀时同理约 5.7px，都仍是约 6px 量
- * 级、不跳变。底槽高 = 页签条高 + 10：行高由「最近播放」决定
- * （比页签按钮多 0.5px 边框上下共 1px），底槽 p-1 上下共 8px +
- * 0.5px 边框上下共 1px，合计 +10。目标高 = 底槽高 + 2 × 布局
- * 溢出：移动端页签条 32（text-sm 行高 20 + py-1.5 共 12）、底
- * 槽 42 → 约 53.3，稳态屏幕溢出 6.0；md 起页签条 36（text-base
- * 行高 24 + py-1.5 共 12）、底槽 46 → 约 57.3，屏幕溢出同为
- * 6.0。膨胀时离选中字形上下各约 16px，边距比静止更大。
+ * 级、不跳变。底槽高 = 页签条高 + 12：行高由岛高与岛外胶囊
+ * （h-9/md:h-10 = 页签条高 + 4）决定，底槽 py-1 上下共 8px，
+ * 合计 +12。目标高 = 底槽高 + 2 × 布局溢出：移动端页签条 32
+ * （text-sm 行高 20 + py-1.5 共 12）、底槽 44 → 约 55.3，稳态
+ * 屏幕溢出 6.0；md 起页签条 36（text-base 行高 24 + py-1.5
+ * 共 12）、底槽 48 → 约 59.3，屏幕溢出同为 6.0。膨胀时离
+ * 选中字形上下各约 17px，边距比静止更大。
  * 组件直接动画水滴的高度/视觉宽度到这个目标、不走 scale 拉伸，
  * 0.5px 色散环膨胀后仍是 0.5px 视觉厚度，不被倍率放大变厚。
  * 缩放测不到/不合法时按 1 处理并钳在 0.5–2，免得异常缩放把
- * 高度推飞；测不到页签条高度时按移动端约 53.3。
+ * 高度推飞；测不到页签条高度时按移动端约 55.3。
  */
 export const PRESS_PILL_SCREEN_OVERFLOW_PX = 6;
 export const pressPillHeightFor = (containerHeight: number, ancestorScale = 1): number => {
     if (!Number.isFinite(containerHeight) || containerHeight <= 4) {
-        return 42 + (2 * PRESS_PILL_SCREEN_OVERFLOW_PX) / NAV_TRAY_PRESS_SCALE;
+        return 44 + (2 * PRESS_PILL_SCREEN_OVERFLOW_PX) / NAV_TRAY_PRESS_SCALE;
     }
     const scale = Number.isFinite(ancestorScale) && ancestorScale > 0
         ? clamp(ancestorScale, 0.5, 2)
         : 1;
-    return containerHeight + 10
+    return containerHeight + 12
         + (2 * PRESS_PILL_SCREEN_OVERFLOW_PX) / (scale * NAV_TRAY_PRESS_SCALE);
 };
 
 /**
  * 水滴高度用的膨胀程度钳制：膨胀弹簧（SCALE_SPRING，阻尼
  * 已抬到过冲约 9%）带速度接管时仍可能冲过 1，高度只认到
- * MAX_PILL_INFLATE（1.08），峰值屏幕溢出约 6.6px（布局高移动
- * 端约 54.5、桌面约 58.5，屏幕溢出再乘整排按压放大 1.06），果
+ * MAX_PILL_INFLATE（1.08），峰值屏幕溢出约 6.4px（布局高移动
+ * 端约 56.1、桌面约 60.1，相对底槽 44/48 的布局溢出再乘整排
+ * 按压放大 1.06），果
  * 冻略超稳态 6px 但不失控。只钳高度
  * 这一路：色散环不透明度与折射强度仍吃原始膨胀值，峰值时照常
  * 满格；收缩下冲（负值）不钳，保留贴合时的果冻回弹。
@@ -667,8 +685,8 @@ export const clampPillInflateForHeight = (inflate: number): number => Math.min(i
  * 为几何宽 × RESTING_PILL_SCALE_X（1.13，圆圈不贴字，见该常量
  * 的边距账）；膨胀稳态（inflate 1）为几何宽 × PRESS_SCALE_X
  * （1.16），边距比静止更大。顶部二字页签几何宽约 46（移动端）
- * /62（桌面），静止约 52.0×38 / 70.1×42、膨胀约 53.4×53.3 /
- * 71.9×57.3，配合 rounded-full 轮廓是缩小后的圆形水滴（旧膨胀
+ * /62（桌面），静止约 52.0×46 / 70.1×50、膨胀约 53.4×55.3 /
+ * 71.9×59.3，配合 rounded-full 轮廓是近圆胶囊圆钮（旧膨胀
  * 约 54×66 / 73×70）。中间按 inflate 线性插值，与高度同一膨胀
  * 量、同一弹簧，宽高同步胀缩。inflate 过冲与高度同钳 1.08，
  * 收缩下冲为负时宽度同步略小于静止宽、与高度下冲一起果冻

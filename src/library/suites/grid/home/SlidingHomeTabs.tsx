@@ -73,13 +73,15 @@ import {
 // 圆钮静止高页签条高+14（移动端约 52×46、桌面约 70×50 的近圆
 // 胶囊装二字标签），双岛高页签条高+4，静止上下各凸出岛面 5px；
 // 按下/拖动/轻点滑动时胀到屏幕上上下各溢出底槽约 6px（布局高
-// 移动端约 53.3px、md 起约 57.3px，高度公式预除整排按压放大
+// 移动端约 55.3px、md 起约 59.3px，高度公式预除整排按压放大
 // 1.06，见模型 pressPillHeightFor），膨胀宽几何宽 ×1.16。高度/
 // 视觉宽度直接动画、不走 scale，膨胀峰值钳在 1.08。整排底槽按压
 // 放大在 Grid3D（中心锚定 1.06，与自适应缩小相乘），这里的坐标
 // 换算按实测祖先缩放比走、含按压放大，手指落点不变。（disabled
 // 落点不膨胀、不建 session；当前页签不在滑动组时圆钮只出现在
-// 按下的页签上、静止时双岛合并成一整段，不在假位置冒头），轻点
+// 按下的页签上、静止时双岛合并成一整段，不在假位置冒头；显隐
+// 由 TwinIslandNav 交叉淡化不硬切，外部切回组内先把圆钮定位到
+// 目标页签再显形、不在错误页签冒头），轻点
 // 未选中页签时膨胀着滑过去、到位果冻吸附，松手低阻尼弹簧回弹
 // 收缩贴合。连续快速点时新滑动从圆钮当前位置带速度接管旧滑动，
 // 不卡死也不回跳起点。各层 pointer-events-none，凸出部分不挡
@@ -182,22 +184,10 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const activeKeyRef = useRef(activeKey);
     const [ready, setReady] = useState(false);
     /** 胶囊是否在拖动/吸附动画中：当前页签不在滑动组时也先显示给手指反馈。 */
-    const [pillMoving, setPillMovingRaw] = useState(false);
+    const [pillMoving, setPillMoving] = useState(false);
     /** 收缩动画在跑：位置先停稳/当前页签先离开滑动组时靠它把水滴留到
      *  收缩收完再隐藏（可见性判定见模型 dropletVisible）。 */
-    const [shrinking, setShrinkingRaw] = useState(false);
-    // moving/shrinking 的 ref 镜像：activeKey 变空的 layout effect 要同步
-    // 读当前值决定挪不挪几何，又不能把 state 放进 deps（重跑会抢几何）。
-    const pillMovingRef = useRef(false);
-    const shrinkingRef = useRef(false);
-    const setPillMoving = useCallback((value: boolean) => {
-        pillMovingRef.current = value;
-        setPillMovingRaw(value);
-    }, []);
-    const setShrinking = useCallback((value: boolean) => {
-        shrinkingRef.current = value;
-        setShrinkingRaw(value);
-    }, []);
+    const [shrinking, setShrinking] = useState(false);
 
     const pillLeft = useMotionValue(0);
     const pillWidth = useMotionValue(0);
@@ -206,10 +196,10 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
      *  不改覆盖/吸附用的 pillLeft/pillWidth。 */
     const pillStretchX = useMotionValue(1);
     /** 水滴静止高与膨胀目标高（measure 按页签条真实高度与祖先缩放
-     *  刷新：静止页签条高+6 留上下边距、膨胀到屏幕溢出约 6px）；
+     *  刷新：静止页签条高+14 凸出岛面、膨胀到屏幕溢出约 6px）；
      *  初值移动端。 */
     const pillBaseHeight = useMotionValue(46);
-    const pillPressHeight = useMotionValue(53.3);
+    const pillPressHeight = useMotionValue(55.3);
     /** 页签组总宽与双岛高（measure 刷新）：双岛外侧端按总宽收口、
      *  岛高比圆钮静止高矮 10px，圆钮上下凸出。初值移动端。 */
     const navTotalWidth = useMotionValue(0);
@@ -610,6 +600,10 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     // 没在动就直接对齐当前页签，不播动画。当前页签不在滑动组时胶囊隐藏
     // （opacity 见渲染处），不假装选中第一个。
     const lastActiveKeyRef = useRef(activeKey);
+    /** 上一刻当前页签是否在滑动组外：外部从组外切回组内时圆钮没有
+     *  真实起点（几何停在离开时的旧页签或兜底页签），须先定位到
+     *  目标页签再显形淡入，不能先在错误页签冒头再滑过去。 */
+    const wasOutsideRef = useRef(activeIndex < 0);
     useLayoutEffect(() => {
         tabsRef.current = tabs;
         activeKeyRef.current = activeKey;
@@ -627,16 +621,19 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             paintRestingLabelHighlight(activeIndex);
             setReady(true);
             lastActiveKeyRef.current = activeKey;
+            wasOutsideRef.current = activeIndex < 0;
             return;
         }
         // 按下/拖动 session 期间胶囊位置归手指与落点管，外部变化不抢；
         // 只记下最新 activeKey，松手处置按它收回或等 click 切页。
         if (dragRef.current) {
             lastActiveKeyRef.current = activeKey;
+            wasOutsideRef.current = activeIndex < 0;
             return;
         }
         if (activeIndex < 0) {
             lastActiveKeyRef.current = activeKey;
+            wasOutsideRef.current = true;
             // 安全网等 click 期间当前页签离开滑动组：保持作废，
             // 与滑动中离开同款同步清到无选中静止态，不残留落点满格
             // 等安全网再处理。
@@ -651,16 +648,15 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 paintRestingLabelHighlight(-1);
                 setPillMoving(false);
             }
-            // 还在滑动/收缩中（按下预览收回途中当前页签离开滑动组）：
-            // 不把几何跳到兜底页签，让它在原地收完再隐藏。
-            if (!pillMovingRef.current && !shrinkingRef.current) {
-                pillLeft.set(geometry.left);
-                pillWidth.set(geometry.width);
-            }
+            // 几何不跳到兜底页签：圆钮在离开时的位置交叉淡出、
+            // 双岛原地合并（TwinIslandNav 淡化），跳几何会在淡出
+            // 途中瞬移到错误页签。切回组内时先定位再显形（见下）。
             return;
         }
         if (activeKey !== lastActiveKeyRef.current) {
             lastActiveKeyRef.current = activeKey;
+            const enteringFromOutside = wasOutsideRef.current;
+            wasOutsideRef.current = false;
             if (animatingToRef.current === activeKey) {
                 // 轻点按下（或拖动松手）已启动滑向这个页签，不重复驱动；
                 // 但那段滑动的目标是 click 前的几何快照，这里实测的
@@ -669,12 +665,36 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 retargetPositionAnimation(geometry, activeKey);
                 return;
             }
+            if (enteringFromOutside
+                && Math.abs(pillLeft.get() + pillWidth.get() / 2 - tabCenter(geometry)) > 1) {
+                // 外部/键盘从组外切回且圆钮不在目标上：几何停在旧
+                // 位置、没有真实起点，先在绘制前同步定位到目标页签
+                // 并落定静止样式，显形淡入只发生在目标页签上，不先
+                // 在错误页签冒头再滑过去。收缩淡出途中切回也一并
+                // 停掉接管。圆钮已在目标上（组外按下预览点选、或
+                // 离开又切回同一页签）不走这里，落到下面正常
+                // settle，慢收缩/淡入节奏不被掐断。
+                stopAnimations();
+                awaitingClickKeyRef.current = null;
+                pillLeft.set(geometry.left);
+                pillWidth.set(geometry.width);
+                pillStretchX.set(1);
+                pillInflate.set(0);
+                pendingRemeasureRef.current = false;
+                paintRestingLabelHighlight(activeIndex);
+                setPillMoving(false);
+                return;
+            }
             // 键盘/外部切换与轻点同款慢滑动、膨胀同款慢收：打断轻点
             // 慢收缩时不让膨胀一下塌完；未膨胀时缩放本就在 1，慢收
             // 无可见变化。
             settlePill(geometry, activeKey, { spring: TAP_SLIDE_SPRING, scaleSpring: TAP_DEFLATE_SPRING });
             return;
         }
+        // activeKey 没变但已在组内（页签集合变化重新进组等）：
+        // 不是外部切入，清掉组外标记，免得下一次组内切换误走
+        // 先定位分支丢了滑动。
+        wasOutsideRef.current = false;
         if (animatingToRef.current === null && !labelFadingRef.current) {
             // 安全网期间页签集合变化：胶囊保持在落点几何，不瞬间
             // 跳回旧当前页签（标签保持落点满格，见 restingHoldIndex）；
@@ -1113,7 +1133,11 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     const inactiveText = isDaylight ? 'text-black/70 hover:text-black' : 'text-white/75 hover:text-white';
     // 当前页签不在滑动组时隐藏胶囊，不假装选中；拖动/吸附中（pillMoving）
     // 照常显示，给手指反馈，停稳后若仍无当前页签再隐藏。
-    const pillVisible = dropletVisible({ ready, hasCurrent: activeIndex >= 0, moving: pillMoving, shrinking });
+    // 首帧落位前（ready 未置真）有当前项就先按显形渲染：layout
+    // effect 在绘制前已把几何定位到当前页签，第一帧就是对的位置，
+    // 不让显隐淡化在页面载入时把圆钮从透明淡入一遍。
+    const pillVisible = dropletVisible({ ready, hasCurrent: activeIndex >= 0, moving: pillMoving, shrinking })
+        || (!ready && activeIndex >= 0);
 
     return (
         <div
@@ -1139,6 +1163,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                 totalWidth={navTotalWidth}
                 islandHeight={islandHeight}
                 visible={pillVisible}
+                calm={calm}
             />
             {tabs.map((tab, index) => {
                 const isActive = tab.key === activeKey;

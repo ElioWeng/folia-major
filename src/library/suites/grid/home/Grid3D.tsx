@@ -523,7 +523,7 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
     // Background style mappings
     const mainBg = isDaylight ? 'bg-white/40' : 'bg-black/20';
     const inputBg = isDaylight ? 'bg-black/5 focus:bg-black/10' : 'bg-white/5 focus:bg-white/10';
-    // 09 双岛开合：整排底槽本身透明（只留 p-1 布局与按压放大），
+    // 09 双岛开合：整排底槽本身透明（只留 py-1 px-0.5 布局与按压放大），
     // 底座是 SlidingHomeTabs 内的左右双岛、选中项蓝圆钮凸出；
     // extraTabs / Stage / Lattice / 最近播放是岛外独立按钮，各自
     // 一颗与岛面同色的实色胶囊（日光白、深色深蓝灰），高与岛面
@@ -533,8 +533,9 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
         ? 'bg-[rgba(255,255,255,0.94)] hover:bg-white shadow-[0_4px_14px_rgba(15,23,42,0.12),inset_0_0_0_0.5px_rgba(0,0,0,0.05)]'
         : 'bg-[rgba(30,34,48,0.94)] hover:bg-[rgba(42,48,66,0.94)] shadow-[0_4px_14px_rgba(0,0,0,0.35),inset_0_0_0_0.5px_rgba(255,255,255,0.08)]';
     const navPillInactiveText = isDaylight ? 'text-black/70 hover:text-black' : 'text-white/75 hover:text-white';
-    // 按钮视觉高度移动端约 32px、md 起约 36px：伪元素把纵向热区上下各
-    // 扩 8px（约 48/52px），只扩热区不扩视觉；横向不扩，免得抢邻居的点按。
+    // 页签按钮视觉高度移动端约 32px、md 起约 36px（岛外胶囊
+    // h-9/md:h-10 为 36/40px、与岛面齐平）：伪元素把纵向热区上下各
+    // 扩 8px，只扩热区不扩视觉；横向不扩，免得抢邻居的点按。
     const navPillHitArea = "before:absolute before:-inset-y-2 before:inset-x-0 before:content-['']";
 
     const bottomPadding = currentTrack ? 'pb-28 md:pb-32' : '';
@@ -679,31 +680,37 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                     <div ref={navTrayWrapRef} className="flex justify-center order-3 lg:order-none col-span-2 lg:col-span-1 -mx-4 lg:-mx-20 pointer-events-none">
                         {/* text-shadow 写在槽上靠继承兜住非页签按钮（extraTabs / Stage /
                             Lattice / 最近播放）的文字对比；页签标签有自己的阴影，不受影响。
-                            顶部列表整体放大：底槽 p-1，按钮 text-sm/md:text-base
-                            py-1.5。移动端横向内边距用 px-2.5 而非 px-3.5：390px 屏估算
-                            5 个二字页签（字 28 + 内边距 20 = 48/个）+ 最近播放（字 56 +
-                            图标 16 + 间隔 6 + 内边距 20 + 边框 1）+ 底槽 p-1 与边框 9
-                            ≈ 348px；Lattice 图标按钮出现时（播歌/探索）再加约 32px
-                            （图标 16 + px-2 内边距 16）≈ 380px。测量父容器 -mx-4
-                            扩进头部 p-4 后父宽约等于屏宽、两侧留 4px 余量后可用宽
-                            约屏宽-8：390px 屏可用约 382px，基线 348px 与加 Lattice
-                            380px 都不缩、保持放大；375px 屏可用约 367px，基线不缩、
-                            加 Lattice 约缩到 0.966。Stage 约 +48px、Navidrome 页签
-                            约 +88px、extraTabs 等再叠加的组合靠整排自适应缩放兜底
-                            等比缩入屏（measureNavTrayScale：自然宽 ≤ 可用宽时
-                            scale=1，超出按可用宽/自然宽等比缩小、origin center
-                            居中入屏）。px-3 基线约 372px、加 Lattice 约 408px，
-                            px-3.5 基线已约 396px（超 390px 屏可用 382px），都比
-                            px-2.5 更早触发缩小，故不用。md 起 px-4，
-                            桌面自然宽约 448px，lg 测量父容器扩进两侧空档（见上），
-                            常见桌面宽 scale=1。水滴测量/拖动坐标按实测祖先缩放比
-                            换算（pressPillHeightFor / pointerLayoutX），缩小后
-                            屏幕溢出仍约 6px、手指落点不变。 */}
+                            顶部列表整体放大：底槽 py-1 px-0.5，按钮
+                            text-sm/md:text-base py-1.5。移动端横向内边距页签
+                            px-2.5、最近播放 px-2、Lattice px-1.5，组间隔
+                            gap-1.5（6px，岛端外扩 2px 后视觉分离约 4px）：
+                            390px 屏估算 5 个二字页签（字 28 + 内边距 20 =
+                            48/个，共 240）+ 最近播放（字 56 + 图标 16 + 间隔
+                            6 + 内边距 16 = 94）+ 间隔 6 + 底槽 px-0.5 共 4
+                            ≈ 344px；Lattice 图标按钮出现时（播歌/探索）再加
+                            约 34px（图标 16 + px-1.5 内边距 12 + 间隔 6）
+                            ≈ 378px。测量父容器 -mx-4 扩进头部 p-4 后父宽
+                            约等于屏宽、两侧留 4px 余量后可用宽约屏宽-8：
+                            390px 屏可用约 382px，基线 344px 与加 Lattice
+                            378px 都不缩、保持放大；375px 屏可用约 367px，
+                            基线不缩、加 Lattice 约缩到 0.971。Stage 约
+                            +54px（按钮约 48 + 间隔 6）、Navidrome 页签约
+                            +88px、extraTabs 等再叠加的组合靠整排自适应
+                            缩放兜底等比缩入屏（measureNavTrayScale：自然宽
+                            ≤ 可用宽时 scale=1，超出按可用宽/自然宽等比
+                            缩小、origin center 居中入屏）。md 起页签 px-4、
+                            最近播放 px-4、Lattice px-3.5，桌面自然宽约
+                            448px（页签 320 + 最近播放 118 + 间隔 6 + 底槽
+                            横向内边距 4），lg 测量父容器扩进两侧空档
+                            （见上），常见桌面宽 scale=1。水滴测量/拖动坐标
+                            按实测祖先缩放比换算（pressPillHeightFor /
+                            pointerLayoutX），缩小后屏幕溢出仍约 6px、手指
+                            落点不变。 */}
                         <div
                             ref={navTrayRef}
                             onPointerDown={handleNavTrayPointerDown}
                             onClickCapture={handleNavTrayClickCapture}
-                            className="relative z-20 overflow-visible shrink-0 pointer-events-auto p-1 rounded-full"
+                            className="relative z-20 overflow-visible shrink-0 pointer-events-auto py-1 px-0.5 rounded-full"
                             style={{
                                 textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.55)' : '0 1px 3px rgba(0, 0, 0, 0.5)',
                                 // transform 不写在这里：自适应缩小 ×
@@ -717,7 +724,7 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                                 transformOrigin: 'center',
                             }}
                         >
-                            <div className="inline-flex items-center gap-2">
+                            <div className="inline-flex items-center gap-1.5">
                                 {/* 一级页签滑动选择（拖动胶囊跟随、松手吸附）；下面的
                                     extraTabs / Stage / Lattice / 最近播放不是页签，保持原按钮。 */}
                                 <SlidingHomeTabs
@@ -756,7 +763,7 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                                         data-testid="home-lattice-pill"
                                         title={t(opensExploreWall ? 'home.latticeExplore' : 'home.lattice')}
                                         aria-label={t(opensExploreWall ? 'home.latticeExplore' : 'home.lattice')}
-                                        className={`group relative inline-flex items-center justify-center h-9 md:h-10 px-2 md:px-3.5 py-1.5 rounded-full text-sm md:text-base font-medium transition-colors duration-300 whitespace-nowrap ${navPillHitArea} ${navPillInactiveText} ${navRecentPillBg}`}
+                                        className={`group relative inline-flex items-center justify-center h-9 md:h-10 px-1.5 md:px-3.5 py-1.5 rounded-full text-sm md:text-base font-medium transition-colors duration-300 whitespace-nowrap ${navPillHitArea} ${navPillInactiveText} ${navRecentPillBg}`}
                                     >
                                         <PanelsTopLeft size={16} className="relative z-10 shrink-0" />
                                         {/* 展开上限 max-w-24（96px）：中文「队列拼贴 /
@@ -776,7 +783,7 @@ export const Grid3D: React.FC<Grid3DProps> = (props) => {
                                 {/* 最近播放：与命令台同一面板的可见入口（点开就是最近播放 / 听歌统计 / 为你推荐三页签），
                                     不是新页签；胶囊与底槽同一套透明玻璃（navRecentPillBg，不用 lg-chip 的主题底色混色）。 */}
                                 <PlaybackHistoryHomeButton
-                                    className={`relative inline-flex items-center justify-center gap-1.5 h-9 md:h-10 px-2.5 md:px-4 py-1.5 rounded-full text-sm md:text-base font-medium transition-colors duration-300 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${navPillHitArea} ${navPillInactiveText} ${navRecentPillBg}`}
+                                    className={`relative inline-flex items-center justify-center gap-1.5 h-9 md:h-10 px-2 md:px-4 py-1.5 rounded-full text-sm md:text-base font-medium transition-colors duration-300 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ${isDaylight ? 'focus-visible:ring-black/40' : 'focus-visible:ring-white/70'} ${navPillHitArea} ${navPillInactiveText} ${navRecentPillBg}`}
                                 />
                             </div>
                         </div>
