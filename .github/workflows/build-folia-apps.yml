@@ -35,7 +35,7 @@ jobs:
           sed -i "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$V\"/" android/app/build.gradle
           grep -E 'versionCode|versionName' android/app/build.gradle
           curl -sL https://foliamusic.dpdns.org/icon-512.png -o /tmp/icon.png
-          python3 -m pip install -q pillow
+          python3 -m pip install -q --break-system-packages pillow
           python3 - << 'PY'
           from PIL import Image
           import os
@@ -74,7 +74,7 @@ jobs:
           sed -i '' "s/MARKETING_VERSION = [^;]*/MARKETING_VERSION = $V/g" ios/App/App.xcodeproj/project.pbxproj
           grep MARKETING_VERSION ios/App/App.xcodeproj/project.pbxproj | head -2
           curl -sL https://foliamusic.dpdns.org/icon-512.png -o /tmp/icon.png
-          python3 -m pip install -q pillow
+          python3 -m pip install -q --break-system-packages pillow
           python3 - << 'PY'
           from PIL import Image
           im=Image.open('/tmp/icon.png').convert('RGB')
