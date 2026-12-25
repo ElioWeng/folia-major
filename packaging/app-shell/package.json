@@ -1,0 +1,15 @@
+{
+  "name": "folia-app-shell",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Folia Capacitor shell loading https://foliamusic.dpdns.org/",
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "typescript": "^7.1.2"
+  }
+}
