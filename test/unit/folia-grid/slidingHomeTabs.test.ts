@@ -13,7 +13,7 @@ import {
     isClickBlockedBySession,
     isPointerReleased,
     keyboardTargetIndex,
-    lensDisplacementChannels,
+    islandHeightFor,
     lostPointerCaptureDisposition,
     maxSlidingTabLabelScale,
     pillCoverageOf,
@@ -43,7 +43,8 @@ import {
     slidingTabLabelScale,
     smoothScaleX,
     snapTabIndexAt,
-    supportsSvgBackdropFilter,
+    twinIslandWidths,
+    TWIN_ISLAND_GAP_PX,
     TAP_DEFLATE_SPRING,
     TAP_SLIDE_SPRING,
     tapPressDisposition,
@@ -509,10 +510,10 @@ describe('slidingTabLabelColor', () => {
         expect(slidingTabLabelColor(false, 0.5)).toBe('rgba(255, 255, 255, 0.875)');
     });
 
-    it('daylight: fades black 70% to pure black', () => {
+    it('daylight: fades black 70% on the white island to pure white on the blue knob', () => {
         expect(slidingTabLabelColor(true, 0)).toBe('rgba(0, 0, 0, 0.700)');
-        expect(slidingTabLabelColor(true, 1)).toBe('rgba(0, 0, 0, 1.000)');
-        expect(slidingTabLabelColor(true, 0.5)).toBe('rgba(0, 0, 0, 0.850)');
+        expect(slidingTabLabelColor(true, 1)).toBe('rgba(255, 255, 255, 1.000)');
+        expect(slidingTabLabelColor(true, 0.5)).toBe('rgba(128, 128, 128, 0.850)');
     });
 
     it('clamps out-of-range coverage instead of overshooting alpha', () => {
@@ -609,7 +610,7 @@ describe('slidingTabLabelScale', () => {
         // （56→约1.321、64→约1.281）单侧多出正好 9 到几何边，
         // 视觉圆圈再宽 13% 留边距；放大后字宽一半 37/41 小于
         // 按钮半宽 38/48 不挤邻字。
-        for (const [fontPx, pillHeight, padPx] of [[14, 38, 10], [16, 42, 16]] as const) {
+        for (const [fontPx, pillHeight, padPx] of [[14, 46, 10], [16, 50, 16]] as const) {
             const twoCharWidth = fontPx * 2;
             expect(twoCharWidth * (SELECTED_LABEL_SCALE - 1) / 2).toBeLessThan(9);
             expect(fontPx * SELECTED_LABEL_SCALE).toBeLessThan(pillHeight);
@@ -624,21 +625,23 @@ describe('slidingTabLabelScale', () => {
 });
 
 describe('restingPillHeightFor / pressPillHeightFor', () => {
-    it('静止高 = 页签条高+6，上下留边距且收在底槽内', () => {
-        // 移动端页签条 32→38、桌面 36→42；底槽高 42/46，静止
-        // 圆圈上下各剩约 2px 在槽内，不静止就溢出。
-        expect(restingPillHeightFor(32)).toBe(38);
-        expect(restingPillHeightFor(36)).toBe(42);
-        expect((42 - restingPillHeightFor(32)) / 2).toBeCloseTo(2);
-        expect((46 - restingPillHeightFor(36)) / 2).toBeCloseTo(2);
-        // 离选中字形（字号×1.55）上下边距：移动端 (38-21.7)/2
-        // 约 8.2、桌面 (42-24.8)/2 约 8.6，都不贴字（平台约
-        // 7px 量级）。
+    it('静止圆钮高 = 页签条高+14，凸出双岛上下各 5px', () => {
+        // 移动端页签条 32→圆钮 46、岛高 36；桌面 36→50、岛高 40。
+        // 圆钮静止上下各凸出岛面 5px（09 双岛开合标志），也略凸出
+        // 整排底槽（42/46）各约 2px。
+        expect(restingPillHeightFor(32)).toBe(46);
+        expect(restingPillHeightFor(36)).toBe(50);
+        expect(islandHeightFor(32)).toBe(36);
+        expect(islandHeightFor(36)).toBe(40);
+        expect((restingPillHeightFor(32) - islandHeightFor(32)) / 2).toBe(5);
+        expect((restingPillHeightFor(36) - islandHeightFor(36)) / 2).toBe(5);
+        // 离选中字形（字号×1.55）上下边距约 12px，不贴字。
         expect((restingPillHeightFor(32) - 14 * SELECTED_LABEL_SCALE) / 2).toBeGreaterThan(7);
         expect((restingPillHeightFor(36) - 16 * SELECTED_LABEL_SCALE) / 2).toBeGreaterThan(7);
-        // 测不到按移动端 38。
-        expect(restingPillHeightFor(0)).toBe(38);
-        expect(restingPillHeightFor(Number.NaN)).toBe(38);
+        // 测不到按移动端。
+        expect(restingPillHeightFor(0)).toBe(46);
+        expect(restingPillHeightFor(Number.NaN)).toBe(46);
+        expect(islandHeightFor(0)).toBe(36);
     });
 
     it('mobile: droplet 53.3, steady screen overflow 6px per side (旧 66/12 的一半溢出)', () => {
@@ -689,7 +692,7 @@ describe('restingPillHeightFor / pressPillHeightFor', () => {
             const base = restingPillHeightFor(container);
             const press = pressPillHeightFor(container, 1);
             const peak = base + (press - base) * clampPillInflateForHeight(1.17);
-            expect(((peak - slot) / 2) * NAV_TRAY_PRESS_SCALE).toBeCloseTo(6.65, 1);
+            expect(((peak - slot) / 2) * NAV_TRAY_PRESS_SCALE).toBeGreaterThan(6);
             expect(((peak - slot) / 2) * NAV_TRAY_PRESS_SCALE).toBeLessThan(7);
         }
     });
@@ -797,16 +800,18 @@ describe('pressPillVisualWidth（圆形水滴，缩小且留边距）', () => {
         expect(dropletVisualLeft(Number.NaN, 46, 53.4)).toBe(0);
     });
 
-    it('轮廓是圆形水滴：三层 border-radius 9999px（rounded-full 等价）', () => {
-        const droplet = readFileSync(fileURLToPath(new URL('../../../src/components/shared/LiquidDroplet.tsx', import.meta.url)), 'utf8');
-        // 三层（底层/色散环/高光）共用同一个 9999px，不再是
-        // 50% 椭圆轮廓；模型里也不再有宽高比撑宽常量。
-        expect(droplet).toContain("const borderRadius = '9999px';");
-        expect(droplet).not.toContain("const borderRadius = '50%';");
-        expect(droplet.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(7);
-        expect(droplet).not.toContain('dropletBorderRadius');
+    it('轮廓是近圆胶囊：圆钮与双岛 border-radius 9999px（rounded-full 等价）', () => {
+        const twin = readFileSync(fileURLToPath(new URL('../../../src/components/shared/TwinIslandNav.tsx', import.meta.url)), 'utf8');
+        expect(twin).toContain("const borderRadius = '9999px';");
+        expect(twin).not.toContain("const borderRadius = '50%';");
+        // 04 磨砂透镜已回退：无 backdrop/磨砂/光带/高光弧/折射。
+        expect(twin).not.toContain('backdropFilter');
+        expect(twin).not.toContain('feDisplacementMap');
+        expect(twin).not.toContain('haloOpacity');
         const model = readFileSync(fileURLToPath(new URL('../../../src/components/shared/liquidDropletModel.ts', import.meta.url)), 'utf8');
         expect(model).not.toContain('PRESS_PILL_MIN_ASPECT');
+        expect(model).not.toContain('lensDisplacementChannels');
+        expect(model).not.toContain('supportsSvgBackdropFilter');
     });
 });
 
@@ -883,41 +888,6 @@ describe('tapPressDisposition / TAP_SLIDE_SPRING', () => {
     });
 });
 
-describe('supportsSvgBackdropFilter', () => {
-    const desktopChrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
-    const iphoneSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
-    const iphoneChrome = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.0.0 Mobile/15E148 Safari/604.1';
-
-    it('enables refraction only on desktop Chromium with CSS support', () => {
-        expect(supportsSvgBackdropFilter(desktopChrome, true)).toBe(true);
-        expect(supportsSvgBackdropFilter(desktopChrome, false)).toBe(false);
-    });
-
-    it('never enables it on mobile WebKit, even if CSS.supports claims yes', () => {
-        expect(supportsSvgBackdropFilter(iphoneSafari, true)).toBe(false);
-        expect(supportsSvgBackdropFilter(iphoneChrome, true)).toBe(false);
-    });
-
-    it('enables it on desktop Edge and Linux Chromium', () => {
-        const windowsEdge = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0';
-        const linuxChromium = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chromium/140.0.0.0 Safari/537.36';
-        expect(supportsSvgBackdropFilter(windowsEdge, true)).toBe(true);
-        expect(supportsSvgBackdropFilter(linuxChromium, true)).toBe(true);
-    });
-
-    it('never enables it on Android / Samsung / Opera / WebView despite the Chrome token', () => {
-        const androidChrome = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
-        const androidTabletChrome = 'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
-        const samsung = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/140.0.0.0 Mobile Safari/537.36';
-        const operaDesktop = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 OPR/114.0.0.0';
-        const operaMobile = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36 OPR/84.0.0.0';
-        const androidWebView = 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36';
-        for (const ua of [androidChrome, androidTabletChrome, samsung, operaDesktop, operaMobile, androidWebView]) {
-            expect(supportsSvgBackdropFilter(ua, true)).toBe(false);
-        }
-    });
-});
-
 describe('标签强调随覆盖连续（字闪回归）', () => {
     // 水滴滑过标签时字色/放大都只能随覆盖微小变化（字重恒定单层、
     // 不参与强调，见模型注释）：任一输出
@@ -929,7 +899,7 @@ describe('标签强调随覆盖连续（字闪回归）', () => {
         // 满格端点：全亮色 + 封顶放大（字宽 28 上限高于 1.55，满格），
         // 停稳同步刷的静止态与动画最后一帧同值、不回落。
         expect(slidingTabLabelColor(false, 1)).toBe('rgba(255, 255, 255, 1.000)');
-        expect(slidingTabLabelColor(true, 1)).toBe('rgba(0, 0, 0, 1.000)');
+        expect(slidingTabLabelColor(true, 1)).toBe('rgba(255, 255, 255, 1.000)');
         expect(slidingTabLabelScale(1, 28, 9)).toBe(SELECTED_LABEL_SCALE);
         expect(slidingTabLabelScale(0, 28, 9)).toBe(1);
         const alphaOf = (color: string): number => Number(color.match(/, ([\d.]+)\)$/)?.[1]);
@@ -995,31 +965,42 @@ describe('标签强调随覆盖连续（字闪回归）', () => {
 
 });
 
-describe('lensDisplacementChannels', () => {
-    it('is zero displacement (128) at the centre', () => {
-        expect(lensDisplacementChannels(0, 0)).toEqual([128, 128]);
+describe('twinIslandWidths（09 双岛开合）', () => {
+    it('圆钮居中时底座劈成左右两段，缝宽恒定、各自收口', () => {
+        // 页签组总宽 240，圆钮左缘 94、宽 52（中心 120）：左岛
+        // -4 起宽 94-5+4=93，右岛 94+52+5=151 起宽 244-151=93。
+        const islands = twinIslandWidths(94, 52, 240);
+        expect(islands.leftWidth).toBe(93);
+        expect(islands.rightLeft).toBe(151);
+        expect(islands.rightWidth).toBe(93);
+        expect(TWIN_ISLAND_GAP_PX).toBe(5);
     });
 
-    it('bends sampling toward the centre, strongest at the rim', () => {
-        const [rightR] = lensDisplacementChannels(1, 0);
-        const [leftR] = lensDisplacementChannels(-1, 0);
-        const [, bottomG] = lensDisplacementChannels(0, 1);
-        const [, topG] = lensDisplacementChannels(0, -1);
-        expect(rightR).toBeLessThan(128);
-        expect(leftR).toBeGreaterThan(128);
-        expect(bottomG).toBeLessThan(128);
-        expect(topG).toBeGreaterThan(128);
-        // 纵向边缘弯折强于横向端部（横向压缩离心距）。
-        expect(128 - bottomG).toBeGreaterThan(128 - rightR);
+    it('圆钮贴首/尾页签时对应侧岛宽钳到 0，圆钮作收口', () => {
+        // 首项：圆钮视觉左缘约 -2，左岛不存在，右岛从圆钮右侧起。
+        expect(twinIslandWidths(-2, 52, 240).leftWidth).toBe(0);
+        expect(twinIslandWidths(-2, 52, 240).rightWidth).toBeGreaterThan(0);
+        // 尾项：圆钮右缘约 242，右岛不存在，左岛占满左侧。
+        expect(twinIslandWidths(190, 52, 240).rightWidth).toBe(0);
+        expect(twinIslandWidths(190, 52, 240).leftWidth).toBeGreaterThan(0);
     });
 
-    it('stays in byte range at the corners', () => {
-        for (const [nx, ny] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
-            const [red, green] = lensDisplacementChannels(nx, ny);
-            expect(red).toBeGreaterThanOrEqual(0);
-            expect(red).toBeLessThanOrEqual(255);
-            expect(green).toBeGreaterThanOrEqual(0);
-            expect(green).toBeLessThanOrEqual(255);
+    it('圆钮横滑时两岛此消彼长，总宽守恒（缝与圆钮除外）', () => {
+        for (const knobLeft of [0, 48, 96, 144, 188]) {
+            const islands = twinIslandWidths(knobLeft, 52, 240);
+            const covered = islands.leftWidth + islands.rightWidth + 52 + TWIN_ISLAND_GAP_PX * 2;
+            // 两岛 + 圆钮 + 两缝 = 页签组宽 + 两侧外扩 8（贴边钳制时略小）。
+            expect(covered).toBeLessThanOrEqual(249);
+            expect(covered).toBeGreaterThan(240);
         }
+    });
+
+    it('非法输入钳成有限非负，不产出 NaN 几何', () => {
+        const islands = twinIslandWidths(Number.NaN, Number.NaN, Number.NaN);
+        expect(Number.isFinite(islands.leftWidth)).toBe(true);
+        expect(Number.isFinite(islands.rightLeft)).toBe(true);
+        expect(Number.isFinite(islands.rightWidth)).toBe(true);
+        expect(islands.leftWidth).toBeGreaterThanOrEqual(0);
+        expect(islands.rightWidth).toBeGreaterThanOrEqual(0);
     });
 });

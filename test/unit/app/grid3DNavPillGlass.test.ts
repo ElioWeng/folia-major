@@ -20,39 +20,29 @@ const readSource = (relative: string): string =>
 const GRID3D = readSource('../../../src/library/suites/grid/home/Grid3D.tsx');
 const SLIDING_TABS = readSource('../../../src/library/suites/grid/home/SlidingHomeTabs.tsx');
 // 水滴视觉层在共用 LiquidDroplet，视觉断言指它，内容不弱化。
-const DROPLET = readSource('../../../src/components/shared/LiquidDroplet.tsx');
+const DROPLET = readSource('../../../src/components/shared/TwinIslandNav.tsx');
 // 弹簧与尺寸常量收在模型文件，常量断言指模型，组件只断言引用。
 const MODEL = readSource('../../../src/components/shared/liquidDropletModel.ts');
 
-describe('顶部标签栏透明玻璃', () => {
-    it('底槽液态玻璃全透明：高光渐变 alpha 近 0 + 0.5px 色散细边，没有黑底/灰底/雾面', () => {
-        // 日光/深色两套：渐变底色最高 alpha 0.08/0.05（左上镜面
-        // 高光斜扫、其余近乎无色），0.5px 发丝描边，上高光/下紫
-        // 光/左右红青色散全是 inset 0.5px 细线不加粗。
-        expect(GRID3D).toContain('bg-[linear-gradient(120deg,rgba(255,255,255,0.08),rgba(255,255,255,0.01)_42%,rgba(255,255,255,0.04)_78%,rgba(255,255,255,0.005))] border-[0.5px] border-black/[0.10]');
-        expect(GRID3D).toContain('bg-[linear-gradient(120deg,rgba(255,255,255,0.05),rgba(255,255,255,0.005)_42%,rgba(255,255,255,0.025)_78%,rgba(255,255,255,0.002))] border-[0.5px] border-white/[0.18]');
-        expect(GRID3D).toContain('inset_0_0.5px_0_rgba(255,255,255,0.55)');
-        expect(GRID3D).toContain('inset_0_-0.5px_0_rgba(120,90,255,0.12)');
-        expect(GRID3D).toContain('inset_0.5px_0_0_rgba(255,64,96,0.10)');
-        expect(GRID3D).toContain('inset_-0.5px_0_0_rgba(64,200,255,0.12)');
-        expect(GRID3D).toContain('inset_0_0.5px_0_rgba(255,255,255,0.28)');
-        expect(GRID3D).toContain('inset_0_-0.5px_0_rgba(120,90,255,0.18)');
-        expect(GRID3D).toContain('inset_0.5px_0_0_rgba(255,64,96,0.14)');
-        expect(GRID3D).toContain('inset_-0.5px_0_0_rgba(64,200,255,0.16)');
-        // 不停稳变白：底槽没有高 alpha 白底。
-        expect(GRID3D).not.toContain('bg-white/[0.20] border-[0.5px]');
-        expect(GRID3D).not.toContain('bg-white/40 border-[0.5px]');
-        expect(GRID3D).not.toContain('bg-black/40');
-        expect(GRID3D).not.toContain('bg-white/[0.07]');
-        expect(GRID3D).not.toContain('bg-white/[0.20]');
-        // 底槽不挂 backdrop blur/saturate 雾面。
-        expect(GRID3D).not.toContain('${navPillBg} backdrop-blur');
-        expect(GRID3D).not.toContain('backdrop-saturate-150');
+describe('顶部标签栏双岛开合', () => {
+    it('09 双岛开合：底槽透明只留布局，双岛实色底座+蓝圆钮', () => {
+        // 整排底槽不再有玻璃底色（双岛在 SlidingHomeTabs 内随圆钮
+        // 开合），只留 p-1 布局与按压放大；岛面日光白 0.94、深色
+        // 深蓝灰 0.94，圆钮蓝渐变实心。
+        expect(GRID3D).not.toContain('navPillBg');
+        expect(DROPLET).toContain("background: isDaylight ? 'rgba(255, 255, 255, 0.94)' : 'rgba(30, 34, 48, 0.94)'");
+        expect(DROPLET).toContain("background: 'linear-gradient(145deg, #4a90ff, #2563eb 55%, #1e40af)'");
+        // 04 磨砂透镜已回退：无 backdrop/磨砂/光带/高光弧。
+        expect(DROPLET).not.toContain('backdropFilter');
+        expect(DROPLET).not.toContain('blur(2.5px)');
+        expect(DROPLET).not.toContain('haloOpacity');
+        expect(DROPLET).not.toContain('borderTopColor');
     });
 
-    it('最近播放同套全透明（alpha 近 0、无雾面），不用 lg-chip 主题混色', () => {
-        expect(GRID3D).toContain('bg-white/[0.015] border-[0.5px] border-white/[0.18] hover:bg-white/[0.05]');
-        expect(GRID3D).toContain('bg-white/[0.03] border-[0.5px] border-black/[0.10] hover:bg-white/[0.08]');
+    it('最近播放岛外独立实色胶囊，与双岛同色同高，不用 lg-chip', () => {
+        expect(GRID3D).toContain('bg-[rgba(255,255,255,0.94)]');
+        expect(GRID3D).toContain('bg-[rgba(30,34,48,0.94)]');
+        expect(GRID3D).toContain('h-9 md:h-10');
         const recentLine = GRID3D.split('\n').find(line => line.includes('${navRecentPillBg}')) ?? '';
         expect(recentLine).not.toContain('backdrop-blur');
         expect(GRID3D).not.toContain("liquidGlassClass('chip')");
@@ -156,17 +146,14 @@ describe('顶部标签栏透明玻璃', () => {
         // 初值移动端静止 38 / 膨胀 53.3。
         expect(SLIDING_TABS).toContain('pillBaseHeight.set(restingPillHeightFor(containerHeight));');
         expect(MODEL).toContain('export const restingPillHeightFor');
-        expect(SLIDING_TABS).toContain('const pillBaseHeight = useMotionValue(38);');
+        expect(SLIDING_TABS).toContain('const pillBaseHeight = useMotionValue(46);');
         expect(SLIDING_TABS).toContain('const pillPressHeight = useMotionValue(53.3);');
     });
 
-    it('描边全是发丝线：底槽/最近播放 0.5px，水滴不用粗边框', () => {
-        expect(GRID3D).not.toContain('bg-white/[0.07] border border');
-        expect(GRID3D).not.toContain('bg-white/[0.09] border border');
-        expect(GRID3D).not.toContain('bg-white/[0.20] border border');
-        expect(GRID3D).not.toContain('bg-white/[0.30] border border');
-        expect(DROPLET).toContain('inset 0 0 0 0.5px');
+    it('双岛与圆钮实色投影定形，不用粗边框', () => {
+        expect(DROPLET).toContain('0 8px 18px rgba(37, 99, 235, 0.38)');
         expect(DROPLET).not.toContain('border: isDaylight');
+        expect(GRID3D).not.toContain('bg-white/[0.20] border border');
     });
 
     it('水滴缩小：胀到屏幕溢出约 6px，几何直动不走 scale，溢出不挡点按', () => {
@@ -196,7 +183,7 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET.match(/^\s+height,$/gm) ?? []).toHaveLength(2);
         expect(DROPLET.match(/^\s+width,$/gm) ?? []).toHaveLength(2);
         // 两层都 pointer-events-none：上下溢出部分不挡内容点击。
-        expect(DROPLET.match(/top-1\/2 (?:z-20 )?pointer-events-none/g) ?? []).toHaveLength(3);
+        expect(DROPLET.match(/top-1\/2 (?:z-20 )?pointer-events-none/g) ?? []).toHaveLength(4);
         // 圆形水滴形状：视觉宽走模型 pressPillVisualWidth（静止
         // 几何宽 ×1.13、膨胀 ×1.16 + 速度拉伸封顶 4%，几何与
         // 边距断言在 slidingHomeTabs
@@ -208,7 +195,7 @@ describe('顶部标签栏透明玻璃', () => {
         expect(DROPLET).toContain("const borderRadius = '9999px';");
         expect(DROPLET).not.toContain("const borderRadius = '50%';");
         expect(DROPLET).not.toContain('dropletBorderRadius');
-        expect(DROPLET.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(7);
+        expect(DROPLET.match(/^\s+borderRadius,$/gm) ?? []).toHaveLength(2);
         expect(SLIDING_TABS).toContain('overflow-visible');
         expect(GRID3D).toContain('relative z-20 overflow-visible');
     });
@@ -278,46 +265,16 @@ describe('顶部标签栏透明玻璃', () => {
         expect(SLIDING_TABS).toContain('restorePillAfterPress');
     });
 
-    it('边缘极细发丝：只认一条 0.5px 色散环，底环减弱、不叠偏移高光线', () => {
-        expect(DROPLET).toContain("padding: '0.5px'");
-        expect(DROPLET).not.toContain("padding: '1px'");
-        // 三层合并：删上下偏移高光线，底环同几何 alpha 压低作衬底，
-        // 总视觉边缘约 0.5px，不再复合显约 1px。
-        expect(DROPLET).not.toContain('inset 0 0.5px 0');
-        expect(DROPLET).not.toContain('inset 0 -0.5px 0');
-        expect(DROPLET).toContain('inset 0 0 0 0.5px rgba(0, 0, 0, 0.06)');
-        expect(DROPLET).toContain('inset 0 0 0 0.5px rgba(255, 255, 255, 0.16)');
-        // 静止色散环淡（0.15）、滑动中明显（0.35 处 0.75、满格 1）。
-        expect(DROPLET).toContain('useTransform(inflate, [0, 0.35, 1], [0.15, 0.75, 1])');
-        // 只钉底槽/最近播放的定义行（文件里别的控件高光不在此列）：
-        // 底槽是高光渐变行、最近播放是 bg-white 近 0 alpha 行。
-        const navLines = GRID3D.split('\n').filter(line => line.includes('bg-white/[0.0') || line.includes('bg-[linear-gradient(120deg,rgba(255,255,255,0.0'));
-        expect(navLines.length).toBeGreaterThanOrEqual(4);
-        for (const line of navLines) {
-            expect(line).not.toContain('inset_0_1px_0');
-            expect(line).toContain('inset_0_0.5px_0');
-        }
-        // 色散颜色明显（深色红/紫 0.9、青 0.55），线条仍 0.5px。
-        expect(DROPLET).toContain('rgba(255, 64, 96, 0.9)');
-        expect(DROPLET).toContain('rgba(120, 90, 255, 0.9)');
-        expect(DROPLET).toContain('rgba(64, 200, 255, 0.55)');
-    });
-
-    it('滑动水滴磨砂透镜：轻磨砂随膨胀、底色近透明，只留发丝边与色散高光', () => {
-        // 04 磨砂透镜：滤镜固定一档、强度靠 opacity 随 inflate，
-        // 只滤水滴之下的背景；渐变峰值 alpha ≤0.12 仍近透明。
-        expect(DROPLET).toContain("'blur(2.5px) saturate(1.5) brightness(1.06)'");
-        expect(DROPLET).toContain('const frostOpacity = useTransform(inflate, [0, 1], [0.4, 1]);');
-        expect(DROPLET).toContain('rgba(247, 255, 255, 0.12)');
-        expect(DROPLET).toContain('WebkitBackdropFilter: !visible || refraction ? undefined');
-        // 跟随光带与内侧高光弧在，静止收、膨胀显。
-        expect(DROPLET).toContain('haloOpacity');
-        expect(DROPLET).toContain("borderTopColor: isDaylight ? 'rgba(255, 255, 255, 0.65)'");
-        expect(SLIDING_TABS).not.toContain('blur(6px)');
-        // 发丝描边与细色散环保留，镜面高光压低不蒙雾。
-        expect(DROPLET).toContain('inset 0 0 0 0.5px');
-        expect(DROPLET).toContain("padding: '0.5px'");
-        expect(DROPLET).not.toContain('rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 62%');
+    it('双岛随圆钮开合：几何由模型 twinIslandWidths 派生，缝宽恒定', () => {
+        expect(MODEL).toContain('export const twinIslandWidths');
+        expect(MODEL).toContain('export const TWIN_ISLAND_GAP_PX = 5;');
+        expect(DROPLET).toContain('twinIslandWidths(knobLeft, knobWidth, total).leftWidth');
+        expect(DROPLET).toContain('twinIslandWidths(knobLeft, knobWidth, total).rightWidth');
+        // 无当前项双岛合并、圆钮藏起，不假装选中。
+        expect(DROPLET).toContain('opacity: visible ? 1 : 0');
+        expect(SLIDING_TABS).toContain('totalWidth={navTotalWidth}');
+        expect(SLIDING_TABS).toContain('islandHeight={islandHeight}');
+        expect(SLIDING_TABS).toContain('navTotalWidth.set(container.offsetWidth);');
     });
 
     it('长标签选中倍率按实测字宽封顶：拖动与静止两处都走封顶公式，无裸调用绕过', () => {
@@ -510,13 +467,9 @@ describe('顶部标签栏透明玻璃', () => {
         expect(GRID3D).toContain("transformOrigin: 'center'");
     });
 
-    it('真折射渐进增强：检测通过才挂 url() 置换，无高斯模糊分量不糊字', () => {
-        expect(DROPLET).toContain('supportsSvgBackdropFilter(navigator.userAgent, cssSupportsUrl)');
-        expect(DROPLET).toContain('<feDisplacementMap');
-        expect(DROPLET).toContain('in="SourceGraphic"');
-        expect(DROPLET).not.toContain('<feGaussianBlur');
-        expect(DROPLET).toContain('backdropFilter: !visible ? undefined : refraction ? `url(#${filterId})`');
-        // 标签胶囊仍禁用真折射引擎，不重新挂 DockGlassLayer。
+    it('无折射/磨砂：实色圆钮不挂 backdrop 滤镜引擎', () => {
+        expect(DROPLET).not.toContain('feDisplacementMap');
+        expect(DROPLET).not.toContain('supportsSvgBackdropFilter');
         expect(SLIDING_TABS).not.toContain('<DockGlassLayer');
     });
 });

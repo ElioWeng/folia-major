@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { animate, useMotionValue, useTransform, type AnimationPlaybackControls } from 'framer-motion';
 import { useReducedMotionFor } from '../../../../hooks/useReducedMotionFor';
-import { LiquidDroplet } from '../../../../components/shared/LiquidDroplet';
+import { TwinIslandNav } from '../../../../components/shared/TwinIslandNav';
 import type { LibraryHomeTabKey, LibraryHomeTabView } from '../../../core/home/homeModel.contract';
 import {
     clampPillCenter,
+    islandHeightFor,
     clampPillInflateForHeight,
     DEFLATE_SPRING,
     DRAG_THRESHOLD_PX,
@@ -59,49 +60,30 @@ import {
 // 抓胶囊边缘拖、或吸附动画中途抓住，越过阈值接管时中心落到手指处，不回跳；
 // 轻点按下先启动滑动，越过拖动阈值则停掉滑动、改跟手指，拖动行为不变。
 //
-// 玻璃取舍：胶囊静止/拖动/吸附全程全透明（底色 alpha 近 0：日光
-// 0.008、深色 0.004，不挂 backdrop blur/雾面，只留 0.5px 发丝描边、
-// 细色散环与镜面高光），
-// 底下页签条与背景原样透出，泡内大字不被雾面糊住。原先静止时
-// 叠 DockGlassLayer 真折射，但真机实测停稳就渲染成白（拖动中 CSS 半透明
-// 反而对），故标签胶囊禁用引擎折射；播放胶囊等其他调用方不受影响。
+// 视觉是 09 双岛开合（借夏夏动效库第 37 期 09 款时序，MIT）：
+// 选中项独立蓝色实心圆钮凸出底座上下，底座被圆钮劈成左右两段、
+// 各自圆角收口、与圆钮留恒定缝宽，圆钮横滑时两岛开合重组（视觉
+// 层 TwinIslandNav，几何模型 twinIslandWidths）。04 磨砂透镜的
+// 磨砂层/光带/高光弧/折射已全删，无 backdrop-filter。配色日光
+// 白岛+蓝钮（参考款），深色深蓝灰岛+蓝钮；选中字纯白压蓝钮、
+// 未选中日光黑 70% / 深色白 75% 压岛面（见模型
+// slidingTabLabelColor），字重恒定单层，选中强调靠字色与放大随
+// 圆钮覆盖比例连续变（放大满格 1.55 倍），布局宽恒定。
 //
-// 水滴透镜：圆圈缩小且不贴字。静止视觉宽为几何宽 ×1.13、静止
-// 高页签条高+6（二字页签约 52×38 移动端 / 70×42 桌面，离选中
-// 字边左右约 4.3/10.2px、上下约 8.2/8.6px，边距账见模型
-// RESTING_PILL_SCALE_X / restingPillHeightFor）；按下/拖动/轻点
-// 滑动时胀到屏幕上上下各溢出底槽约 6px（布局高移动端约
-// 53.3px、md 起约 57.3px，高度公式预除整排按压放大 1.06、稳
-// 态屏幕溢出正好约 6px，见模型 pressPillHeightFor），膨胀宽
-// 几何宽 ×1.16（二字页签约 53×53 移动端 / 72×57 桌面，都比
-// 旧 54×66 / 73×70 小），边距比静止更大。形状是圆形水滴——轮廓
-// border-radius 9999px（rounded-full 等价），静止/滑动/膨胀
-// 全程圆形水滴；高度/视觉宽度直接动画、不走 scale 拉伸，色散环
-// 膨胀后仍恒 0.5px 视觉厚度，膨胀峰值钳在 1.08、峰值屏幕溢出
-// 约 6.6px 不失控。整排底槽按压放大在 Grid3D（中心锚定 1.06，
-// 与自适应缩小相乘），这里的坐标换算按实测祖先缩放比走、含
-// 按压放大，手指落点不变。
-// （disabled 落点不膨胀、不建 session；当前页签不在滑动组时水滴只出现
-// 在按下的页签上，不在假位置冒头），轻点未选中页签时膨胀着滑过去、
-// 到位果冻吸附，松手低阻尼弹簧回弹收缩贴合。连续快速点时新滑动从
-// 水滴当前位置带速度接管旧滑动，不卡死也不回跳起点。光学分两层——
-// 底层全透明玻璃在文字之下（只留一圈减弱的发丝底环），上层
-// 只有细色散环与镜面高光渐变压在文字边缘上（无 backdrop、两层
-// 都 pointer-events-none，溢出部分不挡上下内容点按）。边缘只认
-// 一条 0.5px 色散环为视觉边：底环同几何、alpha 压低只作静止
-// 衬底，不再叠上下偏移高光线，三层复合不再显约 1px；色散只加
-// 颜色浓度不加粗，静止时环淡（rimOpacity 0.15）、滑动中明显。真折射（SVG
-// feDisplacementMap + 径向置换贴图，无高斯模糊分量，只弯折边缘不糊字）
-// 只在检测到桌面 Chromium 支持 backdrop-filter: url() 时才挂到底层（见
-// 模型 supportsSvgBackdropFilter）；iPhone Safari 等不支持的就全透明 +
-// 色散描边兜底，url() 滤镜根本不挂，不白闪、不黑底、文字不消失。
-// 选中文字：透明胶囊下深色用纯白、日光用纯黑（见模型 slidingTabLabelColor），
-// 再加一层淡淡文字阴影，背景再花也读得清。字重恒定单层（按钮
-// font-medium 全程不变）：切 font-bold 一帧跳变还撑宽布局，常规/加粗
-// 双层交叉淡化中段又重影发软，静态中文字体动画字重数值也只会离散
-// 取档跳变——都不用。选中强调只靠字色与放大随胶囊覆盖比例连续变
-// （放大满格 1.55 倍 + 全亮色已足够区分），布局宽恒定，选中切换
-// 不再改任何页签几何。
+// 圆钮静止高页签条高+14（移动端约 52×46、桌面约 70×50 的近圆
+// 胶囊装二字标签），双岛高页签条高+4，静止上下各凸出岛面 5px；
+// 按下/拖动/轻点滑动时胀到屏幕上上下各溢出底槽约 6px（布局高
+// 移动端约 53.3px、md 起约 57.3px，高度公式预除整排按压放大
+// 1.06，见模型 pressPillHeightFor），膨胀宽几何宽 ×1.16。高度/
+// 视觉宽度直接动画、不走 scale，膨胀峰值钳在 1.08。整排底槽按压
+// 放大在 Grid3D（中心锚定 1.06，与自适应缩小相乘），这里的坐标
+// 换算按实测祖先缩放比走、含按压放大，手指落点不变。（disabled
+// 落点不膨胀、不建 session；当前页签不在滑动组时圆钮只出现在
+// 按下的页签上、静止时双岛合并成一整段，不在假位置冒头），轻点
+// 未选中页签时膨胀着滑过去、到位果冻吸附，松手低阻尼弹簧回弹
+// 收缩贴合。连续快速点时新滑动从圆钮当前位置带速度接管旧滑动，
+// 不卡死也不回跳起点。各层 pointer-events-none，凸出部分不挡
+// 上下内容点按。
 //
 // 坐标一律用布局坐标（offsetLeft/offsetWidth，不含祖先缩放），
 // 手指屏幕坐标按容器 rect 与实测缩放比（rect 宽 / offsetWidth）换算回来。
@@ -226,11 +208,15 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
     /** 水滴静止高与膨胀目标高（measure 按页签条真实高度与祖先缩放
      *  刷新：静止页签条高+6 留上下边距、膨胀到屏幕溢出约 6px）；
      *  初值移动端。 */
-    const pillBaseHeight = useMotionValue(38);
+    const pillBaseHeight = useMotionValue(46);
     const pillPressHeight = useMotionValue(53.3);
+    /** 页签组总宽与双岛高（measure 刷新）：双岛外侧端按总宽收口、
+     *  岛高比圆钮静止高矮 10px，圆钮上下凸出。初值移动端。 */
+    const navTotalWidth = useMotionValue(0);
+    const islandHeight = useMotionValue(36);
     /** 水滴膨胀程度 0（静止留边距）–1（按住饱满溢出）：驱动水滴高度
-     *  （静止高→膨胀高直接插值几何）、色散环/高光不透明度与折射
-     *  强度。高度/宽度都不走 scale，0.5px 描边膨胀后不变厚。 */
+     *  （静止凸出高→膨胀高直接插值几何）。高度/宽度都不走
+     *  scale。 */
     const pillInflate = useMotionValue(0);
     const pillHeight = useTransform(
         [pillInflate, pillBaseHeight, pillPressHeight],
@@ -278,9 +264,11 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             const ancestorScale = rectHeight > 0 ? rectHeight / containerHeight : 1;
             pillBaseHeight.set(restingPillHeightFor(containerHeight));
             pillPressHeight.set(pressPillHeightFor(containerHeight, ancestorScale));
+            navTotalWidth.set(container.offsetWidth);
+            islandHeight.set(islandHeightFor(containerHeight));
         }
         return geometries;
-    }, [pillBaseHeight, pillPressHeight]);
+    }, [islandHeight, navTotalWidth, pillBaseHeight, pillPressHeight]);
 
     const stopScaleDecay = useCallback(() => {
         if (scaleDecayTimerRef.current !== null) {
@@ -1116,7 +1104,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
         selectByKeyboard(next);
     };
 
-    // 底槽已改透明玻璃，未选中文字提一档 alpha 保对比（不靠加黑底槽）。
+    // 未选中文字压岛面（日光白岛黑字、深色深岛白字），alpha 保对比。
     // 按钮字色/字重 class 全程恒定、不随选中切换：选中强调（全亮色、
     // 放大）全由覆盖比例直写单层标签，字重恒为 font-medium，
     // activeKey 一翻不再有一帧 font-bold/全亮色跳变闪字，也没有
@@ -1140,15 +1128,16 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
             onLostPointerCapture={handleLostPointerCapture}
             onKeyDown={handleKeyDown}
         >
-            {/* 水滴视觉层（折射定义 + 全透明底层 + 色散环上层）抽在共用
-                LiquidDroplet；这里只喂几何与膨胀程度，页签按钮 z-10
-                排在底层之上、色散环之下。 */}
-            <LiquidDroplet
+            {/* 双岛开合视觉层（左右双岛 + 蓝圆钮）抽在共用
+                TwinIslandNav；这里只喂圆钮几何、页签组总宽与岛高，
+                页签按钮 z-10 排在本层之上，选中字压在蓝钮上。 */}
+            <TwinIslandNav
                 isDaylight={isDaylight}
                 left={pillVisualLeft}
                 width={pillVisualWidth}
                 height={pillHeight}
-                inflate={pillInflate}
+                totalWidth={navTotalWidth}
+                islandHeight={islandHeight}
                 visible={pillVisible}
             />
             {tabs.map((tab, index) => {
@@ -1189,7 +1178,7 @@ export const SlidingHomeTabs: React.FC<SlidingHomeTabsProps> = ({ tabs, activeKe
                                 // touch-action 都落在按钮上（inline 元素不吃
                                 // touch-action）。
                                 className="relative inline-block pointer-events-none"
-                                // 透明胶囊下给文字一层淡淡阴影兜底对比度，
+                                // 蓝钮/岛面上给文字一层淡淡阴影兜底对比度，
                                 // 背景透过来再花也读得清（选中/未选中都适用）。
                                 style={{ textShadow: isDaylight ? '0 1px 2px rgba(255, 255, 255, 0.55)' : '0 1px 3px rgba(0, 0, 0, 0.55)' }}
                             >
