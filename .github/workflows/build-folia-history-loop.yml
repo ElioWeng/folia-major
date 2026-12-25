@@ -1,0 +1,79 @@
+name: Build Folia history IPA loop
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ios-loop:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: packaging/app-shell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npx cap add ios
+      - name: Icon
+        run: |
+          curl -sL https://foliamusic.dpdns.org/icon-512.png -o /tmp/icon.png
+          python3 -m pip install -q --break-system-packages pillow
+          python3 - << 'PY'
+          from PIL import Image
+          Image.open('/tmp/icon.png').convert('RGB').resize((1024,1024)).save('ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png')
+          PY
+      - run: npx cap sync ios
+      - name: Build all versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for V in 0.7.0 0.7.1 0.7.2 0.7.3 0.7.4 0.7.5 0.7.7 0.7.8 0.7.9 0.7.10 0.7.12 0.7.13 0.7.15 0.7.16 0.7.17 0.7.18 0.7.19 0.7.20 0.7.21 0.7.22 0.7.23 0.7.24 0.7.25 0.7.26; do
+            echo "=== $V ==="
+            sed -i '' "s/MARKETING_VERSION = [^;]*/MARKETING_VERSION = $V/g" ios/App/App.xcodeproj/project.pbxproj
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -2
+            APP_PATH=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist"
+            rm -rf Payload && mkdir -p Payload && cp -R "$APP_PATH" Payload/
+            zip -qry "Folia-v$V.ipa" Payload
+            gh release upload "v$V" "Folia-v$V.ipa" --repo "${{ github.repository }}" --clobber
+          done
+          ls -lh Folia-*.ipa
+  android-fix:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packaging/app-shell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm install --no-audit --no-fund
+      - run: npx cap add android
+      - name: Build 0.7.16 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=0.7.16; CODE=716
+          sed -i "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$V\"/" android/app/build.gradle
+          curl -sL https://foliamusic.dpdns.org/icon-512.png -o /tmp/icon.png
+          python3 -m pip install -q --break-system-packages pillow
+          python3 - << 'PY'
+          from PIL import Image
+          import os
+          im=Image.open('/tmp/icon.png').convert('RGB')
+          for d,s in {'mipmap-mdpi':48,'mipmap-hdpi':72,'mipmap-xhdpi':96,'mipmap-xxhdpi':144,'mipmap-xxxhdpi':192}.items():
+            p=f'android/app/src/main/res/{d}'; os.makedirs(p,exist_ok=True)
+            for n in ['ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png']:
+              im.resize((s,s)).save(f'{p}/{n}')
+          PY
+          npx cap sync android
+          cd android && ./gradlew assembleDebug --console=plain && cd ..
+          cp android/app/build/outputs/apk/debug/app-debug.apk Folia-v0.7.16.apk
+          gh release upload v0.7.16 Folia-v0.7.16.apk --repo "${{ github.repository }}" --clobber
