@@ -1,12 +1,13 @@
 // src/components/shared/liquidDropletModel.ts
-// 首页顶部页签液态玻璃水滴滑动选择的纯规则：胶囊中心钳制、相邻项
+// 首页顶部页签双岛开合（09）滑动选择的纯规则：胶囊中心钳制、相邻项
 // 间的位置/宽度插值、松手吸附到最近可用项、轻点未选中项的滑动弹
 // 簧与按下处置、内容被胶囊覆盖的比例，以及指针坐标换算、拖后
 // click 抑制、方向键落点、速度拉伸平滑、指针 session 失效与多指
-// 处置判定、触摸隐式捕获的转移处置、水滴可见性、整排底槽按压
-// 放大与自适应缩小的合成。水滴轮廓是圆形水滴（组件
-// border-radius: 9999px，rounded-full 等价），视觉宽由
-// pressPillVisualWidth 按几何宽的倍率算（静止留边距、膨胀更大）。
+// 处置判定、触摸隐式捕获的转移处置、圆钮可见性、整排按压
+// 放大与自适应缩小的合成。选中项是独立蓝色圆钮（近圆胶囊，
+// 组件 border-radius: 9999px），凸出左右双岛底座上下；视觉宽由
+// pressPillVisualWidth 按几何宽的倍率算（静止留边距、膨胀更大），
+// 双岛几何由 twinIslandWidths 按圆钮位置劈分。
 // 弹簧与尺寸常量也住这里。
 // 组件只负责测量与事件接线。
 
@@ -98,7 +99,8 @@ export const pointerLayoutX = (clientX: number, containerLeft: number, scaleRati
  * 兜 Stage / Navidrome 页签 / extraTabs 出现、或 375px 屏加
  * Lattice 时自然宽超过可用宽被裁边的组合（移动端测量父容器
  * 扩进头部内边距，可用宽约屏宽-8：390px 屏约 382px、375px
- * 屏约 367px，估算见 Grid3D 底槽注释）。
+ * 屏约 367px；基线自然宽约 344px、加 Lattice 约 378px，
+ * 390px 屏都不缩，估算见 Grid3D 底槽注释）。
  * 自然宽或可用宽测不到（非有限 / 不为正）时回落 1，不把整排
  * 缩没；调用方 transform-origin center，缩小后仍居中。
  */
@@ -344,15 +346,22 @@ export const lostPointerCaptureDisposition = (
  * 选中态，不再叠字重。
  */
 /**
- * 标签文字色随胶囊覆盖比例（weight 0–1，disabled 已在调用处封顶）渐变：
- * 胶囊是透明玻璃、底下透出页签条与页面背景，选中字不能再用不透明白胶囊
- * 时的黑字。未覆盖的基线必须与静止态未选中文字的 alpha 一致（深色白
- * 75%、日光黑 70%，见组件 inactiveText），否则一进拖动、直写色接管的
- * 那一帧，未选中文字会整体变暗跳一档；覆盖越满 alpha 越接近 1。
+ * 标签文字色随圆钮覆盖比例（weight 0–1，disabled 已在调用处封顶）渐变：
+ * 09 双岛开合的选中项是蓝色实心圆钮，选中字两套主题都用纯白才读得清；
+ * 未覆盖的基线与静止态未选中文字一致（深色白 75% 在深色岛上、日光黑
+ * 70% 在白岛上，见组件 inactiveText），否则一进拖动、直写色接管的那
+ * 一帧，未选中文字会整体跳一档。日光下通道不随覆盖线性走：线性
+ * 中段是中灰，压蓝钮/白岛对比度只有约 1.2–3.1、两边都读不清。
+ * 改 smoothstep 非线性曲线，覆盖 0.84 前保持近黑（黑压蓝钮对比
+ * 约 3.9、压白岛更高，alpha 随覆盖线性提到近满），0.84–0.94
+ * 快速转白，接近满格时字已是白压蓝钮（对比约 5.2），中灰只在
+ * 约 0.87–0.90 的窄覆盖带短暂经过。深色下通道恒白、只提 alpha。
  */
 export const slidingTabLabelColor = (isDaylight: boolean, weight: number): string => {
     const clamped = clamp(weight, 0, 1);
-    const channel = isDaylight ? 0 : 255;
+    const daylightStep = clamp((clamped - 0.84) / 0.1, 0, 1);
+    const daylightBlend = daylightStep * daylightStep * (3 - 2 * daylightStep);
+    const channel = isDaylight ? Math.round(255 * daylightBlend) : 255;
     const base = isDaylight ? 0.7 : 0.75;
     const alpha = base + (1 - base) * clamped;
     return `rgba(${channel}, ${channel}, ${channel}, ${alpha.toFixed(3)})`;
@@ -463,7 +472,7 @@ export const PILL_SNAP_SPRING = { type: 'spring', stiffness: 460, damping: 29, m
 
 /** 膨胀/横向拉伸弹簧：阻尼 21（过冲约 9%，旧 17 时约 17%、桌面
  *  峰值溢出曾达约 14.3px），果冻感保留、峰值再由高度钳制
- *  clampPillInflateForHeight（1.08）兜底，峰值屏幕溢出约 6.6px。
+ *  clampPillInflateForHeight（1.08）兜底，峰值屏幕溢出约 6.4px。
  *  只管膨胀、拉伸与拉伸回落；收缩走 DEFLATE_SPRING，两边速度分开。 */
 export const SCALE_SPRING = { type: 'spring', stiffness: 380, damping: 21, mass: 0.8 } as const;
 
@@ -490,7 +499,7 @@ export const DRAG_THRESHOLD_PX = 6;
 export const RESTING_PILL_SCALE_X = 1.13;
 
 /** 按住/拖动/轻点滑动时水滴的横向膨胀（视觉宽度倍率）：膨胀宽
- *  是几何宽的 1.16 倍（移动端二字约 53.4×53.3、桌面约 71.9×57.3，
+ *  是几何宽的 1.16 倍（移动端二字约 53.4×55.3、桌面约 71.9×59.3，
  *  都比旧 54×66 / 73×70 小），离选中字边比静止更大（移动端约
  *  5.0px、桌面约 11.2px）；拖动中再按速度多拉伸一点（最高约
  *  1.20 倍），见 pressPillVisualWidth。 */
@@ -508,11 +517,10 @@ export const PILL_INSET_X_PX = 1;
 
 /** 泡边离未放大内容的横向距离（移动端）：px-2.5 内边距 10px 减
  *  胶囊内缩 1px。移动端不用 px-3.5 甚至 px-3：5 个二字页签 +
- *  最近播放按 text-sm 估算，px-3.5 全排约 396px 溢出 390px 屏，
- *  px-3 基线约 372px 但 Lattice 出现时约 408px 溢出，px-2.5
- *  基线约 348px、加 Lattice（约 32px）约 380px，390px 屏可用
- *  约 382px（测量父容器扩进头部内边距）都不缩（估算见 Grid3D
- *  底槽注释）；Stage / Navidrome 页签 / extraTabs 再叠加或
+ *  最近播放按 text-sm 估算，px-2.5 基线约 344px、加 Lattice
+ *  （按钮约 28px + 间隔 6px）约 378px，390px 屏可用约 382px
+ *  （测量父容器扩进头部内边距）都不缩（估算见 Grid3D 底槽
+ *  注释）；Stage / Navidrome 页签 / extraTabs 再叠加或
  *  375px 屏加 Lattice（可用约 367px）时自然宽超过可用宽，
  *  由整排自适应缩放兜底
  *  （fitScaleForAvailableWidth）等比缩小入屏，不靠再压内边距。
@@ -561,15 +569,67 @@ export const tapPressDisposition = ({ activeIndex, placed, pillCenter, pressedCe
 );
 
 /**
- * 静止时水滴的高度：页签条高 + 6（移动端 32→38、md 起 36→42），
- * 圆圈上下不贴字——离选中字形（字号×1.55：移动端约 21.7、桌面
- * 约 24.8）上下各留约 8.2/8.6px（平台水滴约 7px 量级、顶部略
- * 大）；静止高仍收在底槽内（底槽高 42/46，上下各剩约 2px），
- * 不静止就溢出底槽。测不到页签条高度时按移动端 38。
+ * 静止时蓝色圆钮的高度：页签条高 + 14（移动端 32→46、md 起
+ * 36→50）。双岛底座高 = 页签条高 + 4（见 islandHeightFor，移动
+ * 端 36、桌面 40），圆钮静止就上下各凸出底座 5px（09 双岛开合
+ * 的标志：选中钮比底座高、凸出栏外），也略凸出整排底槽
+ * （44/48，行高由岛高/岛外胶囊 h-9/md:h-10 决定、底槽
+ * py-1 上下共 8px）各约 1px。离选中字形（字号×1.55：移动端约 21.7、
+ * 桌面约 24.8）上下各留约 12px，不贴字。测不到页签条高度时
+ * 按移动端 46。
  */
 export const restingPillHeightFor = (containerHeight: number): number => (
-    Number.isFinite(containerHeight) && containerHeight > 4 ? containerHeight + 6 : 38
+    Number.isFinite(containerHeight) && containerHeight > 4 ? containerHeight + 14 : 46
 );
+
+/** 双岛底座高度：页签条高 + 4（移动端 36、md 起 40），比圆钮
+ *  静止高矮 10px，圆钮上下各凸出 5px。测不到按移动端 36。 */
+export const islandHeightFor = (containerHeight: number): number => (
+    Number.isFinite(containerHeight) && containerHeight > 4 ? containerHeight + 4 : 36
+);
+
+/** 圆钮与左右双岛收口之间的缝宽：参考款约 5px，切换时圆钮横滑、
+ *  两岛随之开合重组，缝恒定不粘连。 */
+export const TWIN_ISLAND_GAP_PX = 5;
+
+/** 双岛外侧端超出页签组左右缘的量：吃掉底槽 px-0.5 的 2px
+ *  横向内边距，岛端与整排边缘齐平；岛外胶囊与岛端之间另有
+ *  gap-1.5（6px）间隔，视觉分离约 4px。 */
+export const TWIN_ISLAND_OUTER_INSET_PX = 2;
+
+/**
+ * 岛段随自身宽度淡入的不透明度：圆钮贴首/尾时对应岛宽收没，
+ * 宽度从 0 长出来时 1px 以下全透明（免得 0 宽圆角留阴影点），
+ * 到 13px 满格，中间线性渐入，不硬切 pop。非法宽按 0 处理。
+ */
+export const twinIslandOpacityForWidth = (width: number): number => (
+    Number.isFinite(width) ? clamp((width - 1) / 12, 0, 1) : 0
+);
+
+/**
+ * 双岛底座几何：选中圆钮（视觉左缘 knobLeft、视觉宽 knobWidth，
+ * 布局坐标）把底座劈成左右两段——左岛从页签组左缘外
+ * TWIN_ISLAND_OUTER_INSET_PX 起、到圆钮左缘减缝宽收口，右岛从
+ * 圆钮右缘加缝宽起、到页签组右缘外同一量收口，两段各自
+ * rounded-full 圆角。圆钮贴首/尾页签时对应侧岛宽钳到 0（圆钮
+ * 本身作那一侧的收口，参考款边缘帧即单岛+圆钮）。输入非法
+ * （NaN/负宽）时钳成有限非负，不产出 NaN 几何把底座画没。
+ */
+export const twinIslandWidths = (
+    knobLeft: number,
+    knobWidth: number,
+    totalWidth: number,
+): { leftWidth: number; rightLeft: number; rightWidth: number } => {
+    const left = Number.isFinite(knobLeft) ? knobLeft : 0;
+    const width = Number.isFinite(knobWidth) ? Math.max(knobWidth, 0) : 0;
+    const total = Number.isFinite(totalWidth) ? Math.max(totalWidth, 0) : 0;
+    const rightLeft = left + width + TWIN_ISLAND_GAP_PX;
+    return {
+        leftWidth: Math.max(left - TWIN_ISLAND_GAP_PX + TWIN_ISLAND_OUTER_INSET_PX, 0),
+        rightLeft,
+        rightWidth: Math.max(total + TWIN_ISLAND_OUTER_INSET_PX - rightLeft, 0),
+    };
+};
 
 /**
  * 按下/拖动/轻点滑动中水滴的目标高度：按屏幕上上下各溢出底槽
@@ -583,35 +643,36 @@ export const restingPillHeightFor = (containerHeight: number): number => (
  * 6 × 1.06 = 6.36px。按压中途重测（拖动待重测、松手吸附重测）
  * 时测到的倍率已含约 1.06、再预除一次，溢出约 5.7px；轻点松手
  * 后底槽缩回、水滴还在滑动膨胀时同理约 5.7px，都仍是约 6px 量
- * 级、不跳变。底槽高 = 页签条高 + 10：行高由「最近播放」决定
- * （比页签按钮多 0.5px 边框上下共 1px），底槽 p-1 上下共 8px +
- * 0.5px 边框上下共 1px，合计 +10。目标高 = 底槽高 + 2 × 布局
- * 溢出：移动端页签条 32（text-sm 行高 20 + py-1.5 共 12）、底
- * 槽 42 → 约 53.3，稳态屏幕溢出 6.0；md 起页签条 36（text-base
- * 行高 24 + py-1.5 共 12）、底槽 46 → 约 57.3，屏幕溢出同为
- * 6.0。膨胀时离选中字形上下各约 16px，边距比静止更大。
+ * 级、不跳变。底槽高 = 页签条高 + 12：行高由岛高与岛外胶囊
+ * （h-9/md:h-10 = 页签条高 + 4）决定，底槽 py-1 上下共 8px，
+ * 合计 +12。目标高 = 底槽高 + 2 × 布局溢出：移动端页签条 32
+ * （text-sm 行高 20 + py-1.5 共 12）、底槽 44 → 约 55.3，稳态
+ * 屏幕溢出 6.0；md 起页签条 36（text-base 行高 24 + py-1.5
+ * 共 12）、底槽 48 → 约 59.3，屏幕溢出同为 6.0。膨胀时离
+ * 选中字形上下各约 17px，边距比静止更大。
  * 组件直接动画水滴的高度/视觉宽度到这个目标、不走 scale 拉伸，
  * 0.5px 色散环膨胀后仍是 0.5px 视觉厚度，不被倍率放大变厚。
  * 缩放测不到/不合法时按 1 处理并钳在 0.5–2，免得异常缩放把
- * 高度推飞；测不到页签条高度时按移动端约 53.3。
+ * 高度推飞；测不到页签条高度时按移动端约 55.3。
  */
 export const PRESS_PILL_SCREEN_OVERFLOW_PX = 6;
 export const pressPillHeightFor = (containerHeight: number, ancestorScale = 1): number => {
     if (!Number.isFinite(containerHeight) || containerHeight <= 4) {
-        return 42 + (2 * PRESS_PILL_SCREEN_OVERFLOW_PX) / NAV_TRAY_PRESS_SCALE;
+        return 44 + (2 * PRESS_PILL_SCREEN_OVERFLOW_PX) / NAV_TRAY_PRESS_SCALE;
     }
     const scale = Number.isFinite(ancestorScale) && ancestorScale > 0
         ? clamp(ancestorScale, 0.5, 2)
         : 1;
-    return containerHeight + 10
+    return containerHeight + 12
         + (2 * PRESS_PILL_SCREEN_OVERFLOW_PX) / (scale * NAV_TRAY_PRESS_SCALE);
 };
 
 /**
  * 水滴高度用的膨胀程度钳制：膨胀弹簧（SCALE_SPRING，阻尼
  * 已抬到过冲约 9%）带速度接管时仍可能冲过 1，高度只认到
- * MAX_PILL_INFLATE（1.08），峰值屏幕溢出约 6.6px（布局高移动
- * 端约 54.5、桌面约 58.5，屏幕溢出再乘整排按压放大 1.06），果
+ * MAX_PILL_INFLATE（1.08），峰值屏幕溢出约 6.4px（布局高移动
+ * 端约 56.1、桌面约 60.1，相对底槽 44/48 的布局溢出再乘整排
+ * 按压放大 1.06），果
  * 冻略超稳态 6px 但不失控。只钳高度
  * 这一路：色散环不透明度与折射强度仍吃原始膨胀值，峰值时照常
  * 满格；收缩下冲（负值）不钳，保留贴合时的果冻回弹。
@@ -624,8 +685,8 @@ export const clampPillInflateForHeight = (inflate: number): number => Math.min(i
  * 为几何宽 × RESTING_PILL_SCALE_X（1.13，圆圈不贴字，见该常量
  * 的边距账）；膨胀稳态（inflate 1）为几何宽 × PRESS_SCALE_X
  * （1.16），边距比静止更大。顶部二字页签几何宽约 46（移动端）
- * /62（桌面），静止约 52.0×38 / 70.1×42、膨胀约 53.4×53.3 /
- * 71.9×57.3，配合 rounded-full 轮廓是缩小后的圆形水滴（旧膨胀
+ * /62（桌面），静止约 52.0×46 / 70.1×50、膨胀约 53.4×55.3 /
+ * 71.9×59.3，配合 rounded-full 轮廓是近圆胶囊圆钮（旧膨胀
  * 约 54×66 / 73×70）。中间按 inflate 线性插值，与高度同一膨胀
  * 量、同一弹簧，宽高同步胀缩。inflate 过冲与高度同钳 1.08，
  * 收缩下冲为负时宽度同步略小于静止宽、与高度下冲一起果冻
@@ -677,37 +738,3 @@ export const waitForSettlePosition = ({ positionControls }: {
     // 缩放动画故意不等：被按下接管 stop 后它的 Promise 永不 resolve。
     scaleControls: readonly PromiseLike<unknown>[];
 }): Promise<void> => Promise.all(positionControls).then(() => undefined);
-
-/**
- * 水滴透镜的 SVG backdrop 折射能不能启用：backdrop-filter: url() 在
- * 移动端支持差（可能整块不渲染或渲染成不透明），且 CSS.supports
- * 对它会报假阳性，所以只认桌面 Chromium——CSS.supports 说支持，
- * UA 有 Chrome/Chromium/Edge token 且是桌面系统（Windows/Mac/
- * Linux 桌面/CrOS），并显式排除 Android、Mobile、SamsungBrowser、
- * OPR/Opera、WebView（; wv)）与 iOS 浏览器（CriOS/EdgiOS/FxiOS/
- * iPhone/iPad/iPod，WebKit 内核）。Android/Samsung 的 UA 里也有
- * Chrome token，只看 token 会误挂。不满足就走 CSS 透明玻璃 +
- * 色散细描边兜底（iPhone 走这条），绝不把 url() 滤镜挂上去赌渲染。
- */
-export const supportsSvgBackdropFilter = (userAgent: string, cssSupportsUrl: boolean): boolean => (
-    cssSupportsUrl
-    && /(?:Chrome|Chromium|Edg)\/\d/.test(userAgent)
-    && /(?:Windows NT|Macintosh|X11|CrOS)/.test(userAgent)
-    && !/(?:Android|Mobile|SamsungBrowser|OPR\/|Opera|; wv\)|WebView|CriOS|EdgiOS|FxiOS|iPhone|iPad|iPod)/i.test(userAgent)
-);
-
-/**
- * 径向凹凸置换贴图在归一化坐标 (nx, ny ∈ [-1, 1]) 处的 R/G 通道值
- * （0–255，128 为零位移）。凸透镜取样向中心收：位移方向指向中心、
- * 幅度随离心距平滑增大，中心不动、边缘弯折最强，透过水滴看到的
- * 底层边缘因此被放大弯曲。横向压缩离心距，让弯折
- * 跟着圆形水滴的轮廓走。组件把这张图烘成 data URL 喂给
- * feDisplacementMap（x 通道读 R、y 通道读 G）。
- */
-export const lensDisplacementChannels = (nx: number, ny: number): [number, number] => {
-    const radius = Math.min(Math.hypot(nx * 0.55, ny), 1);
-    const bend = 0.45 * radius * radius * (3 - 2 * radius);
-    const channel = (offset: number): number => Math.round(clamp(0.5 + offset, 0, 1) * 255);
-    return [channel(-nx * bend), channel(-ny * bend)];
-};
-
