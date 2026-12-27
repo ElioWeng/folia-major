@@ -15,6 +15,9 @@ import { useMeasuredSize } from './useMeasuredSize';
 
 /** The height of the folded line, and the side of its cover. */
 export const FOLDED_PX = 48;
+/** Short landscape window: the folded line compresses so the tab body keeps most of the panel. */
+export const SHORT_FOLDED_PX = 32;
+const SHORT_MIN_COVER_PX = 56;
 /** Between the large cover and what is under it. */
 const COVER_GAP_PX = 14;
 /** The large cover is never lower than this, however short the window. */
@@ -30,9 +33,11 @@ type SongHeaderProps = {
     onShowCover: () => void;
     /** What stands under the large cover. */
     children: React.ReactNode;
+    /** Short landscape window: compressed folded line, smaller large cover. */
+    compact?: boolean;
 };
 
-const SongHeader: React.FC<SongHeaderProps> = ({ isBig, currentSong, coverUrl, like, onShowCover, children }) => {
+const SongHeader: React.FC<SongHeaderProps> = ({ isBig, currentSong, coverUrl, like, onShowCover, children, compact = false }) => {
     const { t } = useTranslation();
     const underRef = useRef<HTMLDivElement>(null);
     const under = useMeasuredSize(underRef);
@@ -40,19 +45,26 @@ const SongHeader: React.FC<SongHeaderProps> = ({ isBig, currentSong, coverUrl, l
     // The large cover is a square as wide as the panel's inside (100cqw), and lower where the
     // window leaves less: --pn-room is the height PanelShell can give this header.
     const underPx = COVER_GAP_PX + under.height;
-    const coverHeight = `clamp(${MIN_COVER_PX}px, calc(var(--pn-room) - ${underPx}px), 100cqw)`;
+    const foldedPx = compact ? SHORT_FOLDED_PX : FOLDED_PX;
+    const coverHeight = `clamp(${compact ? SHORT_MIN_COVER_PX : MIN_COVER_PX}px, calc(var(--pn-room) - ${underPx}px), 100cqw)`;
 
     return (
         <header
-            className="st-t-unfold relative shrink-0 overflow-hidden transition-[height]"
-            style={{ height: isBig ? `calc(${coverHeight} + ${underPx}px)` : FOLDED_PX }}
+            className="st-t-unfold relative overflow-hidden transition-[height]"
+            style={{
+                height: isBig ? `calc(${coverHeight} + ${underPx}px)` : foldedPx,
+                // Short window cover tab: the header gives way before the tab row does,
+                // so a two-line title cannot push the dock out of the filled panel.
+                flexShrink: compact && isBig ? 1 : 0,
+                minHeight: compact && isBig ? 0 : undefined,
+            }}
         >
             {/* The cover is where the lessons about this panel's song buttons point (data-ponder-panel-artwork). */}
             <div
                 data-ponder-panel-artwork
                 onClick={isBig ? undefined : onShowCover}
                 className={`st-t-unfold absolute left-0 top-0 grid place-items-center overflow-hidden bg-[var(--st-fill)] transition-[width,height,border-radius] ${isBig ? 'rounded-[10px]' : 'cursor-pointer rounded-lg'}`}
-                style={isBig ? { width: '100%', height: coverHeight } : { width: FOLDED_PX, height: FOLDED_PX }}
+                style={isBig ? { width: '100%', height: coverHeight } : { width: foldedPx, height: foldedPx }}
             >
                 {coverUrl ? (
                     <img src={getSizedCoverUrl(coverUrl, 512)} alt="Art" decoding="async" className="h-full w-full object-cover" />
@@ -68,14 +80,14 @@ const SongHeader: React.FC<SongHeaderProps> = ({ isBig, currentSong, coverUrl, l
                 type="button"
                 onClick={onShowCover}
                 inert={isBig}
-                className={`st-page-in st-t-move absolute left-[60px] right-11 top-[5px] flex flex-col text-left transition-[opacity,translate] ${isBig ? '-translate-y-1 opacity-0' : ''}`}
+                className={`st-page-in st-t-move absolute right-11 flex flex-col text-left transition-[opacity,translate] ${compact ? 'left-[44px] top-0' : 'left-[60px] top-[5px]'} ${isBig ? '-translate-y-1 opacity-0' : ''}`}
             >
-                <span className="truncate text-sm font-semibold leading-5">{currentSong?.name || t('ui.noTrack')}</span>
-                <span className="truncate text-xs leading-[18px] text-[color:var(--st-t2)]">{artists}</span>
+                <span className={`truncate font-semibold ${compact ? 'text-[13px] leading-[17px]' : 'text-sm leading-5'}`}>{currentSong?.name || t('ui.noTrack')}</span>
+                <span className={`truncate text-[color:var(--st-t2)] ${compact ? 'text-[11px] leading-[15px]' : 'text-xs leading-[18px]'}`}>{artists}</span>
             </button>
             <LikeButton
                 like={like}
-                className={`st-t-move absolute right-0 top-2 transition-[opacity,translate,visibility] ${isBig ? 'invisible -translate-y-1 opacity-0' : ''}`}
+                className={`st-t-move absolute right-0 ${compact ? 'top-0' : 'top-2'} transition-[opacity,translate,visibility] ${isBig ? 'invisible -translate-y-1 opacity-0' : ''}`}
             />
 
             <div

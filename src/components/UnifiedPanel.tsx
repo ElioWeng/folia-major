@@ -14,7 +14,8 @@ import OnlineLyricsTab from './panelTab/OnlineLyricsTab';
 import SyncedLyrics from './app/playback/SyncedLyrics';
 import { EmptyState } from './panelTab/shell/EmptyState';
 import PanelHandle from './panelTab/shell/PanelHandle';
-import PanelShell from './panelTab/shell/PanelShell';
+import PanelShell, { SHORT_WINDOW_QUERY } from './panelTab/shell/PanelShell';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { RescuedAudioLabel, useRescuedAudioProviderId } from './floating-player/PreviewNotice';
 import SongActions from './panelTab/shell/SongActions';
 import SongCredits from './panelTab/shell/SongCredits';
@@ -314,6 +315,9 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
     // margin) only exists when the label does: an empty wrapper would leave a
     // 4px gap under the header on every tab.
     const rescuedAudioProviderId = useRescuedAudioProviderId();
+    // Short landscape window: compress the header and drop the source line, or the tab
+    // body is squeezed to a slit. The source line returns with the taller window.
+    const isShortWindow = useMediaQuery(SHORT_WINDOW_QUERY);
 
     return (
         <PanelShell
@@ -330,6 +334,7 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                         currentSong={currentSong}
                         coverUrl={coverUrl}
                         like={like}
+                        compact={isShortWindow}
                         onShowCover={() => onTabChange('cover')}
                     >
                     <SongCredits
@@ -371,7 +376,7 @@ const UnifiedPanel: React.FC<UnifiedPanelProps> = ({
                     provider (the trial-to-full rescue): the header is on every tab of this
                     panel, so one line here covers the cover card, the quality tab and the
                     rest. Nothing renders where the audio is the song's own provider's. */}
-                    {rescuedAudioProviderId ? (
+                    {rescuedAudioProviderId && !isShortWindow ? (
                         <div className="mt-1 flex justify-center">
                             <RescuedAudioLabel />
                         </div>

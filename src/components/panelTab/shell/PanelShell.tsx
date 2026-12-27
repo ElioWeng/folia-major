@@ -5,7 +5,7 @@ import { usePlayerBottomBarBottomPx } from '../../../hooks/usePlayerBottomBarBot
 import { usePlayerOverlayObstacle } from '../../../hooks/usePlayerOverlayLayout';
 import { kitTransition, useKitReducedMotion } from '../../modal/settings/kit/motion';
 import { panelTokens } from './panelTheme';
-import { FOLDED_PX } from './SongHeader';
+import { FOLDED_PX, SHORT_FOLDED_PX } from './SongHeader';
 import { useMeasuredSize } from './useMeasuredSize';
 import { useBottomDockStore, useIsDockCompactWithCapsule } from '../../../stores/useBottomDockStore';
 import { useMediaQuery } from '../../../hooks/useMediaQuery';
@@ -26,8 +26,11 @@ const BARE_GAP_PX = 8;
 const TOP_MARGIN_PX = 56;
 /** Landscape phones: that margin would leave the tab body a slit, so the surface may rise near the top. */
 const SHORT_TOP_MARGIN_PX = 8;
-const SHORT_WINDOW_QUERY = '(max-height: 500px)';
+export const SHORT_WINDOW_QUERY = '(max-height: 500px) and (max-width: 960px) and (orientation: landscape)';
+/** Short window: the handle still needs its 40px, but the extra room above it is the tab body's. */
+const SHORT_HANDLE_ROOM_PX = 56;
 const PADDING_PX = 12;
+const SHORT_PADDING_PX = 6;
 const DOCK_HEIGHT_PX = 36;
 const DOCK_GAP_PX = 12;
 /** Above the open tab: the gap, the hairline, and the gap under it. */
@@ -69,7 +72,10 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
     const bottomBarBottomPx = usePlayerBottomBarBottomPx();
     // What is under the surface: the handle, or a small gap. A variable, so the two heights below follow it at once.
     // Docked on the compact capsule the surface always clears the capsule, handle or not.
-    const underPx = hasHandle || isDocked ? HANDLE_ROOM_PX : BARE_GAP_PX;
+    const underPx = hasHandle || isDocked
+        ? (isShortWindow ? SHORT_HANDLE_ROOM_PX : HANDLE_ROOM_PX)
+        : BARE_GAP_PX;
+    const paddingPx = isShortWindow ? SHORT_PADDING_PX : PADDING_PX;
     // Never taller than the window allows, wherever the bottom bar's baseline has been lifted to.
     // The surface layer also rises by the bottom safe area (.dock-safe-bottom, with the capsule),
     // so that inset comes off the height budget too and the top margin stays what it was.
@@ -79,7 +85,7 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
     );
     const headerRoom = useTransform(
         bottomBarBottomPx,
-        bottom => `calc(100dvh - var(--pn-under) - ${bottom + topMarginPx + 2 * PADDING_PX + DOCK_GAP_PX + DOCK_HEIGHT_PX}px - env(safe-area-inset-bottom, 0px))`,
+        bottom => `calc(100dvh - var(--pn-under) - ${bottom + topMarginPx + 2 * paddingPx + (isShortWindow ? 4 : DOCK_GAP_PX) + DOCK_HEIGHT_PX}px - env(safe-area-inset-bottom, 0px))`,
     );
     const scrollRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
@@ -116,7 +122,7 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
                 '--pn-room': headerRoom,
                 // What is left of that room under the song's one line and the hairline: a tab with a
                 // list of its own ends the list there, so the list scrolls and the tab does not.
-                '--pn-tab-room': `calc(var(--pn-room) - ${FOLDED_PX + BODY_TOP_PX.gap + BODY_TOP_PX.line + BODY_TOP_PX.under}px)`,
+                '--pn-tab-room': `calc(var(--pn-room) - ${isShortWindow ? SHORT_FOLDED_PX + 4 + BODY_TOP_PX.line + 2 : FOLDED_PX + BODY_TOP_PX.gap + BODY_TOP_PX.line + BODY_TOP_PX.under}px)`,
                 // The tab's body shrinks and scrolls first. On a short landscape window the surface
                 // itself does not scroll (overflow-hidden above), or it steals the touch drag from
                 // the tab body and the options sit cropped with no way to reach them. The cover tab
@@ -124,12 +130,16 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
                 // 96px floor plus the credits under it), so it keeps the surface scroll, as do
                 // taller windows.
                 maxHeight,
-                padding: PADDING_PX,
+                // Short window: fill every pixel the budget allows. Sizing to the measured
+                // content left the body a one-line slit on landscape phones (the measured
+                // height itself was already squeezed), so the body below flexes instead.
+                ...(isShortWindow ? { height: maxHeight } : null),
+                padding: paddingPx,
                 marginBottom: underPx,
                 // The centre of the handle, at the surface's right end. Docked on the compact capsule the
                 // 40px handle sits 8px in from the capsule's right edge, its centre 38px under the surface.
                 transformOrigin: isDocked
-                    ? 'calc(100% - 28px) calc(100% + 38px)'
+                    ? `calc(100% - 28px) calc(100% + ${isShortWindow ? 34 : 38}px)`
                     : `calc(100% - 24px) calc(100% + ${underPx - 24}px)`,
                 // material-thick 只给 blur(100px)，旧面板还有 saturate(1.3)：内联写上，
                 // Tailwind 的 backdrop-saturate 类会被包里不分层的 material-thick 盖掉。
@@ -140,18 +150,20 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
 
             {/* As wide as the surface, so the scrollbar (the kit's, as wide as the padding) lies in the surface's own padding. */}
             <div
-                className="st-t-unfold flex min-h-0 shrink flex-col overflow-hidden transition-[height]"
-                style={{ height: bodyHeight, marginInline: -PADDING_PX }}
+                className={`st-t-unfold flex min-h-0 flex-col overflow-hidden ${isShortWindow ? 'flex-1' : 'shrink transition-[height]'}`}
+                style={isShortWindow
+                    ? { marginInline: -paddingPx }
+                    : { height: bodyHeight, marginInline: -paddingPx }}
             >
                 <div
                     className="h-px shrink-0 bg-[var(--separator)]"
-                    style={{ marginTop: BODY_TOP_PX.gap, marginInline: PADDING_PX }}
+                    style={{ marginTop: isShortWindow ? 4 : BODY_TOP_PX.gap, marginInline: paddingPx }}
                 />
                 {/* The tab scrolls here when the window is short. */}
                 <div
                     ref={scrollRef}
                     className="st-scroll min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
-                    style={{ paddingTop: BODY_TOP_PX.under, paddingLeft: PADDING_PX }}
+                    style={{ paddingTop: isShortWindow ? 2 : BODY_TOP_PX.under, paddingLeft: paddingPx }}
                 >
                     <div ref={contentRef} key={tabKey} className="st-page-in">
                         {children}
@@ -159,7 +171,7 @@ const PanelSurface: React.FC<PanelSurfaceProps> = ({ hasHandle, isCover, tabKey,
                 </div>
             </div>
 
-            <div className="shrink-0" style={{ height: DOCK_HEIGHT_PX, marginTop: DOCK_GAP_PX }}>
+            <div className="shrink-0" style={{ height: DOCK_HEIGHT_PX, marginTop: isShortWindow ? 4 : DOCK_GAP_PX }}>
                 {dock}
             </div>
         </motion.div>
